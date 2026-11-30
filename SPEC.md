@@ -38,10 +38,19 @@ Mid-stroke AI, aerials and paid basemaps (CIP commercial licences paused until a
 How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits are unpublished. Overlay schedule numbers that change setbacks or height still have to be read by hand. Weakest risk: a wrong too-close or loading suggestion on a real lot.
 
 ## Slices
-1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit.
-2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag.
-3. Pen-up suggestions, confirm, then mass.
-4. Rhino export.
+1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit. Status: built, draft PR #1.
+2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: not started.
+3. Pen-up suggestions, confirm, then mass. Status: not started.
+4. Rhino export. Status: not started.
+
+## Data sources
+- Vicmap Property parcels: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Property/FeatureServer/0
+- Vicmap Address: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Address/FeatureServer/0
+- Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
+- Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
+- Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
+- Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".
+- Parcel fetching: Vicmap Property is fetched in z17 tiles on map moveend, only at zoom 16 and above, and cached. Hover is feature-state only and makes no network request. Zone and overlay codes are queried on click only.
 
 ## Working rules
 - Vite + React + TypeScript + MapLibre. Thin deps.
