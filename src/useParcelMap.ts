@@ -7,6 +7,7 @@ import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
 import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers } from './map/layers';
 import { attachParcelHover } from './map/hover';
+import { withoutExtrusions } from './map/basemap';
 
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const MELBOURNE: [number, number] = [144.9786, -37.7977];
@@ -122,6 +123,8 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
     };
 
     map.on('load', () => {
+      const kept = new Set(withoutExtrusions(map.getStyle().layers).map((l) => l.id));
+      for (const layer of map.getStyle().layers) if (!kept.has(layer.id)) map.removeLayer(layer.id);
       addParcelLayers(map);
       attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
       map.on('click', PARCEL_FILL, (e) => {
