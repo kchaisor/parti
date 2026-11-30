@@ -171,7 +171,6 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
     retryRef.current = () => {
       if (selectedPfi) runLookup(selectedPfi);
     };
-    if (import.meta.env.DEV) (window as unknown as { __parti?: MapLibreMap }).__parti = map;
 
     return () => {
       window.clearTimeout(moveTimer);
