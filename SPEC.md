@@ -49,6 +49,7 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
 - Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
 - Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
+- Basemap POI icons hidden (Kelvin, 1 Dec): every liberty layer with source-layer `poi` (poi_r20, poi_r7, poi_r1, poi_transit) is removed on load. Street and suburb names stay.
 - Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".
 - Parcel fetching: Vicmap Property is fetched in z17 tiles on map moveend, only at zoom 16 and above, and cached. Hover is feature-state only and makes no network request. Zone and overlay codes are queried on click only.
 
