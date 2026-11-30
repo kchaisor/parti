@@ -1,0 +1,192 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Map as MapLibreMap, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
+import { geometryBounds } from './lib/geo';
+import { ParcelStore } from './lib/parcelStore';
+import { fetchParcelTile } from './lib/net/parcels';
+import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
+import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
+import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers } from './map/layers';
+import { attachParcelHover } from './map/hover';
+import { withoutExtrusions, withoutPoi } from './map/basemap';
+
+const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const MELBOURNE: [number, number] = [144.9786, -37.7977];
+const SELECT_PITCH = 60;
+
+export type Lookup =
+  | { state: 'idle' }
+  | { state: 'loading' }
+  | { state: 'done'; codes: PlanningCodes }
+  | { state: 'failed'; message: string };
+
+export type TileStatus =
+  | { state: 'zoom' }
+  | { state: 'loading' }
+  | { state: 'ready'; count: number }
+  | { state: 'failed'; message: string };
+
+export interface Selection {
+  pfi: string;
+  lookup: Lookup;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const [tileStatus, setTileStatus] = useState<TileStatus>({ state: 'zoom' });
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const clearRef = useRef<() => void>(() => {});
+  const retryRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    if (!container.current) return;
+    const map = new MapLibreMap({
+      container: container.current,
+      style: BASEMAP_STYLE,
+      center: MELBOURNE,
+      zoom: 15,
+      pitch: 0,
+      maxPitch: 70,
+      attributionControl: {
+        compact: true,
+        customAttribution: 'Contains Vicmap data © State of Victoria (CC BY 4.0)',
+      },
+    });
+    mapRef.current = map;
+    map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
+
+    const store = new ParcelStore(fetchParcelTile);
+    let tileAbort = new AbortController();
+    let lookupAbort = new AbortController();
+    let selectedPfi: string | null = null;
+    let lastClick: { lng: number; lat: number } | null = null;
+    let moveTimer: number | undefined;
+
+    const syncTiles = async () => {
+      if (map.getZoom() < PARCEL_MIN_ZOOM) {
+        setTileStatus({ state: 'zoom' });
+        return;
+      }
+      const b = map.getBounds();
+      const tiles = tilesForBounds([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+      if (tiles.length > MAX_TILES_PER_VIEW) {
+        setTileStatus({ state: 'zoom' });
+        return;
+      }
+      tileAbort.abort();
+      tileAbort = new AbortController();
+      const signal = tileAbort.signal;
+      if (tiles.every((t) => store.has(t))) {
+        setTileStatus({ state: 'ready', count: store.collection().features.length });
+        return;
+      }
+      setTileStatus({ state: 'loading' });
+      const result = await store.ensure(tiles, signal);
+      if (signal.aborted) return;
+      const source = map.getSource(PARCEL_SOURCE) as GeoJSONSource | undefined;
+      source?.setData(store.collection());
+      if (selectedPfi) map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
+      if (result.failed.length) {
+        setTileStatus({
+          state: 'failed',
+          message: `${result.failed.length} of ${tiles.length} parcel tiles failed: ${result.failed[0].error.message}`,
+        });
+      } else {
+        setTileStatus({ state: 'ready', count: store.collection().features.length });
+      }
+    };
+
+    const runLookup = (pfi: string) => {
+      if (!lastClick) return;
+      lookupAbort.abort();
+      lookupAbort = new AbortController();
+      const signal = lookupAbort.signal;
+      setSelection({ pfi, lookup: { state: 'loading' } });
+      lookupPlanning(lastClick.lng, lastClick.lat, signal).then(
+        (codes) => {
+          if (!signal.aborted) setSelection({ pfi, lookup: { state: 'done', codes } });
+        },
+        (error: unknown) => {
+          if (!signal.aborted) setSelection({ pfi, lookup: { state: 'failed', message: message(error) } });
+        },
+      );
+    };
+
+    const deselect = () => {
+      if (selectedPfi) map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: false });
+      selectedPfi = null;
+      lastClick = null;
+      lookupAbort.abort();
+      setSelection(null);
+    };
+
+    map.on('load', () => {
+      const kept = new Set(withoutPoi(withoutExtrusions(map.getStyle().layers)).map((l) => l.id));
+      for (const layer of map.getStyle().layers) if (!kept.has(layer.id)) map.removeLayer(layer.id);
+      addParcelLayers(map);
+      attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
+      map.on('click', PARCEL_FILL, (e) => {
+        const pfi = e.features?.[0]?.id;
+        if (pfi === undefined) return;
+        const parcel = store.get(String(pfi));
+        if (!parcel) return;
+        deselect();
+        selectedPfi = String(pfi);
+        lastClick = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+        map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
+        const [w, s, ea, n] = geometryBounds(parcel.geometry);
+        map.fitBounds(
+          [
+            [w, s],
+            [ea, n],
+          ],
+          {
+            pitch: SELECT_PITCH,
+            padding: { top: 90, bottom: 90, left: 420, right: 90 },
+            maxZoom: 20,
+            duration: 2200,
+            essential: true,
+          },
+        );
+        runLookup(selectedPfi);
+      });
+      map.on('moveend', () => {
+        window.clearTimeout(moveTimer);
+        moveTimer = window.setTimeout(syncTiles, 250);
+      });
+      syncTiles();
+    });
+
+    map.on('error', (e) => {
+      const url = (e as { source?: { url?: string } }).source?.url;
+      if (url?.includes('openfreemap')) setMapError(`Basemap failed to load: ${message(e.error)}`);
+    });
+
+    clearRef.current = () => {
+      deselect();
+      map.easeTo({ pitch: 0, duration: 1200 });
+    };
+    retryRef.current = () => {
+      if (selectedPfi) runLookup(selectedPfi);
+    };
+
+    return () => {
+      window.clearTimeout(moveTimer);
+      tileAbort.abort();
+      lookupAbort.abort();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [container]);
+
+  return {
+    mapRef,
+    tileStatus,
+    selection,
+    mapError,
+    clearSelection: () => clearRef.current(),
+    retryLookup: () => retryRef.current(),
+  };
+}
