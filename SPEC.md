@@ -38,7 +38,7 @@ Mid-stroke AI, aerials and paid basemaps (CIP commercial licences paused until a
 How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits are unpublished. Overlay schedule numbers that change setbacks or height still have to be read by hand. Weakest risk: a wrong too-close or loading suggestion on a real lot.
 
 ## Slices
-1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit. Status: built, draft PR #1.
+1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit. Status: merged to main 1 Dec 2026 (PR #1, squash e0a9594). Basemap POI icons hidden.
 2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: not started.
 3. Pen-up suggestions, confirm, then mass. Status: not started.
 4. Rhino export. Status: not started.
@@ -52,6 +52,9 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
 - Basemap POI icons hidden (Kelvin, 1 Dec): every liberty layer with source-layer `poi` (poi_r20, poi_r7, poi_r1, poi_transit) is removed on load. Street and suburb names stay.
 - Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".
 - Parcel fetching: Vicmap Property is fetched in z17 tiles on map moveend, only at zoom 16 and above, and cached. Hover is feature-state only and makes no network request. Zone and overlay codes are queried on click only.
+
+## Deploy
+- GitHub Pages at https://kchaisor.github.io/parti/ (Kelvin, 1 Dec). Vite `base` is `/parti/`. Workflow `.github/workflows/pages.yml` runs tests and build on PRs and deploys from `main` only.
 
 ## Working rules
 - Vite + React + TypeScript + MapLibre. Thin deps.
