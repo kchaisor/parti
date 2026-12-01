@@ -39,7 +39,14 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
 
 ## Slices
 1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit. Status: merged to main 1 Dec 2026 (PR #1, squash e0a9594). Basemap POI icons hidden.
-2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: not started.
+2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: in progress on feat/slice-2-sketch.
+   - Building types are data in `src/lib/sketch/buildingTypes.ts` (only "Multi-storey apartment" so far). Picking one is required after a parcel is selected; add types by adding to that list. The chosen type shows in the panel.
+   - Both modes produce the same ground outline: a lng/lat polygon on the parcel. Pointer positions come from MapLibre's ground unproject (`e.lngLat`), so sketching follows the tilt. Polyline closes on the first point or Close outline; Esc or Cancel sketch drops it. Freehand is Douglas-Peucker simplified to a 0.75 m tolerance on release, so an L stays an L.
+   - Width is the east-west extent and length the north-south extent of the outline in a local metre projection centred on the parcel. Not street-aligned.
+   - Boundary distance is the shortest distance in that projection from the outline (or the open path plus the cursor while drawing) to any Vicmap Property boundary segment. An outline with a vertex outside the parcel or an edge crossing the boundary is reported as outside, with how far; nothing is clipped.
+   - The C55/57 flag reads `src/lib/sketch/rules.ts` (typed rules table, link to https://planning-schemes.app.planning.vic.gov.au/). The table is empty, so today the flag says there is no rule yet and still shows the live boundary distance. No Victorian setback metres are invented and no NSW ADG numbers are used.
+   - Sketch modules never touch the network; `src/sketchNoNetwork.test.ts` guards that, beside `src/noNetworkOnHover.test.ts`.
+   - While a type is chosen and a sketch exists, clicks do not select another parcel; use Clear and return to plan.
 3. Pen-up suggestions, confirm, then mass. Status: not started.
 4. Rhino export. Status: not started.
 

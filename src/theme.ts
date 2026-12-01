@@ -4,3 +4,10 @@ export const PARCEL_COLOURS = {
   selectedFill: '#1c7ed6',
   selectedLine: '#0b4f94',
 };
+
+export const SKETCH_COLOURS = {
+  line: '#c92a2a',
+  fill: '#c92a2a',
+  live: '#e67700',
+  vertex: '#ffffff',
+};

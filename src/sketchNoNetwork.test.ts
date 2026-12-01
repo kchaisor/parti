@@ -1,0 +1,48 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const SRC = __dirname;
+const BANNED = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'Image', 'arcgisQuery', 'fetchParcelTile', 'lookupPlanning', 'searchAddresses']);
+
+const sketchFiles = [
+  ...readdirSync(join(SRC, 'lib', 'sketch')).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).map((f) => join(SRC, 'lib', 'sketch', f)),
+  join(SRC, 'map', 'sketch.ts'),
+  join(SRC, 'useSketch.ts'),
+  join(SRC, 'SketchPanel.tsx'),
+];
+
+const networkUses = (file: string) => networkUsesOf(readFileSync(file, 'utf8'), file);
+
+describe('sketching never touches the network', () => {
+  it('finds the sketch files', () => {
+    expect(sketchFiles.length).toBeGreaterThan(6);
+  });
+
+  it('no sketch module imports lib/net or uses fetch-like globals, so draw, move and pointer events cannot call ArcGIS', () => {
+    const problems = sketchFiles.flatMap((f) => networkUses(f).map((h) => `${f}: ${h}`));
+    expect(problems).toEqual([]);
+  });
+
+  it('the detector flags a network call', () => {
+    const file = join(SRC, 'sketchProbe.ts');
+    expect(networkUsesOf("import { lookupPlanning } from './lib/net/planning'; map.on('mousemove', () => lookupPlanning(1, 2));", file)).not.toEqual([]);
+  });
+
+  it('wires the continuous events the guard is meant to cover', () => {
+    expect(readFileSync(join(SRC, 'useSketch.ts'), 'utf8')).toContain("'mousemove'");
+  });
+});
+
+function networkUsesOf(code: string, file: string): string[] {
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const hits: string[] = [];
+  const visit = (n: ts.Node) => {
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && /(^|\/)net(\/|$)/.test(n.moduleSpecifier.text)) hits.push(`imports ${n.moduleSpecifier.text}`);
+    if (ts.isIdentifier(n) && BANNED.has(n.text)) hits.push(n.text);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return hits;
+}

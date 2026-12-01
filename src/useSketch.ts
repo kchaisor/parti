@@ -1,0 +1,104 @@
+import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { PolygonGeometry, Position } from './lib/geo';
+import { measureSketch, type Measure } from './lib/sketch/measure';
+import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
+import { addSketchLayers, nearFirstVertex, setSketchData } from './map/sketch';
+
+const MIN_STROKE_STEP_PX = 2;
+
+export const isSketching = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing';
+export const locksParcelSelection = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing' || s.kind === 'closed';
+
+export function useSketch(
+  mapRef: RefObject<MapLibreMap | null>,
+  mapReady: boolean,
+  lockRef: RefObject<boolean>,   pfi: string | null,
+  geometry: PolygonGeometry | null,
+) {
+  const [state, dispatch] = useReducer(sketchReducer, initialSketch);
+  const [cursor, setCursor] = useState<Position | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  lockRef.current = locksParcelSelection(state);
+
+  useEffect(() => {
+    dispatch(pfi ? { type: 'parcelSelected' } : { type: 'parcelCleared' });
+    setCursor(null);
+  }, [pfi]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    addSketchLayers(map);
+
+    let lastScreen: { x: number; y: number } | null = null;
+    const onClick = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
+      const s = stateRef.current;
+      if (!isSketching(s) || s.mode !== 'polyline') return;
+      if (s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)) {
+        dispatch({ type: 'finish' });
+        return;
+      }
+      dispatch({ type: 'addVertex', point: [e.lngLat.lng, e.lngLat.lat] });
+    };
+    const onMouseDown = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
+      const s = stateRef.current;
+      if (s.kind !== 'idle' || s.mode !== 'freehand') return;
+      lastScreen = e.point;
+      dispatch({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
+    };
+    const onMouseMove = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
+      const s = stateRef.current;
+      if (s.kind !== 'drawing') return;
+      if (s.mode === 'polyline') {
+        setCursor([e.lngLat.lng, e.lngLat.lat]);
+        return;
+      }
+      if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
+      lastScreen = e.point;
+      dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
+    };
+    const onMouseUp = () => dispatch({ type: 'strokeEnd' });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dispatch({ type: 'cancel' });
+    };
+
+    map.on('click', onClick);
+    map.on('mousedown', onMouseDown);
+    map.on('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      map.off('click', onClick);
+      map.off('mousedown', onMouseDown);
+      map.off('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [mapRef, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const sketching = isSketching(state);
+    const freehand = sketching && state.mode === 'freehand';
+    if (freehand) map.dragPan.disable();
+    else map.dragPan.enable();
+    if (sketching) map.doubleClickZoom.disable();
+    else map.doubleClickZoom.enable();
+    map.getCanvas().style.cursor = sketching ? 'crosshair' : '';
+    if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
+    setSketchData(map, state, state.kind === 'drawing' && state.mode === 'polyline' ? cursor : null);
+  }, [mapRef, mapReady, state, cursor]);
+
+  const measure: Measure | null = useMemo(() => {
+    if (!geometry) return null;
+    if (state.kind === 'closed') return measureSketch(state.ring, true, geometry);
+    if (state.kind !== 'drawing') return null;
+    const path = state.mode === 'polyline' && cursor ? [...state.points, cursor] : state.points;
+    return measureSketch(path, false, geometry);
+  }, [state, cursor, geometry]);
+
+  return { state, dispatch, measure };
+}

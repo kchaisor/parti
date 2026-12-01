@@ -35,3 +35,13 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .panel dd { margin: 0; font-weight: 600; }
 .panel button { margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; font: inherit; }
 .credit { left: 12px; bottom: 12px; max-width: 520px; padding: 6px 10px; font-size: 11px; color: var(--muted); }
+.panel { max-height: calc(100% - 200px); overflow-y: auto; }
+.sketch { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+.sketch h3 { margin: 6px 0 4px; font-size: 13px; }
+.sketch fieldset { border: 0; margin: 0; padding: 0; }
+.sketch label { display: block; padding: 2px 0; }
+.sketch .modes, .sketch .row { display: flex; gap: 6px; }
+.panel .modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sketch .flag { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; }
+.sketch .flag p { margin: 4px 0 0; }
+.sketch .flag[data-state='too-close'] { border-color: var(--error); }
