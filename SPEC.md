@@ -39,7 +39,7 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
 
 ## Slices
 1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit. Status: merged to main 1 Dec 2026 (PR #1, squash e0a9594). Basemap POI icons hidden.
-2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: in progress on feat/slice-2-sketch.
+2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: draft PR #4 on feat/slice-2-sketch, not merged.
    - Building types are data in `src/lib/sketch/buildingTypes.ts` (only "Multi-storey apartment" so far). Picking one is required after a parcel is selected; add types by adding to that list. The chosen type shows in the panel.
    - Both modes produce the same ground outline: a lng/lat polygon on the parcel. Pointer positions come from MapLibre's ground unproject (`e.lngLat`), so sketching follows the tilt. Polyline closes on the first point or Close outline; Esc or Cancel sketch drops it. Freehand is Douglas-Peucker simplified to a 0.75 m tolerance on release, so an L stays an L.
    - Width is the east-west extent and length the north-south extent of the outline in a local metre projection centred on the parcel. Not street-aligned.
