@@ -13,6 +13,8 @@ npm install
 npm run dev
 ```
 
+The app is built with base `/parti/` so it matches GitHub Pages at https://kchaisor.github.io/parti/. Local dev is at http://127.0.0.1:5173/parti/.
+
 ## Test, typecheck, build
 
 ```
