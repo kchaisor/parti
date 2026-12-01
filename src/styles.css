@@ -47,7 +47,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 }
 .panel > button { margin-top: 16px; }
 .credit { left: 12px; bottom: 12px; max-width: 520px; padding: 6px 10px; font-size: 11px; color: var(--muted); }
-.panel { max-height: calc(100% - 200px); overflow-y: auto; }
+.panel { max-height: calc(100% - 223px); overflow-y: auto; }
 .sketch { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
 .sketch h3 { margin: 6px 0 4px; font-size: 13px; }
 .sketch fieldset { border: 0; margin: 0; padding: 0; }
