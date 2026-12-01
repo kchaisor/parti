@@ -35,6 +35,7 @@ export function sketchCollection(state: SketchState, cursor: Position | null): S
 }
 
 export function addSketchLayers(map: MapLibreMap): void {
+  if (map.getSource(SKETCH_SOURCE)) return;
   map.addSource(SKETCH_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({
     id: 'sketch-fill',
