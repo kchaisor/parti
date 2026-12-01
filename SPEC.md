@@ -55,6 +55,7 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
 
 ## Deploy
 - GitHub Pages at https://kchaisor.github.io/parti/ (Kelvin, 1 Dec). Vite `base` is `/parti/`. Workflow `.github/workflows/pages.yml` runs tests and build on PRs and deploys from `main` only.
+- Production build must emit `dist/assets/maplibre-gl-worker.mjs` beside the map chunk. MapLibre 6 loads that worker from `import.meta.url`; without it the liberty style background shows and vector tiles never draw (Kelvin, 2 Dec, live Pages blank). `src/maplibreWorker.test.ts` checks this. Dev is fine because Vite serves maplibre from `node_modules`.
 
 ## Working rules
 - Vite + React + TypeScript + MapLibre. Thin deps.
