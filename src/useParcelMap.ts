@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Map as MapLibreMap, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
-import { geometryBounds } from './lib/geo';
+import { geometryBounds, type PolygonGeometry } from './lib/geo';
 import { ParcelStore } from './lib/parcelStore';
 import { fetchParcelTile } from './lib/net/parcels';
 import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
@@ -27,15 +27,17 @@ export type TileStatus =
 
 export interface Selection {
   pfi: string;
+  geometry: PolygonGeometry;
   lookup: Lookup;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
+export function useParcelMap(container: RefObject<HTMLDivElement | null>, selectionLocked: RefObject<boolean>) {
   const mapRef = useRef<MapLibreMap | null>(null);
   const [tileStatus, setTileStatus] = useState<TileStatus>({ state: 'zoom' });
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const clearRef = useRef<() => void>(() => {});
   const retryRef = useRef<() => void>(() => {});
@@ -61,6 +63,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
     let tileAbort = new AbortController();
     let lookupAbort = new AbortController();
     let selectedPfi: string | null = null;
+    let selectedGeometry: PolygonGeometry | null = null;
     let lastClick: { lng: number; lat: number } | null = null;
     let moveTimer: number | undefined;
 
@@ -99,17 +102,18 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
     };
 
     const runLookup = (pfi: string) => {
-      if (!lastClick) return;
+      if (!lastClick || !selectedGeometry) return;
+      const geometry = selectedGeometry;
       lookupAbort.abort();
       lookupAbort = new AbortController();
       const signal = lookupAbort.signal;
-      setSelection({ pfi, lookup: { state: 'loading' } });
+      setSelection({ pfi, geometry, lookup: { state: 'loading' } });
       lookupPlanning(lastClick.lng, lastClick.lat, signal).then(
         (codes) => {
-          if (!signal.aborted) setSelection({ pfi, lookup: { state: 'done', codes } });
+          if (!signal.aborted) setSelection({ pfi, geometry, lookup: { state: 'done', codes } });
         },
         (error: unknown) => {
-          if (!signal.aborted) setSelection({ pfi, lookup: { state: 'failed', message: message(error) } });
+          if (!signal.aborted) setSelection({ pfi, geometry, lookup: { state: 'failed', message: message(error) } });
         },
       );
     };
@@ -117,6 +121,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
     const deselect = () => {
       if (selectedPfi) map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: false });
       selectedPfi = null;
+      selectedGeometry = null;
       lastClick = null;
       lookupAbort.abort();
       setSelection(null);
@@ -128,12 +133,14 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
       addParcelLayers(map);
       attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
       map.on('click', PARCEL_FILL, (e) => {
+        if (selectionLocked.current) return;
         const pfi = e.features?.[0]?.id;
         if (pfi === undefined) return;
         const parcel = store.get(String(pfi));
         if (!parcel) return;
         deselect();
         selectedPfi = String(pfi);
+        selectedGeometry = parcel.geometry;
         lastClick = { lng: e.lngLat.lng, lat: e.lngLat.lat };
         map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
         const [w, s, ea, n] = geometryBounds(parcel.geometry);
@@ -157,6 +164,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
         moveTimer = window.setTimeout(syncTiles, 250);
       });
       syncTiles();
+      setMapReady(true);
     });
 
     map.on('error', (e) => {
@@ -178,11 +186,13 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>) {
       lookupAbort.abort();
       map.remove();
       mapRef.current = null;
+      setMapReady(false);
     };
-  }, [container]);
+  }, [container, selectionLocked]);
 
   return {
     mapRef,
+    mapReady,
     tileStatus,
     selection,
     mapError,

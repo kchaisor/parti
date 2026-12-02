@@ -1,12 +1,16 @@
 import { useRef } from 'react';
+import { SketchPanel } from './SketchPanel';
+import { useSketch } from './useSketch';
+import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { AddressSearch } from './AddressSearch';
 import { useParcelMap } from './useParcelMap';
 
-const planningSchemes = 'https://planning-schemes.app.planning.vic.gov.au/';
-
 export function App() {
   const container = useRef<HTMLDivElement>(null);
-  const { mapRef, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container);
+  const selectionLocked = useRef(false);
+  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container, selectionLocked);
+  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null);
+  const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
 
   return (
     <div className="app">
@@ -53,11 +57,12 @@ export function App() {
           )}
           <p className="muted">
             Codes only, from the parcel point clicked. Schedule numbers are not shown; read them in the{' '}
-            <a href={planningSchemes} target="_blank" rel="noreferrer">
+            <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
               planning scheme
             </a>
             .
           </p>
+          <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} zones={zones} />
           <button type="button" onClick={clearSelection}>
             Clear and return to plan
           </button>
