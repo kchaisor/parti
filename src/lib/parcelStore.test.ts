@@ -36,4 +36,18 @@ describe('ParcelStore', () => {
     expect(store.has(tile(1))).toBe(false);
     expect(store.collection().features).toEqual([]);
   });
+
+  it('returns only loaded parcels near the selected one, never the parcel itself', async () => {
+    const box = (pfi: string, x: number): ParcelFeature => ({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [[[x, 0], [x + 1, 0], [x + 1, 1], [x, 1], [x, 0]]] },
+      properties: { prop_pfi: pfi },
+    });
+    const store = new ParcelStore(async () => [box('a', 0), box('b', 1), box('far', 50)]);
+    await store.ensure([tile(1)], new AbortController().signal);
+    const near = store.neighbours('a', 0.1);
+    expect(near).toHaveLength(1);
+    expect(near[0]).toBe(store.get('b')!.geometry);
+    expect(store.neighbours('missing', 0.1)).toEqual([]);
+  });
 });

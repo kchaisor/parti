@@ -31,8 +31,8 @@ describe('overlay cards stay opaque over the map', () => {
   });
 
   it('keeps the panel clear of the credit bar by at least 16px', () => {
-    // panel top is 154px; reserve 64px for the credit card and 16px clearance
-    expect(css).toMatch(/\.panel\s*\{[^}]*max-height:\s*calc\(100% - 234px\);/s);
+    // panel top is 124px; reserve 64px for the credit card and 16px clearance
+    expect(css).toMatch(/\.panel\s*\{[^}]*max-height:\s*calc\(100% - 204px\);/s);
     expect(css).toMatch(/\.panel-body\s*\{[^}]*overflow-y:\s*auto;/s);
   });
 
@@ -49,5 +49,14 @@ describe('overlay cards stay opaque over the map', () => {
     expect(css).toMatch(
       /input\[type='number'\]::-webkit-inner-spin-button[^}]*-webkit-appearance:\s*none;[^}]*appearance:\s*none;/s,
     );
+  });
+
+  it('keeps the flag toggle and change link at a 44px tap height as text-link buttons', () => {
+    expect(css).toMatch(/\.panel button\.link\s*\{[^}]*border:\s*0;[^}]*background:\s*none;[^}]*min-height:\s*44px;/s);
+    expect(css).toMatch(/\.flag-head button\.link\s*\{[^}]*margin:/s);
+  });
+
+  it('keeps Redraw and Clear in one row of the sticky footer so the suggestions fit without scrolling', () => {
+    expect(css).toMatch(/\.panel-actions \.pair\s*\{[^}]*display:\s*flex;/s);
   });
 });

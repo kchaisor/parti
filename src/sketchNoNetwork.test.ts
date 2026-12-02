@@ -26,9 +26,18 @@ describe('sketching never touches the network', () => {
     expect(problems).toEqual([]);
   });
 
-  it('covers the clip, mass, state and map-mass modules', () => {
+  it('covers the clip, mass, state, map-mass, street-edge, key and copy modules', () => {
     const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
-    expect(names).toEqual(expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts']));
+    expect(names).toEqual(
+      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts']),
+    );
+  });
+
+  it('undo, change type and the street frame are wired without the network', () => {
+    const panel = readFileSync(join(SRC, 'SketchPanel.tsx'), 'utf8');
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    for (const word of ['undoVertex', 'openTypePicker']) expect(panel).toContain(word);
+    for (const word of ['undoVertex', 'streetEdgeBearing', 'backspaceUndoes']) expect(hook).toContain(word);
   });
 
   it('suggestion, confirm and mass handlers never call the network', () => {

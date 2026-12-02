@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { addressWhere } from './lib/addressQuery';
+import { shouldSearch } from './lib/addressQuery';
 import { searchAddresses, type AddressHit } from './lib/net/address';
 
 type State =
@@ -17,10 +17,11 @@ export function AddressSearch({ mapRef }: Props) {
   const [text, setText] = useState('');
   const [result, setResult] = useState<State>({ state: 'idle' });
   const abort = useRef<AbortController | null>(null);
+  const picked = useRef<string | null>(null);
 
   useEffect(() => {
     abort.current?.abort();
-    if (!addressWhere(text)) {
+    if (!shouldSearch(text, picked.current)) {
       setResult({ state: 'idle' });
       return;
     }
@@ -46,6 +47,7 @@ export function AddressSearch({ mapRef }: Props) {
   }, [text]);
 
   const go = (hit: AddressHit) => {
+    picked.current = hit.label;
     setText(hit.label);
     setResult({ state: 'idle' });
     mapRef.current?.flyTo({ center: [hit.lng, hit.lat], zoom: 18, pitch: 0, bearing: 0, essential: true });
@@ -58,7 +60,10 @@ export function AddressSearch({ mapRef }: Props) {
         aria-label="Search Victorian address"
         placeholder="Number, street, suburb: 101 Brunswick Street Fitzroy"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          picked.current = null;
+          setText(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && result.state === 'results' && result.hits[0]) go(result.hits[0]);
         }}

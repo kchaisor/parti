@@ -5,6 +5,8 @@ import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
+import { dimsNote, flagSummary } from './lib/sketch/panelCopy';
+import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
 interface Props {
@@ -13,6 +15,7 @@ interface Props {
   measure: Measure | null;
   footprint: Footprint | null;
   zones: string[] | null;
+  frame: StreetEdge | null;
 }
 
 const MODES: { id: DrawMode; label: string }[] = [
@@ -23,25 +26,46 @@ const MODES: { id: DrawMode; label: string }[] = [
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-export function SketchPanel({ state, dispatch, measure, footprint, zones }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, zones, frame }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
   return (
     <section className="sketch" aria-label="Sketch">
-      <h3>Building type</h3>
-      {state.kind === 'needType' ? (
+            {state.kind === 'needType' && (
         <fieldset>
-          <legend className="muted">Required before you can draw.</legend>
+          <legend className="muted">Building type: required before you can draw.</legend>
           {BUILDING_TYPES.map((t) => (
             <label key={t.id}>
               <input type="radio" name="building-type" onChange={() => dispatch({ type: 'chooseType', id: t.id })} /> {t.label}
             </label>
           ))}
         </fieldset>
-      ) : (
-        <p data-testid="building-type">
-          <strong>{type?.label}</strong>
+      )}
+      {state.kind !== 'needType' && state.changingType && (
+        <fieldset data-testid="type-picker">
+          <legend className="muted">Building type: choose one. Your outline stays.</legend>
+          {BUILDING_TYPES.map((t) => (
+            <label key={t.id}>
+              <input
+                type="radio"
+                name="building-type"
+                defaultChecked={t.id === state.buildingType}
+                onClick={() => dispatch({ type: 'chooseType', id: t.id })}
+              />{' '}
+              {t.label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {state.kind !== 'needType' && !state.changingType && (
+        <p className="type-row" data-testid="building-type">
+          <span>
+            <span className="muted">Building type</span> <strong>{type?.label}</strong>
+          </span>
+          <button type="button" className="link" data-testid="change-type" onClick={() => dispatch({ type: 'openTypePicker' })}>
+            change
+          </button>
         </p>
       )}
 
@@ -76,22 +100,27 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones }: Prop
           <h3>Drawing ({state.mode})</h3>
           <div className="row">
             {state.mode === 'polyline' && (
-              <button type="button" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
-                Close outline
-              </button>
+              <>
+                <button type="button" data-testid="undo" title="Undo last point (Backspace)" onClick={() => dispatch({ type: 'undoVertex' })}>
+                  Undo
+                </button>
+                <button type="button" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
+                  Close outline
+                </button>
+              </>
             )}
             <button type="button" onClick={() => dispatch({ type: 'cancel' })}>
               Cancel sketch
             </button>
           </div>
-          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} />}
+          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} />}
         </>
       )}
 
       {state.kind === 'closed' && (
         <>
           <h3>Outline ({state.mode})</h3>
-          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} />}
+          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} />}
           <Suggestions state={state} footprint={footprint} dispatch={dispatch} />
         </>
       )}
@@ -105,10 +134,12 @@ function OutlineMeasure({
   state,
   measure,
   zones,
+  frame,
 }: {
   state: WithType;
   measure: Measure;
   zones: string[] | null;
+  frame: StreetEdge | null;
 }) {
   return (
     <>
@@ -126,9 +157,8 @@ function OutlineMeasure({
         <dt>To boundary</dt>
         <dd data-testid="boundary">{measure.within ? m1(measure.minBoundaryM) : 'outside parcel'}</dd>
       </dl>
-      <p className="muted">
-        Width is the east–west extent and length the north–south extent of the outline, in a local metre projection on the parcel. Not
-        street-aligned. To boundary is the shortest distance from the outline to the Vicmap Property boundary.
+      <p className="muted" data-testid="dims-note">
+        {dimsNote(frame?.method ?? null)}
       </p>
       {!measure.within && (
         <p className="error" role="alert" data-testid="outside">
@@ -142,32 +172,53 @@ function OutlineMeasure({
   );
 }
 
-function SetbackFlagView({ buildingTypeId, zones, measure }: { buildingTypeId: string; zones: string[] | null; measure: Measure }) {
+export function SetbackFlagView({
+  buildingTypeId,
+  zones,
+  measure,
+  initialOpen = false,
+}: {
+  buildingTypeId: string;
+  zones: string[] | null;
+  measure: Measure;
+  initialOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initialOpen);
   const flag = assessSetback({ buildingTypeId, zones, measure });
   return (
-    <div className="flag" data-testid="setback-flag" data-state={flag.state}>
-      <strong>Clause 55/57 setback flag (guide only)</strong>
-      {flag.state === 'no-rule' && (
-        <p>No rule in Parti's rules table yet for this building type and zone, so no pass or fail is shown. The live boundary distance above still applies.</p>
+    <div className="flag" data-testid="setback-flag" data-state={flag.state} data-open={open}>
+      <div className="flag-head">
+        <strong>Clause 55/57 setback flag (guide only)</strong>
+        <button type="button" className="link" data-testid="flag-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'less' : 'more'}
+        </button>
+      </div>
+      <p data-testid="flag-summary">{flagSummary(flag, m1)}</p>
+      {open && (
+        <div data-testid="flag-detail">
+          {flag.state === 'no-rule' && (
+            <p>No rule in Parti's rules table yet for this building type and zone, so no pass or fail is shown. The live boundary distance above still applies.</p>
+          )}
+          {flag.state === 'zone-unknown' && <p>Zone not available yet, so the rules table cannot be checked.</p>}
+          {flag.state === 'outside' && <p>The sketch is outside the parcel, so the setback cannot be assessed.</p>}
+          {(flag.state === 'meets' || flag.state === 'too-close') && (
+            <p>
+              {flag.state === 'meets' ? 'Meets' : 'Too close to'} the {flag.rule.clause} figure of {m1(flag.rule.minBoundaryM)} from the rules table (
+              <a href={flag.rule.sourceUrl} target="_blank" rel="noreferrer">
+                source
+              </a>
+              ), measured to the nearest boundary.
+            </p>
+          )}
+          <p className="muted">
+            Indicative only, not survey-grade. Vicmap Property accuracy is about 0.1–25 m. Check the{' '}
+            <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
+              planning scheme
+            </a>
+            .
+          </p>
+        </div>
       )}
-      {flag.state === 'zone-unknown' && <p>Zone not available yet, so the rules table cannot be checked.</p>}
-      {flag.state === 'outside' && <p>The sketch is outside the parcel, so the setback cannot be assessed.</p>}
-      {(flag.state === 'meets' || flag.state === 'too-close') && (
-        <p>
-          {flag.state === 'meets' ? 'Meets' : 'Too close to'} the {flag.rule.clause} figure of {m1(flag.rule.minBoundaryM)} from the rules table (
-          <a href={flag.rule.sourceUrl} target="_blank" rel="noreferrer">
-            source
-          </a>
-          ), measured to the nearest boundary.
-        </p>
-      )}
-      <p className="muted">
-        Indicative only, not survey-grade. Vicmap Property accuracy is about 0.1–25 m. Check the{' '}
-        <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
-          planning scheme
-        </a>
-        .
-      </p>
     </div>
   );
 }
@@ -235,7 +286,7 @@ function Suggestions({ state, footprint, dispatch }: { state: Closed; footprint:
   return (
     <div className="suggest" data-testid="suggestions">
       <h3>Suggestions</h3>
-      <p className="muted">Plain starting values, not planning rules. Parti has no Victorian storey or height figure yet.</p>
+      <p className="muted">Starting guesses, not planning rules or Victorian figures.</p>
       <NumberField
         label="Storeys"
         testId="storeys"

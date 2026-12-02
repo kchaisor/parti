@@ -4,12 +4,15 @@ import { useSketch } from './useSketch';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { AddressSearch } from './AddressSearch';
 import { useParcelMap } from './useParcelMap';
+import type { PolygonGeometry } from './lib/geo';
+
+const NO_NEIGHBOURS: PolygonGeometry[] = [];
 
 export function App() {
   const container = useRef<HTMLDivElement>(null);
   const selectionLocked = useRef(false);
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container, selectionLocked);
-  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null);
+  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
 
   return (
@@ -31,8 +34,9 @@ export function App() {
       {selection && (
         <aside className="panel" aria-label="Selected parcel">
           <div className="panel-body">
-            <h2>Selected parcel</h2>
-            <p className="muted">Vicmap Property PFI {selection.pfi}</p>
+            <h2>
+              Selected parcel <span className="muted">PFI {selection.pfi}</span>
+            </h2>
             {selection.lookup.state === 'loading' && <p>Looking up Vicmap Planning…</p>}
             {selection.lookup.state === 'failed' && (
               <>
@@ -57,13 +61,13 @@ export function App() {
               </dl>
             )}
             <p className="muted">
-              Codes only, from the parcel point clicked. Schedule numbers are not shown; read them in the{' '}
+              Codes only, from the point clicked. Schedule numbers are not shown; see the{' '}
               <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
                 planning scheme
               </a>
               .
             </p>
-            <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} />
+            <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} frame={sketch.frame} />
           </div>
           <div className="panel-actions">
             {sketch.state.kind === 'closed' && !sketch.state.confirmed && (
@@ -77,14 +81,16 @@ export function App() {
                 Confirm
               </button>
             )}
-            {sketch.state.kind === 'closed' && (
-              <button type="button" onClick={() => sketch.dispatch({ type: 'redraw' })}>
-                Redraw
+            <div className="pair">
+              {sketch.state.kind === 'closed' && (
+                <button type="button" className="redraw" onClick={() => sketch.dispatch({ type: 'redraw' })}>
+                  Redraw
+                </button>
+              )}
+              <button type="button" onClick={clearSelection}>
+                Clear and return to plan
               </button>
-            )}
-            <button type="button" onClick={clearSelection}>
-              Clear and return to plan
-            </button>
+            </div>
           </div>
         </aside>
       )}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { footprintOf, signedAreaM, triangulate } from './clip';
+import { massCollection } from '../../map/mass';
 import { localProjector, type Metres } from './projection';
 import { at, ORIGIN, parcelRect, ringAt } from './testGeo';
 import type { PolygonGeometry } from '../geo';
@@ -142,5 +143,106 @@ describe('triangulate', () => {
 
   it('at() round trips through the projection', () => {
     expect(project(at(3, 4))[0]).toBeCloseTo(3, 6);
+  });
+});
+
+describe('trim to boundary with an outline that crosses the parcel boundary', () => {
+  const inParcelOrOn = (p: [number, number], ring: Metres[]) => {
+    const m = project(p);
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > m[1] !== yj > m[1] && m[0] < ((xj - xi) * (m[1] - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    if (inside) return true;
+    return ring.some((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      const t = Math.max(0, Math.min(1, ((m[0] - a[0]) * (b[0] - a[0]) + (m[1] - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)));
+      return Math.hypot(m[0] - (a[0] + t * (b[0] - a[0])), m[1] - (a[1] + t * (b[1] - a[1]))) < 1e-4;
+    });
+  };
+  const rectRing: Metres[] = [[0, 0], [30, 0], [30, 50], [0, 50]];
+  const lRing: Metres[] = [[0, 0], [40, 0], [40, 10], [10, 10], [10, 40], [0, 40]];
+  const rectParcel = (): PolygonGeometry => ({ type: 'Polygon', coordinates: [ringAt([...rectRing, rectRing[0]])] });
+  const lParcel = (): PolygonGeometry => ({ type: 'Polygon', coordinates: [ringAt([...lRing, lRing[0]])] });
+
+  const cases: { name: string; parcel: PolygonGeometry; ring: Metres[]; outline: [number, number][]; trimmed: number; untrimmed: number }[] = [
+    { name: 'rectangular parcel, outline over the east edge', parcel: rectParcel(), ring: rectRing, outline: rect(20, 10, 45, 30), trimmed: 10 * 20, untrimmed: 25 * 20 },
+    { name: 'rectangular parcel, outline over a corner', parcel: rectParcel(), ring: rectRing, outline: rect(20, 40, 40, 60), trimmed: 10 * 10, untrimmed: 400 },
+    { name: 'concave parcel, outline over the reflex edge', parcel: lParcel(), ring: lRing, outline: rect(0, 0, 25, 25), trimmed: 25 * 10 + 10 * 15, untrimmed: 625 },
+    { name: 'concave parcel, outline over the outer edge', parcel: lParcel(), ring: lRing, outline: rect(30, 5, 50, 15), trimmed: 10 * 5, untrimmed: 200 },
+  ];
+
+  for (const c of cases) {
+    it(`${c.name}: trimmed area is smaller, rings stay inside the parcel, and the mass is clipped`, () => {
+      const f = footprintOf(c.outline, c.parcel, true);
+      expect(f.kind).toBe('ok');
+      if (f.kind !== 'ok') return;
+      expect(f.trimmed).toBe(true);
+      expect(f.untrimmedAreaM2).toBeCloseTo(c.untrimmed, 2);
+      expect(f.areaM2).toBeCloseTo(c.trimmed, 2);
+      expect(f.areaM2).toBeLessThan(f.untrimmedAreaM2);
+      for (const ring of f.rings) for (const p of ring) expect(inParcelOrOn(p, c.ring)).toBe(true);
+
+      const mass = massCollection(f.rings, 12);
+      expect(mass.features).toHaveLength(f.rings.length);
+      let massArea = 0;
+      for (const feature of mass.features) {
+        const coords = feature.geometry.coordinates[0];
+        expect(coords[0]).toEqual(coords[coords.length - 1]);
+        for (const p of coords) expect(inParcelOrOn(p, c.ring)).toBe(true);
+        massArea += Math.abs(signedAreaM(coords.slice(0, -1).map(project)));
+      }
+      expect(massArea).toBeCloseTo(c.trimmed, 2);
+    });
+
+    it(`${c.name}: same result for a clockwise parcel ring`, () => {
+      const cw: PolygonGeometry = { type: 'Polygon', coordinates: [[...(c.parcel.coordinates[0] as number[][])].reverse()] };
+      const f = footprintOf(c.outline, cw, true);
+      expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(c.trimmed, 2);
+    });
+  }
+
+  it('is unaffected by the sketch frame: a rotated outline in a rotated parcel keeps the same clipped area', () => {
+    const turn = (pts: Metres[], deg: number): Metres[] => {
+      const c = Math.cos((deg * Math.PI) / 180);
+      const s = Math.sin((deg * Math.PI) / 180);
+      return pts.map(([x, y]): Metres => [x * c - y * s, x * s + y * c]);
+    };
+    for (const deg of [0, 17, 90, 133]) {
+      const parcel: PolygonGeometry = { type: 'Polygon', coordinates: [ringAt([...turn(lRing, deg), turn(lRing, deg)[0]])] };
+      const outline = ringAt(turn([[0, 0], [25, 0], [25, 25], [0, 25]], deg));
+      const f = footprintOf(outline, parcel, true);
+      expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(400, 1);
+      expect(f.kind === 'ok' && f.untrimmedAreaM2).toBeCloseTo(625, 1);
+    }
+  });
+
+  it('an outline that closes back on its first point trims like an open ring', () => {
+    const open = rect(20, 10, 45, 30);
+    const closedRing = [...open, open[0]];
+    const a = footprintOf(open, rectParcel(), true);
+    const b = footprintOf(closedRing, rectParcel(), true);
+    expect(a.kind === 'ok' && b.kind === 'ok' && b.areaM2).toBeCloseTo(a.kind === 'ok' ? a.areaM2 : -1, 6);
+  });
+
+  it('keeps the whole outline when it sits flush on a parcel edge and the parcel has extra collinear vertices', () => {
+    const parcel: PolygonGeometry = {
+      type: 'Polygon',
+      coordinates: [ringAt([[0, 0], [15, 0], [30, 0], [30, 25], [30, 50], [0, 50], [0, 0]])],
+    };
+    const f = footprintOf(rect(0, 10, 30, 30), parcel, true);
+    expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(600, 2);
+    expect(f.kind === 'ok' && f.untrimmedAreaM2).toBeCloseTo(600, 2);
+  });
+
+  it('clips an outline that crosses a parcel edge carrying extra collinear vertices', () => {
+    const parcel: PolygonGeometry = {
+      type: 'Polygon',
+      coordinates: [ringAt([[0, 0], [15, 0], [30, 0], [30, 25], [30, 50], [0, 50], [0, 0]])],
+    };
+    const f = footprintOf(rect(20, 20, 40, 40), parcel, true);
+    expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(200, 2);
   });
 });
