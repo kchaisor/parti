@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
@@ -14,6 +14,24 @@ export function App() {
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [scrollMore, setScrollMore] = useState(false);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) {
+      setScrollMore(false);
+      return;
+    }
+    const update = () => setScrollMore(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+    update();
+    el.addEventListener('scroll', update);
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', update);
+      ro.disconnect();
+    };
+  }, [selection, sketch.state, sketch.measure, sketch.footprint]);
 
   return (
     <div className="app">
@@ -33,10 +51,12 @@ export function App() {
 
       {selection && (
         <aside className="panel" aria-label="Selected parcel">
-          <div className="panel-body">
+          <div className="panel-head">
             <h2>
-              Selected parcel <span className="muted">PFI {selection.pfi}</span>
+              Selected parcel <span className="muted">· PFI {selection.pfi}</span>
             </h2>
+          </div>
+          <div className="panel-body" ref={bodyRef}>
             {selection.lookup.state === 'loading' && <p>Looking up Vicmap Planning…</p>}
             {selection.lookup.state === 'failed' && (
               <>
@@ -69,7 +89,7 @@ export function App() {
             </p>
             <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} frame={sketch.frame} />
           </div>
-          <div className="panel-actions">
+          <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
             {sketch.state.kind === 'closed' && !sketch.state.confirmed && (
               <button
                 type="button"

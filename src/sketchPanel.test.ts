@@ -5,7 +5,7 @@ import { SetbackFlagView, SketchPanel } from './SketchPanel';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { dimsNote, flagSummary, outsideTail } from './lib/sketch/panelCopy';
+import { dimsNote, flagSummary, outsideMessage, outsideTail, pointsWord } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import type { SetbackRule } from './lib/sketch/rules';
 import type { SketchState } from './lib/sketch/state';
@@ -40,6 +40,17 @@ describe('setback flag collapse', () => {
     expect(html).toContain('https://planning-schemes.app.planning.vic.gov.au/');
     expect(html).toContain('so no pass or fail is shown');
   });
+
+  it('does not repeat the one-line summary once the flag is expanded', () => {
+    const html = flag(true);
+    expect(html).not.toContain('flag-summary');
+    expect(html).not.toContain("No rule in Parti&#x27;s table yet");
+    expect(html).toContain('flag-detail');
+    const collapsed = flag(false);
+    expect(collapsed).toContain('flag-summary');
+    expect(collapsed).toContain("No rule in Parti&#x27;s table yet");
+    expect(collapsed).not.toContain('flag-detail');
+  });
 });
 
 describe('flagSummary', () => {
@@ -72,6 +83,14 @@ describe('panel controls', () => {
     ({ kind: 'drawing', buildingType: TYPE, mode, points: [ring[0], ring[1]], ...extra }) as SketchState;
   const closed = (extra: object = {}): SketchState =>
     ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: false, ...extra }) as SketchState;
+
+  it('shows floor-to-floor to one decimal and storeys as a whole number', () => {
+    const html = panel(closed());
+    expect(html).toMatch(/data-testid="floor-height"[^>]*value="3.0"|value="3.0"[^>]*data-testid="floor-height"/);
+    expect(html).toMatch(/data-testid="storeys"[^>]*step="1"|step="1"[^>]*data-testid="storeys"/);
+    expect(html).toMatch(/data-testid="storeys"[^>]*value="4"|value="4"[^>]*data-testid="storeys"/);
+    expect(html).not.toMatch(/data-testid="storeys"[^>]*value="4\.0"|value="4\.0"[^>]*data-testid="storeys"/);
+  });
 
   it('shows Undo only while drawing a polyline', () => {
     expect(panel(drawing('polyline'))).toContain('data-testid="undo"');
@@ -113,10 +132,31 @@ describe('outside-parcel message', () => {
     expect(outsideTail(true)).not.toContain('Nothing is clipped');
     expect(render(true)).not.toContain('Nothing is clipped');
     expect(render(true)).toContain('clipped to the parcel');
+    expect(render(true)).toMatch(/data-testid="outside"[^>]*data-tone="muted"/);
+    expect(render(true)).toContain('class="muted outside-ok"');
+    expect(render(true)).not.toMatch(/data-testid="outside"[^>]*class="error"/);
   });
 
   it('says nothing is clipped, and points to Trim, when it is off', () => {
     expect(render(false)).toContain('Nothing is clipped');
     expect(render(false)).toContain('Turn on Trim to boundary');
+    expect(render(false)).toMatch(/data-testid="outside"[^>]*data-tone="error"/);
+    expect(render(false)).toContain('class="error"');
+  });
+});
+
+describe('outsideMessage pluralisation', () => {
+  const m = (v: number) => `${v.toFixed(1)} m`;
+  it('says 1 point and N points, never point(s)', () => {
+    expect(pointsWord(1)).toBe('1 point');
+    expect(pointsWord(2)).toBe('2 points');
+    expect(pointsWord(0)).toBe('0 points');
+    const one = outsideMessage({ vertices: 1, maxOutsideM: 8.4, formatM: m, trimOn: false });
+    const two = outsideMessage({ vertices: 2, maxOutsideM: 8.4, formatM: m, trimOn: true });
+    expect(one).toContain('1 point');
+    expect(one).not.toContain('1 points');
+    expect(two).toContain('2 points');
+    expect(one).not.toContain('point(s)');
+    expect(two).not.toContain('point(s)');
   });
 });

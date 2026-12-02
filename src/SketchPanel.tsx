@@ -5,7 +5,7 @@ import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { dimsNote, flagSummary, outsideTail } from './lib/sketch/panelCopy';
+import { dimsNote, flagSummary, outsideMessage } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -161,10 +161,18 @@ function OutlineMeasure({
         {dimsNote(frame?.method ?? null)}
       </p>
       {!measure.within && (
-        <p className="error" role="alert" data-testid="outside">
-          The sketch is not inside the parcel
-          {measure.outsideVertices > 0 ? `: ${measure.outsideVertices} point(s) outside, furthest ${m1(measure.maxOutsideM)} beyond the boundary` : ': an edge crosses the boundary'}
-          . {outsideTail(state.kind === 'closed' && state.suggestions.trim)}
+        <p
+          className={state.kind === 'closed' && state.suggestions.trim ? 'muted outside-ok' : 'error'}
+          role="status"
+          data-testid="outside"
+          data-tone={state.kind === 'closed' && state.suggestions.trim ? 'muted' : 'error'}
+        >
+          {outsideMessage({
+            vertices: measure.outsideVertices,
+            maxOutsideM: measure.maxOutsideM,
+            formatM: m1,
+            trimOn: state.kind === 'closed' && state.suggestions.trim,
+          })}
         </p>
       )}
       <SetbackFlagView buildingTypeId={state.buildingType} zones={zones} measure={measure} />
@@ -193,7 +201,7 @@ export function SetbackFlagView({
           {open ? 'less' : 'more'}
         </button>
       </div>
-      <p data-testid="flag-summary">{flagSummary(flag, m1)}</p>
+      {!open && <p data-testid="flag-summary">{flagSummary(flag, m1)}</p>}
       {open && (
         <div data-testid="flag-detail">
           {flag.state === 'no-rule' && (
@@ -225,7 +233,11 @@ export function SetbackFlagView({
 
 type Closed = Extract<SketchState, { kind: 'closed' }>;
 
-function NumberField({ label, testId, value, valid, step, hint, sourceHint, onValid }: {
+function formatField(value: number, decimals?: number): string {
+  return decimals === undefined ? String(value) : value.toFixed(decimals);
+}
+
+function NumberField({ label, testId, value, valid, step, hint, sourceHint, onValid, decimals }: {
   label: string;
   testId: string;
   value: number;
@@ -234,10 +246,11 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
   hint: string;
   sourceHint: string;
   onValid: (n: number) => void;
+  decimals?: number;
 }) {
-  const [draft, setDraft] = useState(String(value));
+  const [draft, setDraft] = useState(() => formatField(value, decimals));
   useEffect(() => {
-    if (parseNumber(draft) !== value) setDraft(String(value));
+    if (parseNumber(draft) !== value) setDraft(formatField(value, decimals));
   }, [value]);
   const n = parseNumber(draft);
   const ok = valid(n);
@@ -261,6 +274,9 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
           setDraft(e.target.value);
           const next = parseNumber(e.target.value);
           if (valid(next)) onValid(next);
+        }}
+        onBlur={() => {
+          if (valid(parseNumber(draft))) setDraft(formatField(value, decimals));
         }}
       />
       {!ok && <span className="error" role="alert">{hint} Using {value} until fixed.</span>}
@@ -306,6 +322,7 @@ function Suggestions({ state, footprint, dispatch }: { state: Closed; footprint:
         hint="A number above 0."
         sourceHint={sourceHint(edited.floorHeightM)}
         onValid={(value) => dispatch({ type: 'setFloorHeight', value })}
+        decimals={1}
       />
       <label className="check">
         <input type="checkbox" data-testid="trim" checked={trim} onChange={(e) => dispatch({ type: 'setTrim', trim: e.target.checked })} />

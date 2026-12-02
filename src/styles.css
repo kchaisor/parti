@@ -39,20 +39,32 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   max-height: calc(100% - 204px);
   overflow: hidden;
 }
+.panel-head {
+  flex: 0 0 auto;
+  background: #fff;
+  padding: 10px 14px 4px;
+  border-bottom: 1px solid #E3E6EA;
+}
+.panel-head h2 { margin: 0; font-size: 15px; }
+.panel-head h2 .muted { font-weight: 400; }
 .panel-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 14px;
+  padding: 8px 14px 4px;
 }
 .panel-actions {
   flex: 0 0 auto;
+  position: relative;
   background: #fff;
   padding: 16px;
   border-top: 1px solid #E3E6EA;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.panel-actions.scroll-more {
+  box-shadow: 0 -8px 8px #00000014;
 }
 .panel h2 { margin: 0 0 4px; font-size: 15px; }
 .panel h2 .muted { font-weight: 400; margin-left: 6px; }
@@ -149,4 +161,13 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .panel dl[data-testid='footprint'] dd, .panel dl[data-testid='mass'] dd {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.sketch .outside-ok {
+  font-size: 12px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }

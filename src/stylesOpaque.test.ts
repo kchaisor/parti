@@ -59,4 +59,16 @@ describe('overlay cards stay opaque over the map', () => {
   it('keeps Redraw and Clear in one row of the sticky footer so the suggestions fit without scrolling', () => {
     expect(css).toMatch(/\.panel-actions \.pair\s*\{[^}]*display:\s*flex;/s);
   });
+
+  it('pins a white Selected parcel title row at the top of the panel', () => {
+    expect(css).toMatch(
+      /\.panel-head\s*\{[^}]*background:\s*#fff;[^}]*border-bottom:\s*1px solid\s*#E3E6EA;/s,
+    );
+  });
+
+  it('puts an 8px soft shadow on the footer only while the body can still scroll', () => {
+    expect(css).toMatch(
+      /\.panel-actions\.scroll-more\s*\{[^}]*box-shadow:\s*0 -8px 8px /s,
+    );
+  });
 });

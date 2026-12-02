@@ -27,6 +27,32 @@ export function flagSummary(flag: SetbackFlag, formatM: (m: number) => string): 
   }
 }
 
+export function pointsWord(n: number): string {
+  return n === 1 ? '1 point' : `${n} points`;
+}
+
 export function outsideTail(trimOn: boolean): string {
-  return trimOn ? 'Trim to boundary is on, so the footprint and mass are clipped to the parcel.' : 'Nothing is clipped. Turn on Trim to boundary to clip it.';
+  return trimOn
+    ? 'Trim is on, so the mass is clipped to the parcel.'
+    : 'Nothing is clipped. Turn on Trim to boundary to clip it.';
+}
+
+export function outsideMessage(args: {
+  vertices: number;
+  maxOutsideM: number;
+  formatM: (m: number) => string;
+  trimOn: boolean;
+}): string {
+  if (args.trimOn) {
+    const where =
+      args.vertices > 0
+        ? `${pointsWord(args.vertices)} sit outside, furthest ${args.formatM(args.maxOutsideM)}.`
+        : 'The outline crosses the boundary.';
+    return `${where} ${outsideTail(true)}`;
+  }
+  const where =
+    args.vertices > 0
+      ? `: ${pointsWord(args.vertices)} outside, furthest ${args.formatM(args.maxOutsideM)} beyond the boundary`
+      : ': an edge crosses the boundary';
+  return `The sketch is not inside the parcel${where}. ${outsideTail(false)}`;
 }
