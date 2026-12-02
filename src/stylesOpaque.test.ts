@@ -27,10 +27,27 @@ describe('overlay cards stay opaque over the map', () => {
   });
 
   it('keeps the Confirm and other sketch buttons at least 44px tall', () => {
-    expect(css).toMatch(/\.sketch \.suggest > button\s*\{[^}]*min-height:\s*44px;/s);
+    expect(css).toMatch(/\.panel-actions button[^}]*min-height:\s*44px;/s);
   });
 
-  it('keeps the panel clear of the attribution bar', () => {
-    expect(css).toMatch(/\.panel\s*\{\s*max-height:\s*calc\(100% - 223px\);\s*overflow-y:\s*auto;/);
+  it('keeps the panel clear of the credit bar by at least 16px', () => {
+    // panel top is 154px; reserve 64px for the credit card and 16px clearance
+    expect(css).toMatch(/\.panel\s*\{[^}]*max-height:\s*calc\(100% - 234px\);/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*overflow-y:\s*auto;/s);
+  });
+
+  it('puts Confirm, Redraw and Clear in a sticky white footer', () => {
+    expect(css).toMatch(
+      /\.panel-actions\s*\{[^}]*background:\s*#fff;[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid\s*#E3E6EA;/s,
+    );
+  });
+
+  it('makes suggestion number inputs 40–44px tall, right-aligned, without spinners', () => {
+    expect(css).toMatch(
+      /\.sketch \.suggest input\[type='number'\]\s*\{[^}]*min-height:\s*4[0-4]px;[^}]*text-align:\s*right;[^}]*appearance:\s*textfield;/s,
+    );
+    expect(css).toMatch(
+      /input\[type='number'\]::-webkit-inner-spin-button[^}]*-webkit-appearance:\s*none;[^}]*appearance:\s*none;/s,
+    );
   });
 });

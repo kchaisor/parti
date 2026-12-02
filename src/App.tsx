@@ -30,42 +30,62 @@ export function App() {
 
       {selection && (
         <aside className="panel" aria-label="Selected parcel">
-          <h2>Selected parcel</h2>
-          <p className="muted">Vicmap Property PFI {selection.pfi}</p>
-          {selection.lookup.state === 'loading' && <p>Looking up Vicmap Planning…</p>}
-          {selection.lookup.state === 'failed' && (
-            <>
-              <p className="error" role="alert">
-                Planning lookup failed: {selection.lookup.message}. No zone or overlay is shown.
-              </p>
-              <button type="button" onClick={retryLookup}>
-                Retry
+          <div className="panel-body">
+            <h2>Selected parcel</h2>
+            <p className="muted">Vicmap Property PFI {selection.pfi}</p>
+            {selection.lookup.state === 'loading' && <p>Looking up Vicmap Planning…</p>}
+            {selection.lookup.state === 'failed' && (
+              <>
+                <p className="error" role="alert">
+                  Planning lookup failed: {selection.lookup.message}. No zone or overlay is shown.
+                </p>
+                <button type="button" onClick={retryLookup}>
+                  Retry
+                </button>
+              </>
+            )}
+            {selection.lookup.state === 'done' && (
+              <dl>
+                <dt>Zone</dt>
+                <dd data-testid="zones">
+                  {selection.lookup.codes.zones.length ? selection.lookup.codes.zones.join(', ') : 'None returned'}
+                </dd>
+                <dt>Overlays</dt>
+                <dd data-testid="overlays">
+                  {selection.lookup.codes.overlays.length ? selection.lookup.codes.overlays.join(', ') : 'None returned'}
+                </dd>
+              </dl>
+            )}
+            <p className="muted">
+              Codes only, from the parcel point clicked. Schedule numbers are not shown; read them in the{' '}
+              <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
+                planning scheme
+              </a>
+              .
+            </p>
+            <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} />
+          </div>
+          <div className="panel-actions">
+            {sketch.state.kind === 'closed' && !sketch.state.confirmed && (
+              <button
+                type="button"
+                className="primary"
+                data-testid="confirm"
+                disabled={sketch.footprint === null || sketch.footprint.kind !== 'ok'}
+                onClick={() => sketch.dispatch({ type: 'confirm' })}
+              >
+                Confirm
               </button>
-            </>
-          )}
-          {selection.lookup.state === 'done' && (
-            <dl>
-              <dt>Zone</dt>
-              <dd data-testid="zones">
-                {selection.lookup.codes.zones.length ? selection.lookup.codes.zones.join(', ') : 'None returned'}
-              </dd>
-              <dt>Overlays</dt>
-              <dd data-testid="overlays">
-                {selection.lookup.codes.overlays.length ? selection.lookup.codes.overlays.join(', ') : 'None returned'}
-              </dd>
-            </dl>
-          )}
-          <p className="muted">
-            Codes only, from the parcel point clicked. Schedule numbers are not shown; read them in the{' '}
-            <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
-              planning scheme
-            </a>
-            .
-          </p>
-          <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} />
-          <button type="button" onClick={clearSelection}>
-            Clear and return to plan
-          </button>
+            )}
+            {sketch.state.kind === 'closed' && (
+              <button type="button" onClick={() => sketch.dispatch({ type: 'redraw' })}>
+                Redraw
+              </button>
+            )}
+            <button type="button" onClick={clearSelection}>
+              Clear and return to plan
+            </button>
+          </div>
         </aside>
       )}
 
