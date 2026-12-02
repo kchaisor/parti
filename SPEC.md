@@ -47,7 +47,7 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
    - The C55/57 flag reads `src/lib/sketch/rules.ts` (typed rules table, link to https://planning-schemes.app.planning.vic.gov.au/). The table is empty, so today the flag says there is no rule yet and still shows the live boundary distance. No Victorian setback metres are invented and no NSW ADG numbers are used.
    - Sketch modules never touch the network; `src/sketchNoNetwork.test.ts` guards that, beside `src/noNetworkOnHover.test.ts`.
    - While a type is chosen and a sketch exists, clicks do not select another parcel; use Clear and return to plan.
-3. Pen-up suggestions, confirm, then mass. Status: draft PR (number to be filled by the human), branch feat/slice-3-mass.
+3. Pen-up suggestions, confirm, then mass. Status: draft PR #5 on feat/slice-3-mass, not merged.
    - When an outline closes, the panel shows Suggestions: storeys (whole number, min 1), floor-to-floor height in metres (> 0), and a "Trim to boundary" toggle (default off). Invalid entries show an error and the last valid value stays in use.
    - Defaults are guesses, not planning figures: 4 storeys and 3.0 m floor-to-floor. Each is labelled "guess, edit me" until the user edits it, then "your value". Nothing was added to `SETBACK_RULES` and no NSW ADG numbers are used. Parti still has no Victorian storey or height figure.
    - Trim clips the outline to the parcel (`src/lib/sketch/clip.ts`) and shows the trimmed footprint area beside the untrimmed area. If nothing is left, the panel says so and Confirm is blocked.
