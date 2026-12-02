@@ -20,7 +20,7 @@ interface SketchCollection {
 export function sketchCollection(state: SketchState, cursor: Position | null): SketchCollection {
   const features: SketchFeature[] = [];
   if (state.kind === 'closed') {
-    features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...state.ring, state.ring[0]]] } });
+    if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...state.ring, state.ring[0]]] } });
     features.push({ type: 'Feature', properties: { role: 'line' }, geometry: { type: 'LineString', coordinates: [...state.ring, state.ring[0]] } });
   }
   if (state.kind === 'drawing') {

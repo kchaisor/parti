@@ -1,4 +1,6 @@
-import type { Dispatch } from 'react';
+import { useEffect, useState, type Dispatch } from 'react';
+import type { Footprint } from './lib/sketch/clip';
+import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
@@ -9,6 +11,7 @@ interface Props {
   state: SketchState;
   dispatch: Dispatch<SketchAction>;
   measure: Measure | null;
+  footprint: Footprint | null;
   zones: string[] | null;
 }
 
@@ -18,8 +21,9 @@ const MODES: { id: DrawMode; label: string }[] = [
 ];
 
 const m1 = (v: number) => `${v.toFixed(1)} m`;
+const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-export function SketchPanel({ state, dispatch, measure, zones }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, zones }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -86,6 +90,7 @@ export function SketchPanel({ state, dispatch, measure, zones }: Props) {
       {state.kind === 'closed' && (
         <>
           <h3>Outline ({state.mode})</h3>
+          <Suggestions state={state} footprint={footprint} dispatch={dispatch} />
           <button type="button" onClick={() => dispatch({ type: 'redraw' })}>
             Redraw
           </button>
@@ -152,6 +157,101 @@ function SetbackFlagView({ buildingTypeId, zones, measure }: { buildingTypeId: s
         </a>
         .
       </p>
+    </div>
+  );
+}
+
+type Closed = Extract<SketchState, { kind: 'closed' }>;
+
+function NumberField({ label, testId, value, valid, step, hint, onValid }: {
+  label: string;
+  testId: string;
+  value: number;
+  valid: (n: number) => boolean;
+  step: string;
+  hint: string;
+  onValid: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => {
+    if (parseNumber(draft) !== value) setDraft(String(value));
+  }, [value]);
+  const n = parseNumber(draft);
+  const ok = valid(n);
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        data-testid={testId}
+        step={step}
+        value={draft}
+        aria-invalid={!ok}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const next = parseNumber(e.target.value);
+          if (valid(next)) onValid(next);
+        }}
+      />
+      {!ok && <span className="error" role="alert">{hint} Using {value} until fixed.</span>}
+    </label>
+  );
+}
+
+function Suggestions({ state, footprint, dispatch }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction> }) {
+  const { storeys, floorHeightM, trim, edited } = state.suggestions;
+  const blocked = footprint !== null && footprint.kind !== 'ok';
+  const label = (isEdited: boolean) => (isEdited ? 'your value' : 'guess, edit me');
+  return (
+    <div className="suggest" data-testid="suggestions">
+      <h3>Suggestions</h3>
+      <p className="muted">Plain starting values, not planning rules. Parti has no Victorian storey or height figure yet.</p>
+      <NumberField label="Storeys" testId="storeys" value={storeys} valid={validStoreys} step="1" hint="Whole number, 1 or more." onValid={(value) => dispatch({ type: 'setStoreys', value })} />
+      <p className="muted" data-testid="storeys-label">{label(edited.storeys)}</p>
+      <NumberField label="Floor-to-floor (m)" testId="floor-height" value={floorHeightM} valid={validFloorHeight} step="0.1" hint="A number above 0." onValid={(value) => dispatch({ type: 'setFloorHeight', value })} />
+      <p className="muted" data-testid="floor-height-label">{label(edited.floorHeightM)}</p>
+      <label className="check">
+        <input type="checkbox" data-testid="trim" checked={trim} onChange={(e) => dispatch({ type: 'setTrim', trim: e.target.checked })} /> Trim to boundary
+      </label>
+      {footprint?.kind === 'ok' && (
+        <dl data-testid="footprint">
+          <dt>Footprint{footprint.trimmed ? ' (trimmed)' : ''}</dt>
+          <dd data-testid="footprint-area">{m2(footprint.areaM2)}</dd>
+          {trim && (
+            <>
+              <dt>Untrimmed</dt>
+              <dd data-testid="untrimmed-area">{m2(footprint.untrimmedAreaM2)}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      {footprint?.kind === 'empty' && (
+        <p className="error" role="alert" data-testid="trim-empty">Trimming leaves nothing: the outline is entirely outside the parcel. Turn trimming off or redraw.</p>
+      )}
+      {footprint?.kind === 'unsupported' && (
+        <p className="error" role="alert" data-testid="trim-unsupported">{footprint.reason}</p>
+      )}
+      {trim && footprint?.kind === 'ok' && footprint.trimmed && (
+        <p className="muted">Trimmed with the parcel split into triangles, so the 3D mass may show internal walls on a non-rectangular lot. The area is exact.</p>
+      )}
+      {!state.confirmed && (
+        <button type="button" className="primary" data-testid="confirm" disabled={blocked || footprint === null} onClick={() => dispatch({ type: 'confirm' })}>
+          Confirm
+        </button>
+      )}
+      {state.confirmed && footprint?.kind === 'ok' && (
+        <>
+          <h3>Mass</h3>
+          <dl data-testid="mass">
+            <dt>Total height</dt>
+            <dd data-testid="total-height">{m1(totalHeightM(storeys, floorHeightM))}</dd>
+            <dt>GFA</dt>
+            <dd data-testid="gfa">{m2(gfaM2(footprint.areaM2, storeys))}</dd>
+          </dl>
+          <p className="muted">GFA is footprint area × storeys, a rough guide with no allowance for walls, cores or voids.</p>
+        </>
+      )}
     </div>
   );
 }

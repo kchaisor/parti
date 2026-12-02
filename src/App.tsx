@@ -62,7 +62,7 @@ export function App() {
             </a>
             .
           </p>
-          <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} zones={zones} />
+          <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} />
           <button type="button" onClick={clearSelection}>
             Clear and return to plan
           </button>

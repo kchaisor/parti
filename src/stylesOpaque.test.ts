@@ -18,4 +18,19 @@ describe('overlay cards stay opaque over the map', () => {
     expect(css).toMatch(/dl\[data-testid='measure'\]\s*\{[^}]*column-gap:\s*24px;/s);
     expect(css).toMatch(/dl\[data-testid='measure'\] dd\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/s);
   });
+
+  it('right-aligns footprint and mass values in tabular nums with at least 24px from the label', () => {
+    for (const id of ['footprint', 'mass']) {
+      expect(css).toMatch(new RegExp(`dl\\[data-testid='${id}'\\][^{]*\\{[^}]*column-gap:\\s*24px;`, 's'));
+      expect(css).toMatch(new RegExp(`dl\\[data-testid='${id}'\\] dd[^{]*\\{[^}]*text-align:\\s*right;[^}]*font-variant-numeric:\\s*tabular-nums;`, 's'));
+    }
+  });
+
+  it('keeps the Confirm and other sketch buttons at least 44px tall', () => {
+    expect(css).toMatch(/\.sketch \.suggest > button\s*\{[^}]*min-height:\s*44px;/s);
+  });
+
+  it('keeps the panel clear of the attribution bar', () => {
+    expect(css).toMatch(/\.panel\s*\{\s*max-height:\s*calc\(100% - 223px\);\s*overflow-y:\s*auto;/);
+  });
 });

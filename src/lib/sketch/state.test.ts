@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TYPES } from './buildingTypes';
+import { defaultSuggestions } from './mass';
 import { STROKE_TOO_SMALL, initialSketch, sketchReducer, type SketchAction, type SketchState } from './state';
 import { at, ringAt } from './testGeo';
 
@@ -102,5 +103,82 @@ describe('sketch state machine', () => {
   it('selecting a new parcel resets and clearing removes the sketch', () => {
     expect(sketchReducer(polylineClosed(), { type: 'parcelSelected' })).toEqual({ kind: 'needType' });
     expect(sketchReducer(polylineClosed(), { type: 'parcelCleared' })).toEqual({ kind: 'none' });
+  });
+
+  describe('suggestions and confirm', () => {
+    const closedOf = () => polylineClosed() as Extract<SketchState, { kind: 'closed' }>;
+
+    it('a closed outline starts unconfirmed with guess defaults and trim off', () => {
+      const s = closedOf();
+      expect(s.confirmed).toBe(false);
+      expect(s.suggestions).toEqual(defaultSuggestions());
+      expect(s.suggestions.trim).toBe(false);
+    });
+
+    it('freehand closes with the same defaults', () => {
+      const stroke = ringAt([[0, 0], [5, 0], [10, 0], [10, 5], [10, 10], [5, 10], [0, 10], [0, 5], [0, 0.1]]);
+      const s = run([
+        { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'setMode', mode: 'freehand' },
+        { type: 'strokeStart', point: stroke[0] },
+        ...stroke.slice(1).map((point): SketchAction => ({ type: 'strokeMove', point })),
+        { type: 'strokeEnd' },
+      ]) as Extract<SketchState, { kind: 'closed' }>;
+      expect(s.suggestions).toEqual(defaultSuggestions());
+      expect(s.confirmed).toBe(false);
+    });
+
+    it('edits storeys and height and marks them as the user value', () => {
+      const s = run([{ type: 'setStoreys', value: 6 }, { type: 'setFloorHeight', value: 3.2 }], closedOf()) as Extract<SketchState, { kind: 'closed' }>;
+      expect(s.suggestions).toMatchObject({ storeys: 6, floorHeightM: 3.2, edited: { storeys: true, floorHeightM: true } });
+    });
+
+    it('editing one value leaves the other labelled as a guess', () => {
+      const s = sketchReducer(closedOf(), { type: 'setStoreys', value: 2 }) as Extract<SketchState, { kind: 'closed' }>;
+      expect(s.suggestions.edited).toEqual({ storeys: true, floorHeightM: false });
+    });
+
+    it('rejects invalid storeys and heights', () => {
+      const s = closedOf();
+      for (const value of [0, -2, 2.5, NaN]) expect(sketchReducer(s, { type: 'setStoreys', value })).toBe(s);
+      for (const value of [0, -1, NaN, Infinity]) expect(sketchReducer(s, { type: 'setFloorHeight', value })).toBe(s);
+    });
+
+    it('toggles trim', () => {
+      const on = sketchReducer(closedOf(), { type: 'setTrim', trim: true }) as Extract<SketchState, { kind: 'closed' }>;
+      expect(on.suggestions.trim).toBe(true);
+      expect((sketchReducer(on, { type: 'setTrim', trim: false }) as typeof on).suggestions.trim).toBe(false);
+    });
+
+    it('confirm sets the flag, keeps the values, and is idempotent', () => {
+      const edited = run([{ type: 'setStoreys', value: 5 }, { type: 'confirm' }], closedOf()) as Extract<SketchState, { kind: 'closed' }>;
+      expect(edited.confirmed).toBe(true);
+      expect(edited.suggestions.storeys).toBe(5);
+      expect(sketchReducer(edited, { type: 'confirm' })).toBe(edited);
+    });
+
+    it('edits after confirm keep it confirmed so the mass updates live', () => {
+      const s = run([{ type: 'confirm' }, { type: 'setStoreys', value: 9 }, { type: 'setTrim', trim: true }], closedOf()) as Extract<SketchState, { kind: 'closed' }>;
+      expect(s).toMatchObject({ confirmed: true, suggestions: { storeys: 9, trim: true } });
+    });
+
+    it('suggestion actions do nothing outside a closed outline', () => {
+      const idle = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }]);
+      for (const a of [{ type: 'setStoreys', value: 3 }, { type: 'setFloorHeight', value: 3 }, { type: 'setTrim', trim: true }, { type: 'confirm' }] as SketchAction[]) {
+        expect(sketchReducer(idle, a)).toBe(idle);
+        expect(sketchReducer(initialSketch, a)).toBe(initialSketch);
+      }
+    });
+
+    it('redraw, clear, and a new parcel remove the confirmed mass', () => {
+      const confirmed = run([{ type: 'confirm' }], closedOf());
+      expect(sketchReducer(confirmed, { type: 'redraw' })).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline' });
+      expect(sketchReducer(confirmed, { type: 'parcelCleared' })).toEqual({ kind: 'none' });
+      expect(sketchReducer(confirmed, { type: 'parcelSelected' })).toEqual({ kind: 'needType' });
+    });
+
+    it('Esc (cancel) does not drop a closed or confirmed outline', () => {
+      const confirmed = run([{ type: 'confirm' }], closedOf());
+      expect(sketchReducer(confirmed, { type: 'cancel' })).toBe(confirmed);
+    });
   });
 });

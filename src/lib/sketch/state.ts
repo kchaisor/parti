@@ -1,5 +1,6 @@
 import type { Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
+import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 
@@ -10,7 +11,7 @@ export type SketchState =
   | { kind: 'needType' }
   | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string }
   | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[] }
-  | { kind: 'closed'; buildingType: string; mode: DrawMode; ring: Position[] };
+  | { kind: 'closed'; buildingType: string; mode: DrawMode; ring: Position[]; suggestions: Suggestions; confirmed: boolean };
 
 export type SketchAction =
   | { type: 'parcelSelected' }
@@ -23,6 +24,10 @@ export type SketchAction =
   | { type: 'strokeMove'; point: Position }
   | { type: 'strokeEnd' }
   | { type: 'cancel' }
+  | { type: 'setStoreys'; value: number }
+  | { type: 'setFloorHeight'; value: number }
+  | { type: 'setTrim'; trim: boolean }
+  | { type: 'confirm' }
   | { type: 'redraw' };
 
 export const initialSketch: SketchState = { kind: 'none' };
@@ -55,7 +60,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'finish':
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
-        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points };
+        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(), confirmed: false };
       }
       return state;
     case 'strokeStart':
@@ -69,11 +74,23 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'drawing' || state.mode !== 'freehand') return state;
       const ring = simplifyStroke(state.points);
       return ring
-        ? { kind: 'closed', buildingType: state.buildingType, mode: 'freehand', ring }
+        ? { kind: 'closed', buildingType: state.buildingType, mode: 'freehand', ring, suggestions: defaultSuggestions(), confirmed: false }
         : { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL };
     }
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode } : state;
+    case 'setStoreys':
+      return state.kind === 'closed' && validStoreys(action.value)
+        ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } } }
+        : state;
+    case 'setFloorHeight':
+      return state.kind === 'closed' && validFloorHeight(action.value)
+        ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } } }
+        : state;
+    case 'setTrim':
+      return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;
+    case 'confirm':
+      return state.kind === 'closed' && !state.confirmed ? { ...state, confirmed: true } : state;
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode } : state;
   }
