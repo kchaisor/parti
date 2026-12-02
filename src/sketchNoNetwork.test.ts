@@ -9,6 +9,7 @@ const BANNED = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', '
 const sketchFiles = [
   ...readdirSync(join(SRC, 'lib', 'sketch')).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).map((f) => join(SRC, 'lib', 'sketch', f)),
   join(SRC, 'map', 'sketch.ts'),
+  join(SRC, 'map', 'mass.ts'),
   join(SRC, 'useSketch.ts'),
   join(SRC, 'SketchPanel.tsx'),
 ];
@@ -23,6 +24,20 @@ describe('sketching never touches the network', () => {
   it('no sketch module imports lib/net or uses fetch-like globals, so draw, move and pointer events cannot call ArcGIS', () => {
     const problems = sketchFiles.flatMap((f) => networkUses(f).map((h) => `${f}: ${h}`));
     expect(problems).toEqual([]);
+  });
+
+  it('covers the clip, mass, state and map-mass modules', () => {
+    const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
+    expect(names).toEqual(expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts']));
+  });
+
+  it('suggestion, confirm and mass handlers never call the network', () => {
+    const panel = readFileSync(join(SRC, 'SketchPanel.tsx'), 'utf8');
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    for (const word of ['setStoreys', 'setFloorHeight', 'setTrim', 'confirm']) expect(panel).toContain(word);
+    expect(hook).toContain('setMassData');
+    expect(networkUsesOf(panel, join(SRC, 'SketchPanel.tsx'))).toEqual([]);
+    expect(networkUsesOf(hook, join(SRC, 'useSketch.ts'))).toEqual([]);
   });
 
   it('the detector flags a network call', () => {

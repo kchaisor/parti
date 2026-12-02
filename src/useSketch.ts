@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry, Position } from './lib/geo';
+import { footprintOf, type Footprint } from './lib/sketch/clip';
+import { totalHeightM } from './lib/sketch/mass';
 import { measureSketch, type Measure } from './lib/sketch/measure';
 import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
+import { addMassLayers, setMassData } from './map/mass';
 import { addSketchLayers, nearFirstVertex, setSketchData } from './map/sketch';
 
 const MIN_STROKE_STEP_PX = 2;
@@ -31,6 +34,7 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     addSketchLayers(map);
+    addMassLayers(map);
 
     let lastScreen: { x: number; y: number } | null = null;
     const onClick = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
@@ -100,5 +104,20 @@ export function useSketch(
     return measureSketch(path, false, geometry);
   }, [state, cursor, geometry]);
 
-  return { state, dispatch, measure };
+  const footprint: Footprint | null = useMemo(
+    () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim) : null),
+    [state, geometry],
+  );
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
+      setMassData(map, footprint.rings, totalHeightM(state.suggestions.storeys, state.suggestions.floorHeightM));
+    } else {
+      setMassData(map, null, 0);
+    }
+  }, [mapRef, mapReady, state, footprint]);
+
+  return { state, dispatch, measure, footprint };
 }

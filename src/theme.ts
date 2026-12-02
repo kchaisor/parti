@@ -11,3 +11,7 @@ export const SKETCH_COLOURS = {
   live: '#e67700',
   vertex: '#ffffff',
 };
+
+export const MASS_COLOURS = {
+  fill: '#868e96',
+};

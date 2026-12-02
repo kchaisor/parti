@@ -39,7 +39,7 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
 
 ## Slices
 1. Scaffold + full-screen map + address search + hoverable parcel layer + click zoom+tilt + zone/overlay on click + Vicmap credit. Status: merged to main 1 Dec 2026 (PR #1, squash e0a9594). Basemap POI icons hidden.
-2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: draft PR #4 on feat/slice-2-sketch, not merged.
+2. Building type + polyline and freehand ground sketch, live w/l, boundary distance, indicative C55/57 flag. Status: merged to main 2 Dec 2026 (PR #4, squash 89def10), live at https://kchaisor.github.io/parti/
    - Building types are data in `src/lib/sketch/buildingTypes.ts` (only "Multi-storey apartment" so far). Picking one is required after a parcel is selected; add types by adding to that list. The chosen type shows in the panel.
    - Both modes produce the same ground outline: a lng/lat polygon on the parcel. Pointer positions come from MapLibre's ground unproject (`e.lngLat`), so sketching follows the tilt. Polyline closes on the first point or Close outline; Esc or Cancel sketch drops it. Freehand is Douglas-Peucker simplified to a 0.75 m tolerance on release, so an L stays an L.
    - Width is the east-west extent and length the north-south extent of the outline in a local metre projection centred on the parcel. Not street-aligned.
@@ -47,7 +47,14 @@ How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits a
    - The C55/57 flag reads `src/lib/sketch/rules.ts` (typed rules table, link to https://planning-schemes.app.planning.vic.gov.au/). The table is empty, so today the flag says there is no rule yet and still shows the live boundary distance. No Victorian setback metres are invented and no NSW ADG numbers are used.
    - Sketch modules never touch the network; `src/sketchNoNetwork.test.ts` guards that, beside `src/noNetworkOnHover.test.ts`.
    - While a type is chosen and a sketch exists, clicks do not select another parcel; use Clear and return to plan.
-3. Pen-up suggestions, confirm, then mass. Status: not started.
+3. Pen-up suggestions, confirm, then mass. Status: draft PR #5 on feat/slice-3-mass, not merged.
+   - When an outline closes, the panel shows Suggestions: storeys (whole number, min 1), floor-to-floor height in metres (> 0), and a "Trim to boundary" toggle (default off). Invalid entries show an error and the last valid value stays in use.
+   - Defaults are guesses, not planning figures: 4 storeys and 3.0 m floor-to-floor. Each is labelled "guess, edit me" until the user edits it, then "your value". Nothing was added to `SETBACK_RULES` and no NSW ADG numbers are used. Parti still has no Victorian storey or height figure.
+   - Trim clips the outline to the parcel (`src/lib/sketch/clip.ts`) and shows the trimmed footprint area beside the untrimmed area. If nothing is left, the panel says so and Confirm is blocked.
+   - Confirm (44px primary button) adds a MapLibre fill-extrusion mass (source `mass`, layer `mass-extrusion`, added idempotently, base 0, height = storeys x floor-to-floor). The panel shows total height (m) and GFA (footprint area x storeys, m2). The flat sketch fill is hidden once confirmed; the outline stays.
+   - After Confirm, editing storeys, height or trim updates the mass live. Redraw, Clear and selecting another parcel remove it. Esc does not drop a closed outline, confirmed or not.
+   - Sketch, suggestion, confirm and mass code never touches the network; `src/sketchNoNetwork.test.ts` covers the new modules.
+   - Known limits: GFA is footprint x storeys with no allowance for walls, cores or voids. Trim uses Sutherland-Hodgman against a convex window, so a concave parcel is split into triangles first; area is exact but the 3D mass can show internal walls where triangles meet, unless the outline sits wholly inside the parcel (then it is drawn as one ring). Trim is declined with a message for parcels with holes or self-intersecting boundaries (touching vertices count) rather than show a wrong area. Trim off still allows an outline outside the parcel, flagged as in slice 2. Areas use the local metre projection, so they are indicative like the rest of the sketch measures.
 4. Rhino export. Status: not started.
 
 ## Data sources
