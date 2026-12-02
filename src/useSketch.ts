@@ -3,7 +3,9 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry, Position } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { totalHeightM } from './lib/sketch/mass';
-import { measureSketch, type Measure } from './lib/sketch/measure';
+import { backspaceUndoes } from './lib/sketch/keys';
+import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
+import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
 import { addMassLayers, setMassData } from './map/mass';
 import { addSketchLayers, nearFirstVertex, setSketchData } from './map/sketch';
@@ -16,8 +18,10 @@ export const locksParcelSelection = (s: SketchState) => s.kind === 'idle' || s.k
 export function useSketch(
   mapRef: RefObject<MapLibreMap | null>,
   mapReady: boolean,
-  lockRef: RefObject<boolean>,   pfi: string | null,
+  lockRef: RefObject<boolean>,
+  pfi: string | null,
   geometry: PolygonGeometry | null,
+  neighbours: PolygonGeometry[],
 ) {
   const [state, dispatch] = useReducer(sketchReducer, initialSketch);
   const [cursor, setCursor] = useState<Position | null>(null);
@@ -66,6 +70,10 @@ export function useSketch(
     const onMouseUp = () => dispatch({ type: 'strokeEnd' });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') dispatch({ type: 'cancel' });
+      if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
+        e.preventDefault();
+        dispatch({ type: 'undoVertex' });
+      }
     };
 
     map.on('click', onClick);
@@ -96,13 +104,16 @@ export function useSketch(
     setSketchData(map, state, state.kind === 'drawing' && state.mode === 'polyline' ? cursor : null);
   }, [mapRef, mapReady, state, cursor]);
 
+  const frame: StreetEdge | null = useMemo(() => (geometry ? streetEdgeBearing(geometry, neighbours) : null), [geometry, neighbours]);
+
   const measure: Measure | null = useMemo(() => {
     if (!geometry) return null;
-    if (state.kind === 'closed') return measureSketch(state.ring, true, geometry);
+    const f = frame ?? AXIS_FRAME;
+    if (state.kind === 'closed') return measureSketch(state.ring, true, geometry, f);
     if (state.kind !== 'drawing') return null;
     const path = state.mode === 'polyline' && cursor ? [...state.points, cursor] : state.points;
-    return measureSketch(path, false, geometry);
-  }, [state, cursor, geometry]);
+    return measureSketch(path, false, geometry, f);
+  }, [state, cursor, geometry, frame]);
 
   const footprint: Footprint | null = useMemo(
     () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim) : null),
@@ -119,5 +130,5 @@ export function useSketch(
     }
   }, [mapRef, mapReady, state, footprint]);
 
-  return { state, dispatch, measure, footprint };
+  return { state, dispatch, measure, footprint, frame };
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TYPES } from './buildingTypes';
 import { defaultSuggestions } from './mass';
-import { STROKE_TOO_SMALL, initialSketch, sketchReducer, type SketchAction, type SketchState } from './state';
+import { STROKE_TOO_SMALL, canUndoVertex, initialSketch, sketchReducer, type SketchAction, type SketchState } from './state';
 import { at, ringAt } from './testGeo';
+import { locksParcelSelection } from '../../useSketch';
 
 const TYPE = BUILDING_TYPES[0].id;
 const run = (actions: SketchAction[], from: SketchState = initialSketch) => actions.reduce(sketchReducer, from);
@@ -179,6 +180,133 @@ describe('sketch state machine', () => {
     it('Esc (cancel) does not drop a closed or confirmed outline', () => {
       const confirmed = run([{ type: 'confirm' }], closedOf());
       expect(sketchReducer(confirmed, { type: 'cancel' })).toBe(confirmed);
+    });
+  });
+
+  describe('undo last polyline point', () => {
+    const drawing = (n: number) => run([
+      { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE },
+      ...square.slice(0, n).map((point): SketchAction => ({ type: 'addVertex', point })),
+    ]);
+
+    it('removes the last vertex: 3 points become 2', () => {
+      const s = sketchReducer(drawing(3), { type: 'undoVertex' });
+      expect(s).toMatchObject({ kind: 'drawing', mode: 'polyline' });
+      expect((s as { points: unknown[] }).points).toEqual(square.slice(0, 2));
+    });
+
+    it('can undo down to one point and then restart by adding a vertex', () => {
+      const one = sketchReducer(drawing(2), { type: 'undoVertex' });
+      expect((one as { points: unknown[] }).points).toEqual([square[0]]);
+      expect(sketchReducer(one, { type: 'addVertex', point: square[2] })).toMatchObject({ kind: 'drawing' });
+    });
+
+    it('with one vertex returns to idle in the same mode with no notice', () => {
+      const s = sketchReducer(drawing(1), { type: 'undoVertex' });
+      expect(s).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline' });
+      expect('notice' in s).toBe(false);
+    });
+
+    it('is ignored when idle, closed, freehand, needType or none', () => {
+      const idle = drawing(0);
+      expect(sketchReducer(idle, { type: 'undoVertex' })).toBe(idle);
+      const closed = polylineClosed();
+      expect(sketchReducer(closed, { type: 'undoVertex' })).toBe(closed);
+      const freehand = run([
+        { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'setMode', mode: 'freehand' },
+        { type: 'strokeStart', point: at(0, 0) }, { type: 'strokeMove', point: at(5, 5) },
+      ]);
+      expect(freehand.kind).toBe('drawing');
+      expect(sketchReducer(freehand, { type: 'undoVertex' })).toBe(freehand);
+      const needType = run([{ type: 'parcelSelected' }]);
+      expect(sketchReducer(needType, { type: 'undoVertex' })).toBe(needType);
+      expect(sketchReducer(initialSketch, { type: 'undoVertex' })).toBe(initialSketch);
+    });
+
+    it('canUndoVertex is true only while drawing a polyline', () => {
+      expect(canUndoVertex(drawing(2))).toBe(true);
+      expect(canUndoVertex(drawing(0))).toBe(false);
+      expect(canUndoVertex(polylineClosed())).toBe(false);
+      expect(canUndoVertex(initialSketch)).toBe(false);
+    });
+  });
+
+  describe('change building type', () => {
+    const closedOf = () => polylineClosed() as Extract<SketchState, { kind: 'closed' }>;
+
+    it('opens the picker on idle, drawing and closed without losing anything', () => {
+      const closed = run([{ type: 'setStoreys', value: 7 }, { type: 'setTrim', trim: true }, { type: 'confirm' }], closedOf()) as Extract<SketchState, { kind: 'closed' }>;
+      const open = sketchReducer(closed, { type: 'openTypePicker' }) as Extract<SketchState, { kind: 'closed' }>;
+      expect(open).toMatchObject({ kind: 'closed', changingType: true, confirmed: true, ring: closed.ring, suggestions: closed.suggestions });
+
+      const drawing = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'addVertex', point: square[0] }, { type: 'addVertex', point: square[1] }]);
+      expect(sketchReducer(drawing, { type: 'openTypePicker' })).toMatchObject({ kind: 'drawing', changingType: true, points: [square[0], square[1]] });
+
+      const idle = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }]);
+      expect(sketchReducer(idle, { type: 'openTypePicker' })).toEqual({ ...idle, changingType: true });
+    });
+
+    it('does nothing without a parcel or before a type is chosen', () => {
+      const needType = run([{ type: 'parcelSelected' }]);
+      expect(sketchReducer(needType, { type: 'openTypePicker' })).toBe(needType);
+      expect(sketchReducer(initialSketch, { type: 'openTypePicker' })).toBe(initialSketch);
+    });
+
+    it('choosing a type, including the same one, closes the picker and keeps the outline, suggestions and confirmed flag', () => {
+      const closed = run([{ type: 'setStoreys', value: 7 }, { type: 'confirm' }, { type: 'openTypePicker' }], closedOf()) as Extract<SketchState, { kind: 'closed' }>;
+      const chosen = sketchReducer(closed, { type: 'chooseType', id: TYPE }) as Extract<SketchState, { kind: 'closed' }>;
+      expect(chosen.changingType).toBeUndefined();
+      expect('changingType' in chosen).toBe(false);
+      expect(chosen).toMatchObject({ kind: 'closed', buildingType: TYPE, confirmed: true, ring: closed.ring, suggestions: closed.suggestions });
+    });
+
+    it('updates buildingType when a different type is chosen', () => {
+      const open = sketchReducer(closedOf(), { type: 'openTypePicker' }) as Extract<SketchState, { kind: 'closed' }>;
+      const chosen = sketchReducer({ ...open, buildingType: 'previous' }, { type: 'chooseType', id: TYPE });
+      expect(chosen).toMatchObject({ kind: 'closed', buildingType: TYPE });
+    });
+
+    it('keeps a drawing in progress when the type is chosen', () => {
+      const drawing = run([
+        { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'addVertex', point: square[0] },
+        { type: 'openTypePicker' }, { type: 'chooseType', id: TYPE },
+      ]);
+      expect(drawing).toEqual({ kind: 'drawing', buildingType: TYPE, mode: 'polyline', points: [square[0]] });
+    });
+
+    it('idle chooseType still switches type and clears the picker', () => {
+      const s = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'openTypePicker' }, { type: 'chooseType', id: TYPE }]);
+      expect(s).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline' });
+    });
+
+    it('chooseType is still ignored on drawing and closed when the picker is closed, and rejects unknown ids', () => {
+      const closed = closedOf();
+      expect(sketchReducer(closed, { type: 'chooseType', id: TYPE })).toBe(closed);
+      const open = sketchReducer(closed, { type: 'openTypePicker' });
+      expect(sketchReducer(open, { type: 'chooseType', id: 'nope' })).toBe(open);
+    });
+
+    it('the picker survives undo, cancel and redraw so it is not silently dropped', () => {
+      const drawing = run([
+        { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'addVertex', point: square[0] }, { type: 'openTypePicker' },
+      ]);
+      expect(sketchReducer(drawing, { type: 'undoVertex' })).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline', changingType: true });
+      expect(sketchReducer(drawing, { type: 'cancel' })).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline', changingType: true });
+      const closed = sketchReducer(closedOf(), { type: 'openTypePicker' });
+      expect(sketchReducer(closed, { type: 'redraw' })).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline', changingType: true });
+    });
+
+    it('keeps the parcel-selection lock as is while the picker is open', () => {
+      for (const s of [
+        sketchReducer(closedOf(), { type: 'openTypePicker' }),
+        sketchReducer(run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }]), { type: 'openTypePicker' }),
+      ]) expect(locksParcelSelection(s)).toBe(true);
+    });
+
+    it('selecting or clearing a parcel resets the picker', () => {
+      const open = sketchReducer(closedOf(), { type: 'openTypePicker' });
+      expect(sketchReducer(open, { type: 'parcelSelected' })).toEqual({ kind: 'needType' });
+      expect(sketchReducer(open, { type: 'parcelCleared' })).toEqual({ kind: 'none' });
     });
   });
 });

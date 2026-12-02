@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressWhere } from './addressQuery';
+import { addressWhere, shouldSearch } from './addressQuery';
 
 describe('addressWhere', () => {
   it('matches number, road and suburb with equality filters, dropping the road type', () => {
@@ -27,5 +27,25 @@ describe('addressWhere', () => {
     const where = addressWhere("1 O'Connell Street; DROP Fitzroy %")!;
     expect(where).not.toMatch(/[;%]/);
     expect(where).toContain("'O''CONNELL'");
+  });
+});
+
+describe('shouldSearch', () => {
+  it('searches typed text that makes a query', () => {
+    expect(shouldSearch('101 Brunswick Street Fitzroy', null)).toBe(true);
+  });
+
+  it('does not search the label just picked from the list', () => {
+    const label = '101 BRUNSWICK STREET, FITZROY VIC 3065';
+    expect(addressWhere(label)).not.toBeNull();
+    expect(shouldSearch(label, label)).toBe(false);
+  });
+
+  it('searches again once the text differs from the picked label', () => {
+    expect(shouldSearch('101 BRUNSWICK STREET, FITZROY VIC 3066', '101 BRUNSWICK STREET, FITZROY VIC 3065')).toBe(true);
+  });
+
+  it('does not search text that is not a query', () => {
+    expect(shouldSearch('12', null)).toBe(false);
   });
 });

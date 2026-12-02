@@ -9,14 +9,16 @@ export type DrawMode = 'polyline' | 'freehand';
 export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
-  | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string }
-  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[] }
-  | { kind: 'closed'; buildingType: string; mode: DrawMode; ring: Position[]; suggestions: Suggestions; confirmed: boolean };
+  | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean }
+  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; changingType?: boolean }
+  | { kind: 'closed'; buildingType: string; mode: DrawMode; ring: Position[]; suggestions: Suggestions; confirmed: boolean; changingType?: boolean };
 
 export type SketchAction =
   | { type: 'parcelSelected' }
   | { type: 'parcelCleared' }
   | { type: 'chooseType'; id: string }
+  | { type: 'openTypePicker' }
+  | { type: 'undoVertex' }
   | { type: 'setMode'; mode: DrawMode }
   | { type: 'addVertex'; point: Position }
   | { type: 'finish' }
@@ -32,6 +34,12 @@ export type SketchAction =
 
 export const initialSketch: SketchState = { kind: 'none' };
 
+type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
+
+const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { changingType: true } : {});
+
+export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
+
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
 
 export function sketchReducer(state: SketchState, action: SketchAction): SketchState {
@@ -44,9 +52,19 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (!findBuildingType(action.id)) return state;
       if (state.kind === 'needType') return { kind: 'idle', buildingType: action.id, mode: 'polyline' };
       if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode };
+      if ((state.kind === 'drawing' || state.kind === 'closed') && state.changingType) {
+        const { changingType: _open, ...rest } = state;
+        return { ...rest, buildingType: action.id };
+      }
       return state;
+    case 'openTypePicker':
+      return state.kind === 'idle' || state.kind === 'drawing' || state.kind === 'closed' ? { ...state, changingType: true } : state;
+    case 'undoVertex':
+      if (state.kind !== 'drawing' || state.mode !== 'polyline') return state;
+      if (state.points.length > 1) return { ...state, points: state.points.slice(0, -1) };
+      return { kind: 'idle', buildingType: state.buildingType, mode: 'polyline', ...pickerOf(state) };
     case 'setMode':
-      return state.kind === 'idle' ? { kind: 'idle', buildingType: state.buildingType, mode: action.mode } : state;
+      return state.kind === 'idle' ? { kind: 'idle', buildingType: state.buildingType, mode: action.mode, ...pickerOf(state) } : state;
     case 'addVertex': {
       if (state.kind === 'idle' && state.mode === 'polyline') {
         return { kind: 'drawing', buildingType: state.buildingType, mode: 'polyline', points: [action.point] };
@@ -60,7 +78,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'finish':
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
-        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(), confirmed: false };
+        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(), confirmed: false, ...pickerOf(state) };
       }
       return state;
     case 'strokeStart':
@@ -74,11 +92,11 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'drawing' || state.mode !== 'freehand') return state;
       const ring = simplifyStroke(state.points);
       return ring
-        ? { kind: 'closed', buildingType: state.buildingType, mode: 'freehand', ring, suggestions: defaultSuggestions(), confirmed: false }
-        : { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL };
+        ? { kind: 'closed', buildingType: state.buildingType, mode: 'freehand', ring, suggestions: defaultSuggestions(), confirmed: false, ...pickerOf(state) }
+        : { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...pickerOf(state) };
     }
     case 'cancel':
-      return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode } : state;
+      return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
     case 'setStoreys':
       return state.kind === 'closed' && validStoreys(action.value)
         ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } } }
@@ -92,6 +110,6 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'confirm':
       return state.kind === 'closed' && !state.confirmed ? { ...state, confirmed: true } : state;
     case 'redraw':
-      return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode } : state;
+      return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }
 }

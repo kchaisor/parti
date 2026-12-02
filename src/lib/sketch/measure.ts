@@ -17,6 +17,10 @@ function polygonsOf(geometry: PolygonGeometry): number[][][][] {
   return geometry.type === 'Polygon' ? [geometry.coordinates as number[][][]] : (geometry.coordinates as number[][][][]);
 }
 
+export function parcelCentre(parcel: PolygonGeometry): Position {
+  return centre(polygonsOf(parcel));
+}
+
 function centre(polygons: number[][][][]): Position {
   let w = Infinity;
   let s = Infinity;
@@ -94,7 +98,13 @@ export function polygonAreaM2(points: Position[]): number {
   return Math.abs(sum) / 2;
 }
 
-export function measureSketch(points: Position[], closed: boolean, parcel: PolygonGeometry): Measure | null {
+export interface Frame {
+  angleRad: number;
+}
+
+export const AXIS_FRAME: Frame = { angleRad: 0 };
+
+export function measureSketch(points: Position[], closed: boolean, parcel: PolygonGeometry, frame: Frame = AXIS_FRAME): Measure | null {
   if (points.length === 0) return null;
   const polygons = polygonsOf(parcel);
   const { project } = localProjector(centre(polygons));
@@ -103,8 +113,9 @@ export function measureSketch(points: Position[], closed: boolean, parcel: Polyg
   const boundary = parcelRings.flatMap((poly) => poly.flatMap((ring) => ringSegments(ring, false)));
   const outline = ringSegments(pts, closed);
 
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
+  const [ux, uy] = [Math.cos(frame.angleRad), Math.sin(frame.angleRad)];
+  const along = pts.map((p) => p[0] * ux + p[1] * uy);
+  const across = pts.map((p) => -p[0] * uy + p[1] * ux);
   const last = outline[outline.length - 1];
   const segmentM = points.length > 1 && !closed ? Math.hypot(last[1][0] - last[0][0], last[1][1] - last[0][1]) : null;
 
@@ -116,8 +127,8 @@ export function measureSketch(points: Position[], closed: boolean, parcel: Polyg
   const maxOutsideM = outsidePts.reduce((max, p) => Math.max(max, Math.min(...boundary.map((b) => pointSegmentDistance(p, b)))), 0);
 
   return {
-    widthM: Math.max(...xs) - Math.min(...xs),
-    lengthM: Math.max(...ys) - Math.min(...ys),
+    widthM: Math.max(...along) - Math.min(...along),
+    lengthM: Math.max(...across) - Math.min(...across),
     segmentM,
     minBoundaryM,
     within: outsidePts.length === 0 && minBoundaryM > 0,

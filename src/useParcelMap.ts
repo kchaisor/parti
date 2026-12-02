@@ -12,6 +12,7 @@ import { withoutExtrusions, withoutPoi } from './map/basemap';
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const MELBOURNE: [number, number] = [144.9786, -37.7977];
 const SELECT_PITCH = 60;
+const NEIGHBOUR_MARGIN_DEG = 0.0001;
 
 export type Lookup =
   | { state: 'idle' }
@@ -28,6 +29,7 @@ export type TileStatus =
 export interface Selection {
   pfi: string;
   geometry: PolygonGeometry;
+  neighbours: PolygonGeometry[];
   lookup: Lookup;
 }
 
@@ -64,6 +66,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     let lookupAbort = new AbortController();
     let selectedPfi: string | null = null;
     let selectedGeometry: PolygonGeometry | null = null;
+    let selectedNeighbours: PolygonGeometry[] = [];
     let lastClick: { lng: number; lat: number } | null = null;
     let moveTimer: number | undefined;
 
@@ -90,7 +93,15 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       if (signal.aborted) return;
       const source = map.getSource(PARCEL_SOURCE) as GeoJSONSource | undefined;
       source?.setData(store.collection());
-      if (selectedPfi) map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
+      if (selectedPfi) {
+        map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
+        const pfi = selectedPfi;
+        const neighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
+        if (neighbours.length !== selectedNeighbours.length) {
+          selectedNeighbours = neighbours;
+          setSelection((cur) => (cur && cur.pfi === pfi ? { ...cur, neighbours } : cur));
+        }
+      }
       if (result.failed.length) {
         setTileStatus({
           state: 'failed',
@@ -107,13 +118,13 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       lookupAbort.abort();
       lookupAbort = new AbortController();
       const signal = lookupAbort.signal;
-      setSelection({ pfi, geometry, lookup: { state: 'loading' } });
+      setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'loading' } });
       lookupPlanning(lastClick.lng, lastClick.lat, signal).then(
         (codes) => {
-          if (!signal.aborted) setSelection({ pfi, geometry, lookup: { state: 'done', codes } });
+          if (!signal.aborted) setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'done', codes } });
         },
         (error: unknown) => {
-          if (!signal.aborted) setSelection({ pfi, geometry, lookup: { state: 'failed', message: message(error) } });
+          if (!signal.aborted) setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'failed', message: message(error) } });
         },
       );
     };
@@ -122,6 +133,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       if (selectedPfi) map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: false });
       selectedPfi = null;
       selectedGeometry = null;
+      selectedNeighbours = [];
       lastClick = null;
       lookupAbort.abort();
       setSelection(null);
@@ -141,6 +153,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
         deselect();
         selectedPfi = String(pfi);
         selectedGeometry = parcel.geometry;
+        selectedNeighbours = store.neighbours(selectedPfi, NEIGHBOUR_MARGIN_DEG);
         lastClick = { lng: e.lngLat.lng, lat: e.lngLat.lat };
         map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
         const [w, s, ea, n] = geometryBounds(parcel.geometry);

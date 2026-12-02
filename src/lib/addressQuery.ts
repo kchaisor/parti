@@ -38,3 +38,7 @@ export function addressWhere(input: string): string | null {
   const list = [...clauses].slice(0, MAX_CANDIDATES);
   return list.join(' OR ');
 }
+
+export function shouldSearch(text: string, pickedLabel: string | null): boolean {
+  return text !== pickedLabel && addressWhere(text) !== null;
+}

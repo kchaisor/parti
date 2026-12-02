@@ -1,4 +1,4 @@
-import type { ParcelCollection, ParcelFeature } from './geo';
+import { geometryBounds, type Bounds, type ParcelCollection, type ParcelFeature, type PolygonGeometry } from './geo';
 import { tileKey, type Tile } from './tiles';
 
 export type TileFetcher = (tile: Tile, signal: AbortSignal) => Promise<ParcelFeature[]>;
@@ -20,6 +20,19 @@ export class ParcelStore {
 
   get(pfi: string): ParcelFeature | undefined {
     return this.parcels.get(pfi);
+  }
+
+  neighbours(pfi: string, marginDeg: number): PolygonGeometry[] {
+    const own = this.parcels.get(pfi);
+    if (!own) return [];
+    const [w, s, e, n] = geometryBounds(own.geometry);
+    const out: PolygonGeometry[] = [];
+    for (const [id, f] of this.parcels) {
+      if (id === pfi) continue;
+      const [fw, fs, fe, fn]: Bounds = geometryBounds(f.geometry);
+      if (fe >= w - marginDeg && fw <= e + marginDeg && fn >= s - marginDeg && fs <= n + marginDeg) out.push(f.geometry);
+    }
+    return out;
   }
 
   collection(): ParcelCollection {
