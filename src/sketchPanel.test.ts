@@ -5,7 +5,7 @@ import { SetbackFlagView, SketchPanel } from './SketchPanel';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { dimsNote, flagSummary } from './lib/sketch/panelCopy';
+import { dimsNote, flagSummary, outsideTail } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import type { SetbackRule } from './lib/sketch/rules';
 import type { SketchState } from './lib/sketch/state';
@@ -91,5 +91,32 @@ describe('panel controls', () => {
     expect(html).toMatch(/type="radio"[^>]*checked/);
     expect(html).not.toContain('data-testid="change-type"');
     expect(html).toContain('data-testid="suggestions"');
+  });
+});
+
+describe('outside-parcel message', () => {
+  const outsideRing = ringAt([[10, 10], [60, 10], [60, 40], [10, 40]]);
+  const outsideMeasure = measureSketch(outsideRing, true, parcel)!;
+  const render = (trim: boolean) =>
+    renderToString(
+      createElement(SketchPanel, {
+        state: { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring: outsideRing, suggestions: { ...defaultSuggestions(), trim }, confirmed: false } as SketchState,
+        dispatch: () => {},
+        measure: outsideMeasure,
+        footprint: null,
+        zones: null,
+        frame: null,
+      }),
+    );
+
+  it('does not claim nothing is clipped when Trim to boundary is on', () => {
+    expect(outsideTail(true)).not.toContain('Nothing is clipped');
+    expect(render(true)).not.toContain('Nothing is clipped');
+    expect(render(true)).toContain('clipped to the parcel');
+  });
+
+  it('says nothing is clipped, and points to Trim, when it is off', () => {
+    expect(render(false)).toContain('Nothing is clipped');
+    expect(render(false)).toContain('Turn on Trim to boundary');
   });
 });

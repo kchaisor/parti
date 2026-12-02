@@ -26,3 +26,7 @@ export function flagSummary(flag: SetbackFlag, formatM: (m: number) => string): 
       return `Too close to ${flag.rule.clause} figure of ${formatM(flag.rule.minBoundaryM)}`;
   }
 }
+
+export function outsideTail(trimOn: boolean): string {
+  return trimOn ? 'Trim to boundary is on, so the footprint and mass are clipped to the parcel.' : 'Nothing is clipped. Turn on Trim to boundary to clip it.';
+}

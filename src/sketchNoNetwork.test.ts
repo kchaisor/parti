@@ -29,7 +29,7 @@ describe('sketching never touches the network', () => {
   it('covers the clip, mass, state, map-mass, street-edge, key and copy modules', () => {
     const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
     expect(names).toEqual(
-      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts']),
+      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts']),
     );
   });
 

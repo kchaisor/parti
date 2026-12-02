@@ -1,6 +1,7 @@
 import type { PolygonGeometry } from '../geo';
 import { parcelCentre, type Frame } from './measure';
 import { localProjector, type Metres } from './projection';
+import { isStackedOn } from './stacked';
 
 export type StreetEdgeMethod = 'unshared-edge' | 'longest-edge';
 
@@ -78,7 +79,7 @@ export function streetEdgeBearing(parcel: PolygonGeometry, neighbours: PolygonGe
 
   const edges = segmentsOf(outer).filter((e) => lengthOf(e) > 0);
   if (edges.length === 0) return null;
-  const neighbourSegments = neighbours.flatMap((g) =>
+  const neighbourSegments = neighbours.filter((g) => !isStackedOn(parcel, g)).flatMap((g) =>
     polygonsOf(g).flatMap((poly) => poly.flatMap((ring) => segmentsOf(ring.map((c) => project([c[0], c[1]]))))),
   );
 

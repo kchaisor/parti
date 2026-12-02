@@ -136,4 +136,13 @@ describe('streetEdgeBearing', () => {
     const r = streetEdgeBearing(dup, [])!;
     expect(r.edgeLengthM).toBeCloseTo(30, 1);
   });
+
+  it('ignores stacked parcels that cover the same land when judging shared edges', () => {
+    const stackedCopy = parcelRect(0, 0, 15, 40);
+    const stackedInner = parcelRect(1, 1, 14, 39);
+    const r = streetEdgeBearing(lot, [west, east, north, stackedCopy, stackedInner])!;
+    expect(r.method).toBe('unshared-edge');
+    expect(r.angleRad).toBeCloseTo(0, 6);
+    expect(r.edgeLengthM).toBeCloseTo(15, 1);
+  });
 });

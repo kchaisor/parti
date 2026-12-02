@@ -5,7 +5,7 @@ import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { dimsNote, flagSummary } from './lib/sketch/panelCopy';
+import { dimsNote, flagSummary, outsideTail } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -164,7 +164,7 @@ function OutlineMeasure({
         <p className="error" role="alert" data-testid="outside">
           The sketch is not inside the parcel
           {measure.outsideVertices > 0 ? `: ${measure.outsideVertices} point(s) outside, furthest ${m1(measure.maxOutsideM)} beyond the boundary` : ': an edge crosses the boundary'}
-          . Nothing is clipped.
+          . {outsideTail(state.kind === 'closed' && state.suggestions.trim)}
         </p>
       )}
       <SetbackFlagView buildingTypeId={state.buildingType} zones={zones} measure={measure} />
