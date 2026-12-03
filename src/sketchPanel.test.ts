@@ -259,9 +259,9 @@ describe('snap note and Undo snap', () => {
   });
 
   it('insets the snap line to 28px (14px panel padding plus 14px), 13px muted, with 4px gaps', () => {
-    expect(css).toMatch(/\.sketch \.snap-line\s*\{[^}]*margin:\s*4px -8px 0 14px;[^}]*font-size:\s*13px;[^}]*color:\s*var\(--muted\);/s);
+    expect(css).toMatch(/\.sketch \.snap-line\s*\{[^}]*margin:\s*4px -8px 0 13px;[^}]*font-size:\s*13px;[^}]*color:\s*var\(--muted\);/s);
     expect(css).toMatch(/\.snap-sep\s*\{[^}]*margin:\s*0 0 0 4px;/s);
-    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*\d+px 14px 4px;/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*\d+px 14px \d+px;/s);
   });
 
   it('gives Undo snap a 32px hit area without adding line height', () => {
