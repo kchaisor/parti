@@ -236,9 +236,9 @@ describe('snap note and Undo snap', () => {
     expect(html).toMatch(/data-testid="undo-snap"[^>]*>Undo snap</);
   });
 
-  it('says Squared up corners and straightened edges for a squared snap', () => {
-    expect(panel(closedSnap('squared'))).toMatch(/data-testid="snap-note"[^>]*>Squared up corners and straightened edges</);
-    expect(snapNote('squared')).toBe('Squared up corners and straightened edges');
+  it('says Squared up for a squared snap', () => {
+    expect(panel(closedSnap('squared'))).toMatch(/data-testid="snap-note"[^>]*>Squared up</);
+    expect(snapNote('squared')).toBe('Squared up');
   });
 
   it('shows neither without a snap', () => {
@@ -258,8 +258,8 @@ describe('snap note and Undo snap', () => {
     expect(between).not.toContain('snap');
   });
 
-  it('insets the snap line to 28px (14px panel padding plus 14px), 13px muted, with 4px gaps', () => {
-    expect(css).toMatch(/\.sketch \.snap-line\s*\{[^}]*margin:\s*4px -8px 0 13px;[^}]*font-size:\s*13px;[^}]*color:\s*var\(--muted\);/s);
+  it('sits flush with the heading (no inset), 13px muted, with 4px gaps', () => {
+    expect(css).toMatch(/\.sketch \.snap-line\s*\{[^}]*margin:\s*4px -8px 0 0;[^}]*font-size:\s*13px;[^}]*color:\s*var\(--muted\);/s);
     expect(css).toMatch(/\.snap-sep\s*\{[^}]*margin:\s*0 0 0 4px;/s);
     expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*\d+px 14px \d+px;/s);
   });

@@ -1,18 +1,19 @@
 import type { Position } from '../geo';
-import { localProjector, type Metres } from './projection';
+import { localProjector } from './projection';
 import { MIN_EDGE_M } from './tolerances';
 
 export const EDGE_LABEL_TEXT_PX = 12;
 export const EDGE_LABEL_CHAR_EM = 0.6;
 export const EDGE_LABEL_MIN_EDGE_MARGIN_PX = 16;
-export const EDGE_LABEL_OFFSET_EM = 0.9;
+export const EDGE_LABEL_STROKE_PX = 3;
+export const EDGE_LABEL_GAP_PX = 6;
+export const EDGE_LABEL_HALO_PX = 2;
+export const EDGE_LABEL_SCREEN_OFFSET_PX = EDGE_LABEL_STROKE_PX / 2 + EDGE_LABEL_GAP_PX + EDGE_LABEL_HALO_PX + EDGE_LABEL_TEXT_PX / 2;
 
 export interface EdgeLabel {
   position: Position;
   from: Position;
   to: Position;
-  outward: Metres;
-  below: boolean;
   lengthM: number;
   bearingDeg: number;
   live: boolean;
@@ -40,21 +41,44 @@ export function fitsOnScreen(label: EdgeLabel, project: ScreenProjector): boolea
 
 export const visibleEdgeLabels = (labels: EdgeLabel[], project: ScreenProjector) => labels.filter((l) => fitsOnScreen(l, project));
 
-function signedAreaM2(m: Metres[]): number {
+interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+function signedAreaPx(p: ScreenPoint[]): number {
   let sum = 0;
-  for (let i = 0; i < m.length; i++) {
-    const [x1, y1] = m[i];
-    const [x2, y2] = m[(i + 1) % m.length];
-    sum += x1 * y2 - x2 * y1;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i];
+    const b = p[(i + 1) % p.length];
+    sum += a.x * b.y - b.x * a.y;
   }
   return sum / 2;
+}
+
+export type ScreenUnprojector = (p: ScreenPoint) => Position;
+
+export function placeEdgeLabels(labels: EdgeLabel[], ring: Position[] | null, project: ScreenProjector, unproject: ScreenUnprojector): EdgeLabel[] {
+  const leftIsOutward = ring === null || ring.length < 3 || signedAreaPx(ring.map(project)) >= 0;
+  const sign = leftIsOutward ? 1 : -1;
+  const out: EdgeLabel[] = [];
+  for (const l of visibleEdgeLabels(labels, project)) {
+    const a = project(l.from);
+    const b = project(l.to);
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const nx = ((b.y - a.y) / len) * sign;
+    const ny = (-(b.x - a.x) / len) * sign;
+    const x = (a.x + b.x) / 2 + nx * EDGE_LABEL_SCREEN_OFFSET_PX;
+    const y = (a.y + b.y) / 2 + ny * EDGE_LABEL_SCREEN_OFFSET_PX;
+    out.push({ ...l, position: unproject({ x, y }) });
+  }
+  return out;
 }
 
 export function edgeLabels(points: Position[], cursor: Position | null, closed: boolean): EdgeLabel[] {
   if (points.length === 0) return [];
   const { project } = localProjector(points[0]);
   const out: EdgeLabel[] = [];
-  const ringCw = closed && points.length > 2 && signedAreaM2(points.map(project)) < 0;
   const add = (a: Position, b: Position, live: boolean) => {
     const [ax, ay] = project(a);
     const [bx, by] = project(b);
@@ -62,18 +86,11 @@ export function edgeLabels(points: Position[], cursor: Position | null, closed: 
     if (lengthM < MIN_EDGE_M) return;
     const dx = bx - ax;
     const dy = by - ay;
-    const leftOfTravel = !closed || ringCw;
-    const sign = leftOfTravel ? 1 : -1;
-    const outward: Metres = [(-dy / lengthM) * sign, (dx / lengthM) * sign];
     const bearingDeg = uprightBearingDeg(dx, dy);
-    const rad = (bearingDeg * Math.PI) / 180;
-    const outwardAlongTextUp = outward[0] * Math.sin(rad) + outward[1] * Math.cos(rad);
     out.push({
       position: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
       from: a,
       to: b,
-      outward,
-      below: outwardAlongTextUp < 0,
       lengthM,
       bearingDeg,
       live,

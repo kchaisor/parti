@@ -110,10 +110,9 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const relabel = () => setSketchData(map, stateRef.current, liveCursorRef.current);
-    const events = ['zoomend', 'pitchend', 'rotateend'] as const;
-    for (const ev of events) map.on(ev, relabel);
+    map.on('move', relabel);
     return () => {
-      for (const ev of events) map.off(ev, relabel);
+      map.off('move', relabel);
     };
   }, [mapRef, mapReady]);
 

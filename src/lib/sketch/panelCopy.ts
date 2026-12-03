@@ -96,5 +96,5 @@ export function outsideMessage(args: {
 }
 
 export function snapNote(kind: SnapKind): string {
-  return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up corners and straightened edges';
+  return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up';
 }

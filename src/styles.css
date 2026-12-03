@@ -120,7 +120,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 }
 .sketch .outline-head { margin: 2px 0 0; }
 .sketch .outline-head h3 { margin: 0; }
-.sketch .snap-line { display: flex; align-items: center; flex-wrap: wrap; margin: 4px -8px 0 13px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.sketch .snap-line { display: flex; align-items: center; flex-wrap: wrap; margin: 4px -8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
 .sketch .snap-line .snap-sep { margin: 0 0 0 4px; }
 .sketch .snap-line button.link { display: inline-block; min-height: 32px; padding: 0 2px; margin: -7px 0; white-space: nowrap; flex: 0 0 auto; font-size: 13px; line-height: 18px; }
 .sketch .flag-head button.link { margin: -12px -4px -12px 0; }

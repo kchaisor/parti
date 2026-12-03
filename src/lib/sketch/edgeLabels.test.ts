@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { edgeLabels, fitsOnScreen, formatEdgeM, labelWidthPx, uprightBearingDeg, visibleEdgeLabels } from './edgeLabels';
-import { at, ringAt } from './testGeo';
-import type { Metres } from './projection';
+import {
+  EDGE_LABEL_SCREEN_OFFSET_PX,
+  edgeLabels,
+  fitsOnScreen,
+  formatEdgeM,
+  labelWidthPx,
+  placeEdgeLabels,
+  uprightBearingDeg,
+  visibleEdgeLabels,
+  type ScreenProjector,
+  type ScreenUnprojector,
+} from './edgeLabels';
+import { at, ORIGIN, ringAt } from './testGeo';
+import { localProjector, type Metres } from './projection';
 
 const pts = (m: Metres[]) => ringAt(m);
 
@@ -131,54 +142,109 @@ describe('edgeLabels cost', () => {
   });
 });
 
-describe('edge label placement', () => {
-  const textUp = (bearingDeg: number): Metres => [Math.sin((bearingDeg * Math.PI) / 180), Math.cos((bearingDeg * Math.PI) / 180)];
-  const side = (l: ReturnType<typeof edgeLabels>[number]): Metres => {
-    const up = textUp(l.bearingDeg);
-    return l.below ? [-up[0], -up[1]] : up;
+describe('edge label placement in screen space', () => {
+  const { project: toM, unproject: fromM } = localProjector(ORIGIN);
+  const K = 8;
+  const project: ScreenProjector = (p) => {
+    const [x, y] = toM(p);
+    return { x: x * K, y: -y * K };
   };
+  const unproject: ScreenUnprojector = (p) => fromM([p.x / K, -p.y / K]);
   const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
   const square: Metres[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
-  const centre: Metres = [5, 5];
-  const metres = (p: [number, number]): Metres => [(p[0] - at(0, 0)[0]) * 111320 * Math.cos((37.8 * Math.PI) / 180), (p[1] - at(0, 0)[1]) * 111320];
+  const offsetOf = (placed: ReturnType<typeof placeEdgeLabels>[number], original: ReturnType<typeof edgeLabels>[number]): Metres => {
+    const anchor = project(placed.position);
+    const a = project(original.from);
+    const b = project(original.to);
+    return [anchor.x - (a.x + b.x) / 2, anchor.y - (a.y + b.y) / 2];
+  };
 
-  it('puts every closed-ring label on the side away from the interior, either winding', () => {
-    for (const ring of [square, [...square].reverse()]) {
-      const labels = edgeLabels(pts(ring), null, true);
-      expect(labels).toHaveLength(4);
-      for (const l of labels) {
-        const mid = metres(l.position);
-        expect(dot(side(l), [mid[0] - centre[0], mid[1] - centre[1]])).toBeGreaterThan(0);
-        expect(dot(l.outward, [mid[0] - centre[0], mid[1] - centre[1]])).toBeGreaterThan(0);
-      }
+  it('builds the 15.5px offset from stroke, gap, halo and text parts', () => {
+    expect(EDGE_LABEL_SCREEN_OFFSET_PX).toBe(1.5 + 6 + 2 + 6);
+    expect(EDGE_LABEL_SCREEN_OFFSET_PX).toBe(15.5);
+  });
+
+  it('puts every closed-ring anchor 15.5px out, away from the interior, either winding', () => {
+    for (const m of [square, [...square].reverse()]) {
+      const ring = pts(m);
+      const labels = edgeLabels(ring, null, true);
+      const placed = placeEdgeLabels(labels, ring, project, unproject);
+      expect(placed).toHaveLength(4);
+      const c = project(at(5, 5));
+      placed.forEach((p, i) => {
+        const off = offsetOf(p, labels[i]);
+        const a = project(labels[i].from);
+        const b = project(labels[i].to);
+        const mid: Metres = [(a.x + b.x) / 2 - c.x, (a.y + b.y) / 2 - c.y];
+        expect(Math.hypot(off[0], off[1])).toBeCloseTo(EDGE_LABEL_SCREEN_OFFSET_PX, 4);
+        expect(dot(off, mid)).toBeGreaterThan(0);
+        expect(dot(off, [b.x - a.x, b.y - a.y])).toBeCloseTo(0, 4);
+      });
     }
   });
 
-  it('the label side is outside for edges in every direction of a rotated ring', () => {
+  it('points outward for edges in every direction of a rotated ring', () => {
     for (let deg = 0; deg < 360; deg += 7) {
       const r = (deg * Math.PI) / 180;
-      const ring = square.map(([x, y]): Metres => [(x - 5) * Math.cos(r) - (y - 5) * Math.sin(r), (x - 5) * Math.sin(r) + (y - 5) * Math.cos(r)]);
-      for (const l of edgeLabels(pts(ring), null, true)) {
-        const mid = metres(l.position);
-        expect(dot(side(l), mid)).toBeGreaterThan(0);
+      const m = square.map(([x, y]): Metres => [(x - 5) * Math.cos(r) - (y - 5) * Math.sin(r), (x - 5) * Math.sin(r) + (y - 5) * Math.cos(r)]);
+      for (const ring of [pts(m), pts([...m].reverse())]) {
+        const labels = edgeLabels(ring, null, true);
+        const c = project(at(0, 0));
+        placeEdgeLabels(labels, ring, project, unproject).forEach((p, i) => {
+          const off = offsetOf(p, labels[i]);
+          const a = project(labels[i].from);
+          const b = project(labels[i].to);
+          expect(dot(off, [(a.x + b.x) / 2 - c.x, (a.y + b.y) / 2 - c.y])).toBeGreaterThan(0);
+        });
       }
     }
   });
 
-  it('puts open-polyline labels, including the live segment, to the left of travel', () => {
-    const labels = edgeLabels(pts([[0, 0], [10, 0], [10, -10]]), at(0, -10), false);
-    const travel: Metres[] = [[1, 0], [0, -1], [-1, 0]];
-    expect(labels).toHaveLength(3);
-    expect(labels[2].live).toBe(true);
-    labels.forEach((l, i) => {
-      const left: Metres = [-travel[i][1], travel[i][0]];
-      expect(dot(l.outward, left)).toBeCloseTo(1, 6);
-      expect(dot(side(l), left)).toBeGreaterThan(0);
+  it('puts open-polyline anchors, including the live segment, to the left of travel on screen', () => {
+    const ring = pts([[0, 0], [10, 0], [10, -10]]);
+    const labels = edgeLabels(ring, at(0, -10), false);
+    const placed = placeEdgeLabels(labels, null, project, unproject);
+    const leftOnScreen: Metres[] = [[0, -1], [1, 0], [0, 1]];
+    expect(placed).toHaveLength(3);
+    expect(placed[2].live).toBe(true);
+    placed.forEach((p, i) => {
+      const off = offsetOf(p, labels[i]);
+      expect(off[0]).toBeCloseTo(leftOnScreen[i][0] * EDGE_LABEL_SCREEN_OFFSET_PX, 4);
+      expect(off[1]).toBeCloseTo(leftOnScreen[i][1] * EDGE_LABEL_SCREEN_OFFSET_PX, 4);
     });
   });
 
-  it('still skips zero-length edges', () => {
+  it('judges the winding on screen, so a mirrored projection still goes outward', () => {
+    const mirrored: ScreenProjector = (p) => ({ x: -project(p).x, y: project(p).y });
+    const mirroredBack: ScreenUnprojector = (p) => unproject({ x: -p.x, y: p.y });
+    const ring = pts(square);
+    const labels = edgeLabels(ring, null, true);
+    const c = mirrored(at(5, 5));
+    placeEdgeLabels(labels, ring, mirrored, mirroredBack).forEach((p, i) => {
+      const anchor = mirrored(p.position);
+      const a = mirrored(labels[i].from);
+      const b = mirrored(labels[i].to);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      expect((anchor.x - mid.x) * (mid.x - c.x) + (anchor.y - mid.y) * (mid.y - c.y)).toBeGreaterThan(0);
+    });
+  });
+
+  it('hides by the edge length, not the offset anchor, and skips zero-length edges', () => {
+    const ring = pts([[0, 0], [30, 0]]);
+    const labels = edgeLabels(ring, null, false);
+    expect(placeEdgeLabels(labels, null, project, unproject)).toHaveLength(1);
+    const tiny: ScreenProjector = (p) => ({ x: project(p).x / 20, y: project(p).y / 20 });
+    expect(placeEdgeLabels(labels, null, tiny, unproject)).toEqual([]);
     expect(edgeLabels(pts([[0, 0], [0, 0]]), at(0, 0), false)).toEqual([]);
+  });
+
+  it('places 200 labels well under 5 ms', () => {
+    const ring = ringAt(Array.from({ length: 200 }, (_, i): Metres => [Math.cos((i / 200) * 2 * Math.PI) * 50, Math.sin((i / 200) * 2 * Math.PI) * 50]));
+    const labels = edgeLabels(ring, null, true);
+    placeEdgeLabels(labels, ring, project, unproject);
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) placeEdgeLabels(labels, ring, project, unproject);
+    expect((performance.now() - start) / 20).toBeLessThan(5);
   });
 });
 

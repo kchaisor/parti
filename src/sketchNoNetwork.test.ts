@@ -63,8 +63,10 @@ describe('sketching never touches the network', () => {
     const labels = readFileSync(join(SRC, 'lib', 'sketch', 'edgeLabels.ts'), 'utf8');
     const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
     expect(layer).toContain('map.project');
-    expect(layer).toContain('visibleEdgeLabels');
-    expect(hook).toContain('zoomend');
+    expect(layer).toContain('placeEdgeLabels');
+    expect(hook).toContain("map.on('move', relabel)");
+    expect(hook).not.toMatch(/zoomend|pitchend|rotateend/);
+    expect(layer).toContain('map.unproject');
     for (const code of [layer, labels]) expect(code).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame)\b/);
     expect(networkUsesOf(labels, join(SRC, 'lib', 'sketch', 'edgeLabels.ts'))).toEqual([]);
   });

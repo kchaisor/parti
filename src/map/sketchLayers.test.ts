@@ -54,7 +54,10 @@ describe('addSketchLayers', () => {
     expect(labels[0].paint).toMatchObject({ 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5, 'text-halo-blur': 0.5 });
     expect(labels[0].layout).toMatchObject({ 'text-size': 12, 'text-keep-upright': true });
     expect(JSON.stringify(labels[0].paint)).toContain('#1B2430');
-    expect(JSON.stringify(labels[0].layout?.['text-offset'])).toContain('0.9');
+    expect(labels[0].layout?.['text-offset']).toEqual([0, 0]);
+    expect(labels[0].layout).not.toHaveProperty('text-translate');
+    expect(labels[0].paint).not.toHaveProperty('text-translate');
+    expect(JSON.stringify(labels[0].layout)).not.toContain('below');
   });
 
   it('adds no label layer when the basemap style has no text font to reuse', () => {
@@ -122,6 +125,22 @@ describe('edge label hiding by screen length', () => {
     expect(texts(20)).toEqual(['20.0 m', '3.0 m', '20.2 m']);
     expect(texts(10)).toEqual(['20.0 m', '20.2 m']);
     expect(texts(1)).toEqual([]);
+  });
+
+  it('moves each anchor 15.5px off the edge midpoint when an unprojector is given', () => {
+    const { project, unproject } = localProjector(ORIGIN);
+    const k = 20;
+    const proj = (p: [number, number]) => {
+      const [x, y] = project(p);
+      return { x: x * k, y: -y * k };
+    };
+    const unproj = (p: { x: number; y: number }) => unproject([p.x / k, -p.y / k]);
+    const open = { kind: 'drawing', buildingType: 't', mode: 'polyline', points: ringAt([[0, 0], [20, 0]]) } as unknown as SketchState;
+    const [f] = sketchCollection(open, at(20, 10), proj as never, unproj as never).features.filter((x) => x.properties.role === 'edgelabel');
+    const [x, y] = (f.geometry as { coordinates: [number, number] }).coordinates;
+    const anchor = proj([x, y]);
+    expect(anchor.x).toBeCloseTo(200, 3);
+    expect(anchor.y).toBeCloseTo(-15.5, 3);
   });
 
   it('keeps every label when no projector is given', () => {
