@@ -262,6 +262,14 @@ describe('attachRhinoNav', () => {
     expect(h.map.cam.bearing).toBeCloseTo(10 + 100 * ORBIT_BEARING_DEG_PER_PX);
   });
 
+  it('keeps orbiting when mousemove omits the buttons mask', () => {
+    const h = host();
+    attachRhinoNav(h.map, h.win);
+    h.canvas.fire('mousedown', { button: 2, clientX: 100, clientY: 100 });
+    h.win.fire('mousemove', { clientX: 180, clientY: 100 });
+    expect(h.map.cam.bearing).toBeCloseTo(10 + 80 * ORBIT_BEARING_DEG_PER_PX);
+  });
+
   it('ctrl-drag up zooms in; shift-drag pans without changing bearing or pitch', () => {
     const h = host();
     attachRhinoNav(h.map, h.win);

@@ -6,7 +6,6 @@ export const NAV_HINT_LABEL = 'Navigation: Rhino';
 export const NAV_HINT_TITLE = 'Right-drag orbit · Shift-pan · Ctrl-zoom · scroll zooms at the cursor.';
 
 const RIGHT_BUTTON = 2;
-const RIGHT_BUTTONS_MASK = 4;
 
 export type NavAction = 'orbit' | 'pan' | 'zoom';
 
@@ -148,10 +147,8 @@ export function attachRhinoNav(map: NavMapHost, win: Pick<EventTarget, 'addEvent
   const onMove = (ev: Event) => {
     if (!drag) return;
     const e = ev as MouseEvent;
-    if (e.buttons !== undefined && (e.buttons & RIGHT_BUTTONS_MASK) === 0) {
-      drag = null;
-      return;
-    }
+    // Do not treat a missing or 0 buttons mask as mouseup: Playwright and some
+    // mid-drag events omit it, which previously aborted the gesture (Kelvin t802u).
     const p = local(e);
     drag = retargetNavDrag(map, drag, navMode(e), p);
     applyNavMove(map, drag, p);
