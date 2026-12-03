@@ -10,6 +10,8 @@ export const SKETCH_COLOURS = {
   fill: '#c92a2a',
   live: '#e67700',
   vertex: '#ffffff',
+  labelText: '#1b2430',
+  labelHalo: '#ffffff',
 };
 
 export const MASS_COLOURS = {

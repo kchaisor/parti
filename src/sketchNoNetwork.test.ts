@@ -29,7 +29,7 @@ describe('sketching never touches the network', () => {
   it('covers the clip, mass, state, map-mass, street-edge, key and copy modules', () => {
     const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
     expect(names).toEqual(
-      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts']),
+      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts']),
     );
   });
 
@@ -47,6 +47,21 @@ describe('sketching never touches the network', () => {
     expect(hook).toContain('setMassData');
     expect(networkUsesOf(panel, join(SRC, 'SketchPanel.tsx'))).toEqual([]);
     expect(networkUsesOf(hook, join(SRC, 'useSketch.ts'))).toEqual([]);
+  });
+
+  it('live edge labels and snap are wired through the existing setData path without the network', () => {
+    const layer = readFileSync(join(SRC, 'map', 'sketch.ts'), 'utf8');
+    const panel = readFileSync(join(SRC, 'SketchPanel.tsx'), 'utf8');
+    for (const word of ['edgeLabels', 'edgelabel', 'setData']) expect(layer).toContain(word);
+    expect(panel).toContain('undoSnap');
+    expect(layer).not.toMatch(/\b(addSource|setTimeout|setInterval|requestAnimationFrame)\b.*edgeLabels/);
+    expect(networkUsesOf(layer, join(SRC, 'map', 'sketch.ts'))).toEqual([]);
+  });
+
+  it('the pointer move handler adds no timers and no extra React state beyond the cursor', () => {
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    expect(hook).not.toMatch(/\b(setTimeout|setInterval)\b/);
+    expect(hook.match(/useState[<(]/g)).toHaveLength(1);
   });
 
   it('the detector flags a network call', () => {

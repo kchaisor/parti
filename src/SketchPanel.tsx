@@ -5,7 +5,7 @@ import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { dimsNote, flagSummary, outsideMessage } from './lib/sketch/panelCopy';
+import { dimsNote, flagSummary, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -119,7 +119,19 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame 
 
       {state.kind === 'closed' && (
         <>
-          <h3>Outline ({state.mode})</h3>
+          <div className="outline-head">
+            <h3>Outline ({state.mode})</h3>
+            {state.snap && (
+              <span className="snap">
+                <span className="muted" data-testid="snap-note">
+                  {snapNote(state.snap.kind)}
+                </span>{' '}
+                <button type="button" className="link" data-testid="undo-snap" onClick={() => dispatch({ type: 'undoSnap' })}>
+                  Undo snap
+                </button>
+              </span>
+            )}
+          </div>
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} />}
           <Suggestions state={state} footprint={footprint} dispatch={dispatch} />
         </>

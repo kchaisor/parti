@@ -1,5 +1,6 @@
 import type { StreetEdgeMethod } from './streetEdge';
 import type { SetbackFlag } from './rules';
+import type { SnapKind } from './rationalise';
 
 export function dimsNote(method: StreetEdgeMethod | null): string {
   switch (method) {
@@ -55,4 +56,8 @@ export function outsideMessage(args: {
       ? `: ${pointsWord(args.vertices)} outside, furthest ${args.formatM(args.maxOutsideM)} beyond the boundary`
       : ': an edge crosses the boundary';
   return `The sketch is not inside the parcel${where}. ${outsideTail(false)}`;
+}
+
+export function snapNote(kind: SnapKind): string {
+  return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up corners and straightened edges';
 }

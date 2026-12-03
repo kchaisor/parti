@@ -69,7 +69,7 @@ describe('sketchCollection once confirmed', () => {
     kind: 'closed' as const, buildingType: 'x', mode: 'polyline' as const,
     ring: [[0, 0], [1, 0], [1, 1]] as [number, number][], suggestions: defaultSuggestions(), confirmed,
   });
-  const roles = (confirmed: boolean) => sketchCollection(closed(confirmed), null).features.map((f) => f.properties.role);
+  const roles = (confirmed: boolean) => sketchCollection(closed(confirmed), null).features.filter((f) => f.properties.role !== 'edgelabel').map((f) => f.properties.role);
 
   it('hides the flat fill under the mass but keeps the outline', () => {
     expect(roles(false)).toEqual(['fill', 'line']);

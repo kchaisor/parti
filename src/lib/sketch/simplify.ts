@@ -1,10 +1,9 @@
 import type { Position } from '../geo';
 import { polygonAreaM2 } from './measure';
 import { localProjector, type Metres } from './projection';
+import { DUPLICATE_POINT_M, MIN_OUTLINE_AREA_M2, SIMPLIFY_TOLERANCE_M } from './tolerances';
 
-export const SIMPLIFY_TOLERANCE_M = 0.75;
-export const MIN_OUTLINE_AREA_M2 = 1;
-const DUPLICATE_M = 0.2;
+export { MIN_OUTLINE_AREA_M2, SIMPLIFY_TOLERANCE_M };
 
 function distanceToChord(p: Metres, a: Metres, b: Metres): number {
   const dx = b[0] - a[0];
@@ -44,7 +43,7 @@ export function simplifyStroke(stroke: Position[]): Position[] | null {
   stroke.forEach((p, i) => {
     const m = project(p);
     const prev = pts[pts.length - 1];
-    if (prev && Math.hypot(m[0] - prev[0], m[1] - prev[1]) < DUPLICATE_M && i < stroke.length - 1) return;
+    if (prev && Math.hypot(m[0] - prev[0], m[1] - prev[1]) < DUPLICATE_POINT_M && i < stroke.length - 1) return;
     pts.push(m);
     src.push(p);
   });

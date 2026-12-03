@@ -1,22 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addSketchLayers, SKETCH_SOURCE } from './sketch';
+import type { SketchState } from '../lib/sketch/state';
+import { at, ringAt } from '../lib/sketch/testGeo';
+import { addSketchLayers, basemapTextFont, EDGE_LABEL_LAYER, sketchCollection, SKETCH_SOURCE } from './sketch';
 
-function fakeMap() {
+const FONT = ['Noto Sans Regular'];
+
+function fakeMap(styleLayers: unknown[] = [{ id: 'road-name', type: 'symbol', layout: { 'text-font': FONT } }]) {
   const sources = new Map<string, unknown>();
   const layers: string[] = [];
-  return {
+  const map = {
     sources,
     layers,
     getSource: (id: string) => sources.get(id),
+    getStyle: () => ({ layers: styleLayers }),
+    addedLayers: [] as { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> }[],
     addSource: vi.fn((id: string, spec: unknown) => {
       if (sources.has(id)) throw new Error(`There is already a source with ID "${id}"`);
       sources.set(id, spec);
     }),
-    addLayer: vi.fn((layer: { id: string }) => {
+    addLayer: vi.fn((layer: { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> }) => {
+      map.addedLayers.push(layer);
       if (layers.includes(layer.id)) throw new Error(`Layer "${layer.id}" already exists`);
       layers.push(layer.id);
     }),
   };
+  return map;
 }
 
 describe('addSketchLayers', () => {
@@ -25,7 +33,72 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(() => addSketchLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(4);
+    expect(map.addLayer).toHaveBeenCalledTimes(5);
     expect(map.getSource(SKETCH_SOURCE)).toBeTruthy();
+  });
+
+  it('adds the edge label layer once with the basemap text font, no new glyph stack, and collision-free placement', () => {
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    addSketchLayers(map as never);
+    const labels = map.addedLayers.filter((l) => l.id === EDGE_LABEL_LAYER);
+    expect(labels).toHaveLength(1);
+    expect(labels[0].layout).toMatchObject({
+      'text-font': FONT,
+      'text-rotation-alignment': 'map',
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
+    });
+    expect(labels[0].paint).toMatchObject({ 'text-halo-color': '#ffffff' });
+  });
+
+  it('adds no label layer when the basemap style has no text font to reuse', () => {
+    const map = fakeMap([{ id: 'bg', type: 'background' }]);
+    addSketchLayers(map as never);
+    expect(map.layers).not.toContain(EDGE_LABEL_LAYER);
+    expect(map.layers).toHaveLength(4);
+  });
+});
+
+describe('basemapTextFont', () => {
+  it('takes the first symbol layer with a plain string array font and skips expressions', () => {
+    expect(
+      basemapTextFont([
+        { type: 'line' },
+        { type: 'symbol', layout: { 'text-font': ['literal', ['A']] } },
+        { type: 'symbol', layout: { 'text-font': ['Noto Sans Bold'] } },
+        { type: 'symbol', layout: { 'text-font': ['Other'] } },
+      ]),
+    ).toEqual(['Noto Sans Bold']);
+    expect(basemapTextFont([])).toBeNull();
+    expect(basemapTextFont([{ type: 'symbol' }])).toBeNull();
+  });
+});
+
+describe('sketchCollection edge labels', () => {
+  const base = { buildingType: 't', mode: 'polyline' as const };
+  const labelsOf = (state: SketchState, cursor: ReturnType<typeof at> | null) =>
+    sketchCollection(state, cursor).features.filter((f) => f.properties.role === 'edgelabel');
+  const tri = ringAt([[0, 0], [3, 0], [3, 4]]);
+
+  it('labels drawn edges and the rubber band while drawing a polyline', () => {
+    const l = labelsOf({ kind: 'drawing', ...base, points: tri.slice(0, 2) }, at(3, 4));
+    expect(l.map((f) => f.properties.text)).toEqual(['3.0 m', '4.0 m']);
+    expect(l.map((f) => f.properties.live)).toEqual([false, true]);
+  });
+
+  it('puts no per-edge labels on an in-progress freehand stroke', () => {
+    expect(labelsOf({ kind: 'drawing', buildingType: 't', mode: 'freehand', points: tri }, at(9, 9))).toEqual([]);
+  });
+
+  it('keeps every edge, including the closing edge, once closed, confirmed or not', () => {
+    for (const confirmed of [false, true]) {
+      const state = { kind: 'closed', ...base, ring: tri, suggestions: {}, confirmed } as unknown as SketchState;
+      expect(labelsOf(state, null).map((f) => f.properties.text)).toEqual(['3.0 m', '4.0 m', '5.0 m']);
+    }
+  });
+
+  it('has no labels when idle', () => {
+    expect(labelsOf({ kind: 'idle', ...base }, null)).toEqual([]);
   });
 });
