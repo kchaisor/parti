@@ -49,6 +49,7 @@ describe('addMassLayers', () => {
     expect(layer.paint['fill-extrusion-height']).toEqual(['get', 'height']);
     expect(layer.paint['fill-extrusion-color']).toEqual(['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
     expect(layer.paint['fill-extrusion-opacity']).toBe(MASS_STYLE.opacity);
+    expect(layer.paint['fill-extrusion-vertical-gradient']).toBe(true);
     expect(MASS_STYLE.opacity).toBeGreaterThanOrEqual(0.9);
   });
 });
@@ -85,8 +86,8 @@ describe('sketchCollection once confirmed', () => {
   });
   const roles = (confirmed: boolean) => sketchCollection(closed(confirmed), null).features.filter((f) => f.properties.role !== 'edgelabel').map((f) => f.properties.role);
 
-  it('hides the flat fill under the mass but keeps the outline', () => {
-    expect(roles(false)).toEqual(['fill', 'line']);
+  it('omits the flat fill and the white casing once confirmed but keeps the outline', () => {
+    expect(roles(false)).toEqual(['fill', 'casing', 'line']);
     expect(roles(true)).toEqual(['line']);
   });
 });

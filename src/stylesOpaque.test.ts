@@ -19,11 +19,14 @@ describe('overlay cards stay opaque over the map', () => {
     expect(css).toMatch(/dl\[data-testid='measure'\] dd\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/s);
   });
 
-  it('right-aligns footprint and mass values in tabular nums with at least 24px from the label', () => {
-    for (const id of ['footprint', 'mass']) {
-      expect(css).toMatch(new RegExp(`dl\\[data-testid='${id}'\\][^{]*\\{[^}]*column-gap:\\s*24px;`, 's'));
-      expect(css).toMatch(new RegExp(`dl\\[data-testid='${id}'\\] dd[^{]*\\{[^}]*text-align:\\s*right;[^}]*font-variant-numeric:\\s*tabular-nums;`, 's'));
-    }
+  it('right-aligns footprint values in tabular nums with at least 24px from the label', () => {
+    expect(css).toMatch(/dl\[data-testid='footprint'\]\s*\{[^}]*column-gap:\s*24px;/s);
+    expect(css).toMatch(/dl\[data-testid='footprint'\] dd\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/s);
+  });
+
+  it('lays the mass out as a 3-column row of tabular stats', () => {
+    expect(css).toMatch(/dl\[data-testid='mass'\]\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*1fr\);/s);
+    expect(css).toMatch(/dl\[data-testid='mass'\] dd\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/s);
   });
 
   it('keeps the Confirm and other sketch buttons at least 44px tall', () => {

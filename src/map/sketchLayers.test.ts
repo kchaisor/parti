@@ -3,7 +3,8 @@ import type { SketchState } from '../lib/sketch/state';
 import { localProjector } from '../lib/sketch/projection';
 import { at, ORIGIN, ringAt } from '../lib/sketch/testGeo';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
-import { addSketchLayers, basemapTextFont, EDGE_LABEL_LAYER, sketchCollection, SKETCH_SOURCE, SNAP_MARK_LAYER } from './sketch';
+import { MASS_LAYER } from './mass';
+import { addSketchLayers, basemapTextFont, EDGE_LABEL_LAYER, FILL_LAYER, setSketchData, sketchCollection, sketchFillOpacity, SKETCH_SOURCE } from './sketch';
 
 const FONT = ['Noto Sans Regular'];
 
@@ -14,14 +15,17 @@ function fakeMap(styleLayers: unknown[] = [{ id: 'road-name', type: 'symbol', la
     sources,
     layers,
     getSource: (id: string) => sources.get(id),
+    getLayer: (id: string) => (layers.includes(id) ? {} : undefined),
     getStyle: () => ({ layers: styleLayers }),
     addedLayers: [] as { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> }[],
+    beforeIds: [] as (string | undefined)[],
     addSource: vi.fn((id: string, spec: unknown) => {
       if (sources.has(id)) throw new Error(`There is already a source with ID "${id}"`);
       sources.set(id, spec);
     }),
-    addLayer: vi.fn((layer: { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> }) => {
+    addLayer: vi.fn((layer: { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> }, beforeId?: string) => {
       map.addedLayers.push(layer);
+      map.beforeIds.push(beforeId);
       if (layers.includes(layer.id)) throw new Error(`Layer "${layer.id}" already exists`);
       layers.push(layer.id);
     }),
@@ -35,7 +39,7 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(() => addSketchLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(10);
+    expect(map.addLayer).toHaveBeenCalledTimes(9);
     expect(map.getSource(SKETCH_SOURCE)).toBeTruthy();
   });
 
@@ -55,7 +59,7 @@ describe('addSketchLayers', () => {
     expect(SKETCH_STYLE.labelHaloWidth).toBeGreaterThanOrEqual(2);
     expect(labels[0].layout).toMatchObject({ 'text-size': 12, 'text-keep-upright': true });
     expect(JSON.stringify(labels[0].paint)).toContain(SKETCH_COLOURS.labelText);
-    expect(JSON.stringify(labels[0].paint)).toContain(SKETCH_COLOURS.liveLabelText);
+    expect(labels[0].paint).toMatchObject({ 'text-color': SKETCH_COLOURS.labelText });
     expect(labels[0].layout).toMatchObject({ 'text-pitch-alignment': 'viewport' });
     expect(labels[0].layout?.['text-offset']).toEqual([0, 0]);
     expect(labels[0].layout).not.toHaveProperty('text-translate');
@@ -67,8 +71,32 @@ describe('addSketchLayers', () => {
     const map = fakeMap([{ id: 'bg', type: 'background' }]);
     addSketchLayers(map as never);
     expect(map.layers).not.toContain(EDGE_LABEL_LAYER);
-    expect(map.layers).not.toContain(SNAP_MARK_LAYER);
     expect(map.layers).toHaveLength(8);
+  });
+});
+
+describe('edge label font', () => {
+  const sym = (font: unknown) => ({ id: 'x', type: 'symbol', layout: { 'text-font': font } });
+
+  it('is a regular face from the basemap, never an italic one, even when an italic stack comes first', () => {
+    const font = basemapTextFont([sym(['Noto Sans Italic']), sym(['Noto Sans Bold Italic']), sym(['Noto Sans Bold']), sym(['Noto Sans Regular'])]);
+    expect(font).toEqual(['Noto Sans Regular']);
+    expect(font?.join(' ')).not.toMatch(/italic|oblique/i);
+  });
+
+  it('falls back to a non-italic stack, and to none when the basemap only has italics', () => {
+    expect(basemapTextFont([sym(['Noto Sans Italic']), sym(['Noto Sans Bold'])])).toEqual(['Noto Sans Bold']);
+    expect(basemapTextFont([sym(['Noto Sans Italic'])])).toBeNull();
+  });
+
+  it('the layer never gets an italic font and the label layer is skipped when only italics exist', () => {
+    const map = fakeMap([sym(['Noto Sans Italic']), sym(['Noto Sans Regular'])]);
+    addSketchLayers(map as never);
+    const label = map.addedLayers.find((l) => l.id === EDGE_LABEL_LAYER);
+    expect(JSON.stringify(label?.layout?.['text-font'])).not.toMatch(/italic/i);
+    const none = fakeMap([sym(['Noto Sans Italic'])]);
+    addSketchLayers(none as never);
+    expect(none.layers).not.toContain(EDGE_LABEL_LAYER);
   });
 });
 
@@ -176,43 +204,70 @@ describe('sketch layer styling', () => {
     expect(ids.indexOf('sketch-live-casing')).toBeLessThan(ids.indexOf('sketch-live'));
   });
 
-  it('fills with a light tint, white vertices with a strong stroke, a strong orange dashed live line', () => {
+  it('draws the outline as one 2px red line, and the live preview as a 2px red dashed line over a 4px white casing at 0.9', () => {
+    expect(paintOf('sketch-line')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2 });
+    expect(paintOf('sketch-live')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2, 'line-dasharray': [2, 1.5] });
+    expect(paintOf('sketch-live-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': 4, 'line-opacity': 0.9 });
+  });
+
+  it('fills with a light tint, white vertices with a strong stroke, a dashed red live line', () => {
     expect(paintOf('sketch-fill')).toMatchObject({ 'fill-color': SKETCH_COLOURS.fill, 'fill-opacity': SKETCH_STYLE.fillOpacity });
     expect(SKETCH_STYLE.fillOpacity).toBeGreaterThanOrEqual(0.12);
     expect(SKETCH_STYLE.fillOpacity).toBeLessThanOrEqual(0.18);
     expect(paintOf('sketch-vertex')).toMatchObject({ 'circle-color': SKETCH_COLOURS.vertex, 'circle-stroke-color': SKETCH_COLOURS.vertexStroke });
-    expect(paintOf('sketch-live')).toMatchObject({ 'line-color': SKETCH_COLOURS.live, 'line-dasharray': [2, 2] });
+    expect(paintOf('sketch-live')).toMatchObject({ 'line-color': SKETCH_COLOURS.live, 'line-dasharray': SKETCH_STYLE.liveDash });
   });
 
-  it('adds the guide line and the snap mark layers once, the mark with the basemap font and the label on top', () => {
+  it('adds the guide line once: 1.5px #6D28D9 dashed [3, 2] at full opacity over a 3.5px white casing at 0.8, and no symbol layer for the snap mark', () => {
     const map = fakeMap();
     addSketchLayers(map as never);
     addSketchLayers(map as never);
-    const mark = map.addedLayers.filter((l) => l.id === SNAP_MARK_LAYER);
-    expect(mark).toHaveLength(1);
-    expect(mark[0].layout).toMatchObject({ 'text-font': FONT, 'text-allow-overlap': true, 'text-ignore-placement': true });
-    expect(mark[0].paint).toMatchObject({ 'text-color': SKETCH_COLOURS.snapMarkText, 'text-halo-color': SKETCH_COLOURS.labelHalo });
     expect(map.addedLayers.filter((l) => l.id === 'sketch-guide')).toHaveLength(1);
-    expect(paintOf('sketch-guide')).toMatchObject({ 'line-color': SKETCH_COLOURS.guide, 'line-dasharray': [4, 3] });
-    expect(paintOf('sketch-guide-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': SKETCH_STYLE.guideCasingWidth });
+    expect(paintOf('sketch-guide')).toMatchObject({ 'line-color': '#6D28D9', 'line-width': 1.5, 'line-dasharray': [3, 2], 'line-opacity': 1 });
+    expect(paintOf('sketch-guide-casing')).toMatchObject({ 'line-color': '#FFFFFF', 'line-width': 3.5, 'line-opacity': 0.8 });
     expect(map.layers.indexOf('sketch-guide-casing')).toBeLessThan(map.layers.indexOf('sketch-guide'));
-    expect(SKETCH_STYLE.guideCasingWidth).toBeGreaterThan(SKETCH_STYLE.guideWidth + 2);
-    expect(map.layers[map.layers.length - 1]).toBe(EDGE_LABEL_LAYER);
+    expect(map.layers.filter((id) => /snap/.test(id))).toEqual([]);
+    expect(map.addedLayers.filter((l) => l.layout && 'text-field' in l.layout).map((l) => l.id)).toEqual([EDGE_LABEL_LAYER]);
+  });
+
+  it('uses the same offset for the live label as the others: one label layer, one text colour and halo', () => {
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    const label = map.addedLayers.find((l) => l.id === EDGE_LABEL_LAYER);
+    expect(label?.paint?.['text-color']).toBe(SKETCH_COLOURS.labelText);
+    expect(label?.layout?.['text-offset']).toEqual([0, 0]);
+  });
+
+  it('adds every sketch layer before the mass layer when it already exists', () => {
+    const map = fakeMap();
+    map.layers.push(MASS_LAYER);
+    addSketchLayers(map as never);
+    expect(map.beforeIds.length).toBeGreaterThan(0);
+    expect(map.beforeIds.every((id) => id === MASS_LAYER)).toBe(true);
+  });
+
+  it('sets the fill layer opacity to 0 once confirmed, so a leftover fill cannot show', () => {
+    const map = fakeMap() as ReturnType<typeof fakeMap> & { setPaintProperty: ReturnType<typeof vi.fn> };
+    map.setPaintProperty = vi.fn();
+    map.layers.push(FILL_LAYER);
+    const closed = (confirmed: boolean) => ({ kind: 'closed', buildingType: 't', mode: 'polyline', ring: tri, suggestions: {}, confirmed }) as unknown as SketchState;
+    const tri = ringAt([[0, 0], [3, 0], [3, 4]]);
+    expect(sketchFillOpacity(closed(true))).toBe(0);
+    expect(sketchFillOpacity(closed(false))).toBe(SKETCH_STYLE.fillOpacity);
+    setSketchData(map as never, closed(true), null);
+    expect(map.setPaintProperty).toHaveBeenLastCalledWith(FILL_LAYER, 'fill-opacity', 0);
   });
 });
 
-describe('sketchCollection snap guide and mark', () => {
+describe('sketchCollection snap guide', () => {
   const open = { kind: 'drawing', buildingType: 't', mode: 'polyline', points: ringAt([[0, 0], [5, 0]]) } as unknown as SketchState;
   const edge: [[number, number], [number, number]] = [at(-10, 8), at(30, 8)];
   const roles = (snap: Parameters<typeof sketchCollection>[4]) =>
-    sketchCollection(open, at(5, 8), undefined, undefined, snap).features.filter((f) => f.properties.role === 'guide' || f.properties.role === 'snapmark');
+    sketchCollection(open, at(5, 8), undefined, undefined, snap).features.filter((f) => f.properties.role === 'guide' || f.properties.role === ('snapmark' as never));
 
-  it('adds a guide along the reference edge and a mark at the snapped cursor while locked', () => {
-    const f = roles({ kind: 'perpendicular', edge });
-    expect(f.map((x) => x.properties.role)).toEqual(['guide', 'snapmark']);
-    expect(f[1].properties.text).toBe('perp');
-    expect(f[1].geometry).toEqual({ type: 'Point', coordinates: at(5, 8) });
-    expect(roles({ kind: 'parallel', edge })[1].properties.text).toBe('par');
+  it('adds a guide along the reference edge while locked and no map feature for the mark (it is an HTML pill)', () => {
+    expect(roles({ kind: 'perpendicular', edge }).map((x) => x.properties.role)).toEqual(['guide']);
+    expect(roles({ kind: 'parallel', edge }).map((x) => x.properties.role)).toEqual(['guide']);
   });
 
   it('adds nothing when no lock, and nothing without a cursor', () => {

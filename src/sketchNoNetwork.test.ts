@@ -11,6 +11,8 @@ const sketchFiles = [
   join(SRC, 'map', 'sketch.ts'),
   join(SRC, 'map', 'mass.ts'),
   join(SRC, 'map', 'drawingLayers.ts'),
+  join(SRC, 'map', 'snapPill.ts'),
+  join(SRC, 'CodesNote.tsx'),
   join(SRC, 'lib', 'contrast.ts'),
   join(SRC, 'useSketch.ts'),
   join(SRC, 'SketchPanel.tsx'),
@@ -31,7 +33,7 @@ describe('sketching never touches the network', () => {
   it('covers the clip, mass, state, map-mass, street-edge, key and copy modules', () => {
     const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
     expect(names).toEqual(
-      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts', 'sketch/orthoSnap.ts', 'map/drawingLayers.ts']),
+      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts', 'sketch/orthoSnap.ts', 'map/drawingLayers.ts', 'map/snapPill.ts']),
     );
   });
 
@@ -84,10 +86,18 @@ describe('sketching never touches the network', () => {
     expect(hook).toContain('SNAP_ORTHO_TOLERANCE_DEG');
   });
 
-  it('the snap guide and mark go through the same setData path', () => {
+  it('the snap guide goes through the same setData path and the mark is an HTML pill with no network, timers or map layer', () => {
     const layer = readFileSync(join(SRC, 'map', 'sketch.ts'), 'utf8');
-    for (const word of ['guide', 'snapmark', 'guideLine']) expect(layer).toContain(word);
+    const pill = readFileSync(join(SRC, 'map', 'snapPill.ts'), 'utf8');
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    for (const word of ['guide', 'guideLine', 'syncSnapPill']) expect(layer).toContain(word);
     expect(layer.match(/\.setData\(/g)).toHaveLength(1);
+    expect(layer).not.toMatch(/snapmark|SNAP_MARK_LAYER|text-field.*snap/);
+    expect(pill).toContain('map.project');
+    expect(pill).toContain("pointerEvents: 'none'");
+    expect(pill).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame|addLayer|addSource|setData)\b/);
+    expect(networkUsesOf(pill, join(SRC, 'map', 'snapPill.ts'))).toEqual([]);
+    expect(hook).toContain('removeSnapPill');
   });
 
   it('the pointer move handler adds no timers and no extra React state beyond the cursor', () => {

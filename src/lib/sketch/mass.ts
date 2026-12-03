@@ -23,7 +23,7 @@ export const parseNumber = (text: string): number => (text.trim() === '' ? NaN :
 export const totalHeightM = (storeys: number, floorHeightM: number) => storeys * floorHeightM;
 export const gfaM2 = (footprintAreaM2: number, storeys: number) => footprintAreaM2 * storeys;
 
-export const MASS_STOREY_GAP_M = 0.15;
+export const MASS_STOREY_GAP_M = 0.1;
 export const MASS_STOREY_GAP_MAX_FRACTION = 0.2;
 
 export interface StoreyBlock {

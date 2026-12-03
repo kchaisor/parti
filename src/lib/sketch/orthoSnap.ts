@@ -17,7 +17,7 @@ export interface OrthoSnap {
   edge: Edge | null;
 }
 
-export const SNAP_MARK_TEXT: Record<OrthoKind, string> = { perpendicular: 'perp', parallel: 'par' };
+export const SNAP_MARK_TEXT: Record<OrthoKind, string> = { perpendicular: 'perpendicular', parallel: 'parallel' };
 
 const RAD_TO_DEG = 180 / Math.PI;
 

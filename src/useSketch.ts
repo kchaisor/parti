@@ -11,6 +11,7 @@ import { SNAP_ORTHO_TOLERANCE_DEG } from './lib/sketch/tolerances';
 import { addDrawingLayers } from './map/drawingLayers';
 import { setMassData } from './map/mass';
 import { nearFirstVertex, setSketchData } from './map/sketch';
+import { removeSnapPill } from './map/snapPill';
 
 const MIN_STROKE_STEP_PX = 2;
 
@@ -122,6 +123,12 @@ export function useSketch(
     return () => {
       map.off('move', relabel);
     };
+  }, [mapRef, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    return () => removeSnapPill(map);
   }, [mapRef, mapReady]);
 
   const frame: StreetEdge | null = useMemo(() => (geometry ? streetEdgeBearing(geometry, neighbours) : null), [geometry, neighbours]);

@@ -5,6 +5,10 @@
   --line: #d3dae2;
   --accent: #1c7ed6;
   --error: #b42318;
+  --close-enabled-bg: #1A73E8;
+  --close-enabled-text: #FFFFFF;
+  --close-disabled-bg: #EEF1F4;
+  --close-disabled-text: #8A939E;
 }
 * { box-sizing: border-box; }
 html, body, #root, .app { height: 100%; margin: 0; }
@@ -103,11 +107,12 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sketch label { display: block; padding: 2px 0; }
 .sketch .modes { display: flex; gap: 6px; }
 .sketch .row { display: flex; gap: 8px; }
-.panel .sketch .row button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.panel .sketch .row button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.panel .sketch .row button.primary { background: var(--close-enabled-bg); border: 0; color: var(--close-enabled-text); }
+.panel .sketch .row button.primary:disabled { background: var(--close-disabled-bg); border: 0; color: var(--close-disabled-text); cursor: not-allowed; }
 .sketch .type-row + h3, .sketch .type-row + .outline-head { margin-top: 16px; }
 .panel .modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .sketch .type-row { display: flex; align-items: center; justify-content: space-between; margin: 0; min-height: 24px; }
+.sketch .type-row .type-actions { display: flex; align-items: center; }
 .sketch .type-row button.link { margin: -10px -4px -10px 0; }
 .panel button.link {
   border: 0;
@@ -166,11 +171,14 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   flex: 0 0 16px;
 }
 .sketch .suggest p { margin: 1px 0; }
-.panel dl[data-testid='footprint'], .panel dl[data-testid='mass'] { column-gap: 24px; }
-.panel dl[data-testid='footprint'] dd, .panel dl[data-testid='mass'] dd {
+.panel dl[data-testid='footprint'] { column-gap: 24px; }
+.panel dl[data-testid='footprint'] dd {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.panel dl[data-testid='mass'] { grid-template-columns: repeat(3, 1fr); gap: 0 12px; }
+.panel dl[data-testid='mass'] dt { font-size: 12px; line-height: 16px; color: var(--muted); }
+.panel dl[data-testid='mass'] dd { font-size: 15px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .sketch .outside-ok {
   font-size: 12px;

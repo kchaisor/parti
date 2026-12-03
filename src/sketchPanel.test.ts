@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { CodesNote } from './CodesNote';
 import { SetbackFlagView, SketchPanel } from './SketchPanel';
+import type { Footprint } from './lib/sketch/clip';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { dimsNote, dimsView, flagSummary, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
+import { dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
@@ -24,7 +26,7 @@ const flag = (initialOpen: boolean) =>
   renderToString(createElement(SetbackFlagView, { buildingTypeId: TYPE, zones: ['NRZ1'], measure, initialOpen }));
 
 const panel = (state: SketchState) =>
-  renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: null, zones: null, frame: null }));
+  renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
 
 describe('setback flag collapse', () => {
   it('collapsed shows the title, a short summary and a more toggle, and hides the long copy', () => {
@@ -93,7 +95,7 @@ describe('dimsView and the panel rows', () => {
     ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring: r, suggestions: defaultSuggestions(), confirmed: false }) as SketchState;
   const render = (r: typeof ring) => {
     const m = measureSketch(r, true, parcel, street)!;
-    const html = renderToString(createElement(SketchPanel, { state: closedOf(r), dispatch: () => {}, measure: m, footprint: null, zones: null, frame: { ...street, edgeLengthM: 40 } }));
+    const html = renderToString(createElement(SketchPanel, { state: closedOf(r), dispatch: () => {}, measure: m, footprint: null, zones: null, frame: { ...street, edgeLengthM: 40 }, notesOpen: true, onToggleNotes: () => {} }));
     return { m, html, view: dimsView(m, street, r) };
   };
 
@@ -189,6 +191,8 @@ describe('outside-parcel message', () => {
         footprint: null,
         zones: null,
         frame: null,
+        notesOpen: false,
+        onToggleNotes: () => {},
       }),
     );
 
@@ -285,6 +289,8 @@ describe('panel spacing and drawing buttons', () => {
       footprint: null,
       zones: null,
       frame: null,
+      notesOpen: false,
+      onToggleNotes: () => {},
     }),
   );
 
@@ -300,6 +306,110 @@ describe('panel spacing and drawing buttons', () => {
     expect(drawingHtml).toMatch(/<button type="button" class="primary" data-testid="close-outline"/);
     expect(drawingHtml).toMatch(/<button type="button" data-testid="undo"/);
     expect(drawingHtml.match(/class="primary"/g)).toHaveLength(1);
-    expect(css).toMatch(/button\.primary\s*\{[^}]*background:\s*var\(--accent\);[^}]*border-color:\s*var\(--accent\);[^}]*color:\s*#fff;/s);
+    expect(css).toMatch(/\.sketch \.row button\.primary\s*\{[^}]*background:\s*var\(--close-enabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-enabled-text\);/s);
+  });
+
+  it('gives a disabled Close outline a #EEF1F4 background, #8A939E text and no border, and leaves Confirm as it was', () => {
+    expect(css).toMatch(/\.sketch \.row button\.primary:disabled\s*\{[^}]*background:\s*var\(--close-disabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-disabled-text\);/s);
+    expect(css).toMatch(/\.panel-actions button\.primary\s*\{[^}]*background:\s*var\(--accent\);/s);
+    expect(drawingHtml).toMatch(/data-testid="close-outline"[^>]*>/);
+    expect(drawingHtml).not.toMatch(/data-testid="close-outline"[^>]*disabled/);
+  });
+
+  it('disables Close outline until there are three points', () => {
+    const two = renderToString(
+      createElement(SketchPanel, {
+        state: { kind: 'drawing', buildingType: TYPE, mode: 'polyline', points: ringAt([[10, 10], [20, 10]]) } as SketchState,
+        dispatch: () => {},
+        measure,
+        footprint: null,
+        zones: null,
+        frame: null,
+        notesOpen: false,
+        onToggleNotes: () => {},
+      }),
+    );
+    expect(two).toMatch(/data-testid="close-outline" disabled=""/);
+  });
+});
+
+describe('notes behind one more link', () => {
+  const drawing = (mode: 'polyline' | 'freehand'): SketchState => ({ kind: 'drawing', buildingType: TYPE, mode, points: ringAt([[10, 10], [20, 10], [20, 20]]) }) as SketchState;
+  const render = (state: SketchState, notesOpen: boolean, fp: Footprint | null = null) =>
+    renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen, onToggleNotes: () => {} }));
+  const closedState = (confirmed = false) =>
+    ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed }) as SketchState;
+  const fp: Footprint = { kind: 'ok', areaM2: 600, untrimmedAreaM2: 600, trimmed: false, rings: [ring] } as Footprint;
+  const GFA_NOTE = 'GFA is footprint area × storeys';
+  const GUESS_NOTE = 'Starting guesses, not planning rules';
+
+  it('shows one more link once a type is chosen, and hides every note until it is opened', () => {
+    const html = render(closedState(true), false, fp);
+    expect(html.match(/data-testid="notes-toggle"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-testid="notes-toggle" aria-expanded="false"[^>]*>more</);
+    expect(html).toMatch(/<button type="button" class="link" data-testid="notes-toggle"/);
+    for (const text of ['data-testid="dims-note"', GFA_NOTE, GUESS_NOTE]) expect(html).not.toContain(text);
+    expect(render(drawing('polyline'), false)).not.toContain('data-testid="dims-note"');
+  });
+
+  it('opens all of them behind the same link, which then reads less', () => {
+    const html = render(closedState(true), true, fp);
+    expect(html.match(/data-testid="notes-toggle"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-testid="notes-toggle" aria-expanded="true"[^>]*>less</);
+    for (const text of ['data-testid="dims-note"', GFA_NOTE, GUESS_NOTE]) expect(html).toContain(text);
+  });
+
+  it('keeps the trimmed-mass caveat behind the same link', () => {
+    const trimmed = { ...closedState(true), suggestions: { ...defaultSuggestions(), trim: true } } as SketchState;
+    const tfp = { ...fp, trimmed: true } as Footprint;
+    expect(render(trimmed, false, tfp)).not.toContain('internal walls');
+    expect(render(trimmed, true, tfp)).toContain('internal walls');
+  });
+
+  it('has no link before a type is chosen, and the notes stay', () => {
+    expect(render({ kind: 'needType' } as SketchState, false)).not.toContain('notes-toggle');
+    expect(notesCollapsed({ kind: 'needType' } as SketchState, false)).toBe(false);
+    expect(notesCollapsed({ kind: 'none' } as SketchState, false)).toBe(false);
+    expect(notesCollapsed(closedState(), false)).toBe(true);
+    expect(notesCollapsed(closedState(), true)).toBe(false);
+    expect(notesCollapsed(drawing('polyline'), false)).toBe(true);
+  });
+
+  it('collapses the Codes only note in App behind the same state', () => {
+    const app = readFileSync(join(__dirname, 'App.tsx'), 'utf8');
+    expect(app).toContain('notesCollapsed(sketch.state, notesOpen)');
+    expect(app).toContain('<CodesNote />');
+    expect(renderToString(createElement(CodesNote))).toContain('Codes only, from the point clicked');
+  });
+});
+
+describe('Mass stat row', () => {
+  const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+  const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: { ...defaultSuggestions(), trim: true }, confirmed: true } as SketchState;
+  const fp = { kind: 'ok', areaM2: 600, untrimmedAreaM2: 650, trimmed: true, rings: [ring] } as Footprint;
+  const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+  const mass = html.slice(html.indexOf('data-testid="mass"'));
+
+  it('shows Footprint, Height and GFA in that order with the existing test ids, and no Untrimmed or Total height', () => {
+    expect(mass.indexOf('<dt>Footprint</dt>')).toBeLessThan(mass.indexOf('<dt>Height</dt>'));
+    expect(mass.indexOf('<dt>Height</dt>')).toBeLessThan(mass.indexOf('<dt>GFA</dt>'));
+    expect(mass).toMatch(/data-testid="footprint-area"[^>]*>600 m²</);
+    expect(mass).toMatch(/data-testid="total-height"[^>]*>12\.0 m</);
+    expect(mass).toMatch(/data-testid="gfa"[^>]*>2,400 m²</);
+    expect(html).not.toContain('untrimmed-area');
+    expect(html).not.toContain('Total height');
+    expect(mass.match(/<dt>/g)).toHaveLength(3);
+  });
+
+  it('is a 3-column grid with 12px muted labels over 15px semibold values', () => {
+    expect(css).toMatch(/dl\[data-testid='mass'\]\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*1fr\);/s);
+    expect(css).toMatch(/dl\[data-testid='mass'\] dt\s*\{[^}]*font-size:\s*12px;[^}]*color:\s*var\(--muted\);/s);
+    expect(css).toMatch(/dl\[data-testid='mass'\] dd\s*\{[^}]*font-size:\s*15px;[^}]*font-weight:\s*600;/s);
+  });
+
+  it('keeps Untrimmed in the pre-confirm footprint list when Trim is on', () => {
+    const pre = renderToString(createElement(SketchPanel, { state: { ...state, confirmed: false } as SketchState, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    expect(pre).toContain('untrimmed-area');
+    expect(pre).toMatch(/Footprint(<!-- -->)? \(trimmed\)/);
   });
 });

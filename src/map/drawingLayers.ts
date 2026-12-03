@@ -3,6 +3,6 @@ import { addMassLayers } from './mass';
 import { addSketchLayers } from './sketch';
 
 export function addDrawingLayers(map: MapLibreMap): void {
-  addMassLayers(map);
   addSketchLayers(map);
+  addMassLayers(map);
 }

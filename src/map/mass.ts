@@ -40,6 +40,7 @@ export function addMassLayers(map: MapLibreMap): void {
       'fill-extrusion-height': ['get', 'height'],
       'fill-extrusion-base': ['get', 'base'],
       'fill-extrusion-opacity': MASS_STYLE.opacity,
+      'fill-extrusion-vertical-gradient': MASS_STYLE.verticalGradient,
     },
   });
 }

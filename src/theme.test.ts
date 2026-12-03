@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { blendOver, contrastRatio, WCAG_AA_TEXT } from './lib/contrast';
-import { MASS_COLOURS, MASS_STYLE, PARCEL_COLOURS, PARCEL_STYLE, SKETCH_COLOURS, SKETCH_STYLE } from './theme';
+import { CLOSE_BUTTON, MASS_COLOURS, MASS_STYLE, PARCEL_COLOURS, PARCEL_STYLE, SKETCH_COLOURS, SKETCH_STYLE } from './theme';
 
 const WHITE = '#FFFFFF';
 
@@ -22,12 +22,13 @@ describe('contrast helper', () => {
 });
 
 describe('label text contrast (WCAG AA 4.5:1)', () => {
-  it.each([
-    ['labelText', SKETCH_COLOURS.labelText],
-    ['liveLabelText', SKETCH_COLOURS.liveLabelText],
-    ['snapMarkText', SKETCH_COLOURS.snapMarkText],
-  ])('%s against the white halo', (_name, colour) => {
-    expect(contrastRatio(colour, SKETCH_COLOURS.labelHalo)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
+  it('the label ink against the white halo', () => {
+    expect(contrastRatio(SKETCH_COLOURS.labelText, SKETCH_COLOURS.labelHalo)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
+  });
+
+  it('the snap pill text reads on the pill background', () => {
+    expect(contrastRatio(SKETCH_COLOURS.snapPillText, SKETCH_COLOURS.snapPillBackground)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
+    expect(SKETCH_COLOURS.snapPillBackground).toBe(SKETCH_COLOURS.guide);
   });
 
   it('the halo is white and at least 2px wide', () => {
@@ -35,9 +36,9 @@ describe('label text contrast (WCAG AA 4.5:1)', () => {
     expect(SKETCH_STYLE.labelHaloWidth).toBeGreaterThanOrEqual(2);
   });
 
-  it('the old live orange would have failed, so it is not used for text', () => {
-    expect(contrastRatio('#e67700', WHITE)).toBeLessThan(WCAG_AA_TEXT);
-    expect(SKETCH_COLOURS.liveLabelText).not.toBe(SKETCH_COLOURS.live);
+  it('the live label uses the same ink as every other edge label now the live stroke is the outline red', () => {
+    expect(SKETCH_COLOURS.live).toBe(SKETCH_COLOURS.line);
+    expect(SKETCH_COLOURS).not.toHaveProperty('liveLabelText');
   });
 
   it('text also reads without the halo over white, the tints over white and the mass tones', () => {
@@ -49,9 +50,7 @@ describe('label text contrast (WCAG AA 4.5:1)', () => {
       MASS_COLOURS.toneB,
     ];
     for (const bg of tints) {
-      for (const text of [SKETCH_COLOURS.labelText, SKETCH_COLOURS.liveLabelText, SKETCH_COLOURS.snapMarkText]) {
-        expect(contrastRatio(text, bg)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
-      }
+      expect(contrastRatio(SKETCH_COLOURS.labelText, bg)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
     }
   });
 });
@@ -80,6 +79,21 @@ describe('tints', () => {
     expect(SKETCH_STYLE.fillOpacity).toBeLessThanOrEqual(0.18);
   });
 
+  it('uses the agreed outline, live and guide tokens', () => {
+    expect(SKETCH_COLOURS.line).toBe('#C62828');
+    expect(SKETCH_STYLE.lineWidth).toBe(2);
+    expect(SKETCH_COLOURS.live).toBe('#C62828');
+    expect(SKETCH_STYLE).toMatchObject({ liveWidth: 2, liveDash: [2, 1.5], liveCasingWidth: 4, liveCasingOpacity: 0.9 });
+    expect(SKETCH_COLOURS.guide).toBe('#6D28D9');
+    expect(SKETCH_STYLE).toMatchObject({ guideWidth: 1.5, guideDash: [3, 2], guideOpacity: 1, guideCasingWidth: 3.5, guideCasingOpacity: 0.8 });
+    expect(SKETCH_STYLE.confirmedFillOpacity).toBe(0);
+  });
+
+  it('snap pill tokens: white 11px semibold on the guide purple, 2px 6px, fully rounded', () => {
+    expect(SKETCH_COLOURS.snapPillText).toBe('#FFFFFF');
+    expect(SKETCH_STYLE).toMatchObject({ snapPillTextPx: 11, snapPillWeight: 600, snapPillPadding: '2px 6px', snapPillRadius: '999px' });
+  });
+
   it('sketch line, live line and guide stand out against the selected tint over white', () => {
     const ground = blendOver(PARCEL_COLOURS.selectedFill, WHITE, PARCEL_STYLE.selectedOpacity);
     for (const c of [SKETCH_COLOURS.line, SKETCH_COLOURS.live, SKETCH_COLOURS.guide]) expect(contrastRatio(c, ground)).toBeGreaterThanOrEqual(3);
@@ -89,19 +103,35 @@ describe('tints', () => {
 describe('mass colours', () => {
   const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-  it('are light, neutral (no blue or red cast), and the alternate tone is darker', () => {
+  it('are the agreed light cool greys, and the alternate tone is darker', () => {
+    expect(MASS_COLOURS).toEqual({ toneA: '#D5D9DE', toneB: '#BCC3CB' });
     for (const hex of [MASS_COLOURS.toneA, MASS_COLOURS.toneB]) {
       const [r, g, b] = channels(hex);
-      expect(Math.min(r, g, b)).toBeGreaterThanOrEqual(0xc0);
+      expect(Math.min(r, g, b)).toBeGreaterThanOrEqual(0xb0);
       expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(0x1a);
-      expect(b).toBeLessThanOrEqual(r);
+      expect(b).toBeGreaterThanOrEqual(r);
     }
     expect(contrastRatio(MASS_COLOURS.toneA, WHITE)).toBeLessThan(contrastRatio(MASS_COLOURS.toneB, WHITE));
     expect(contrastRatio(MASS_COLOURS.toneA, MASS_COLOURS.toneB)).toBeGreaterThan(1.1);
   });
 
-  it('read as solid blocks', () => {
-    expect(MASS_STYLE.opacity).toBeGreaterThanOrEqual(0.9);
+  it('read as solid blocks with a vertical gradient', () => {
+    expect(MASS_STYLE.opacity).toBe(0.9);
+    expect(MASS_STYLE.verticalGradient).toBe(true);
+  });
+});
+
+describe('Close outline button tokens', () => {
+  it('are declared in theme.ts and mirrored by the :root variables in styles.css', () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    expect(CLOSE_BUTTON).toEqual({ enabledBackground: '#1A73E8', enabledText: '#FFFFFF', disabledBackground: '#EEF1F4', disabledText: '#8A939E' });
+    const vars: [string, string][] = [
+      ['--close-enabled-bg', CLOSE_BUTTON.enabledBackground],
+      ['--close-enabled-text', CLOSE_BUTTON.enabledText],
+      ['--close-disabled-bg', CLOSE_BUTTON.disabledBackground],
+      ['--close-disabled-text', CLOSE_BUTTON.disabledText],
+    ];
+    for (const [name, value] of vars) expect(css).toContain(`${name}: ${value};`);
   });
 });
 

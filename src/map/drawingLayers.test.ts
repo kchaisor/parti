@@ -23,13 +23,17 @@ function fakeMap() {
 }
 
 describe('addDrawingLayers', () => {
-  it('draws every sketch layer, and the edge labels last, above the mass extrusion', () => {
+  it('puts the outline, casing, edge labels and every other sketch layer beneath the mass extrusion', () => {
     const map = fakeMap();
     addDrawingLayers(map as never);
     const mass = map.layers.indexOf(MASS_LAYER);
     expect(mass).toBeGreaterThanOrEqual(0);
-    for (const id of map.layers.filter((l) => l.startsWith('sketch-'))) expect(map.layers.indexOf(id)).toBeGreaterThan(mass);
-    expect(map.layers[map.layers.length - 1]).toBe(EDGE_LABEL_LAYER);
+    for (const id of ['sketch-line', 'sketch-line-casing', EDGE_LABEL_LAYER]) {
+      expect(map.layers).toContain(id);
+      expect(map.layers.indexOf(id)).toBeLessThan(mass);
+    }
+    for (const id of map.layers.filter((l) => l.startsWith('sketch-'))) expect(map.layers.indexOf(id)).toBeLessThan(mass);
+    expect(map.layers[map.layers.length - 1]).toBe(MASS_LAYER);
   });
 
   it('is idempotent (React StrictMode remounts the effect)', () => {

@@ -3,6 +3,7 @@ import { isAlignedRectangle, type Measure } from './measure';
 import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
 import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
+import type { SketchState } from './state';
 
 export interface DimsView {
   alongLabel: string;
@@ -98,3 +99,6 @@ export function outsideMessage(args: {
 export function snapNote(kind: SnapKind): string {
   return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up';
 }
+
+export const typeChosen = (state: SketchState) => state.kind !== 'none' && state.kind !== 'needType';
+export const notesCollapsed = (state: SketchState, open: boolean) => typeChosen(state) && !open;

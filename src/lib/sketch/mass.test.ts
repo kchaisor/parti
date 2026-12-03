@@ -35,6 +35,11 @@ describe('mass numbers', () => {
 });
 
 describe('storeyBlocks', () => {
+  it('the default gap is at most 0.1 m', () => {
+    expect(MASS_STOREY_GAP_M).toBeLessThanOrEqual(0.1);
+    expect(storeyBlocks(2, 3).map((x) => x.height)).toEqual([3 - MASS_STOREY_GAP_M, 6 - MASS_STOREY_GAP_M]);
+  });
+
   it('stacks one block per storey with a gap under each top', () => {
     const b = storeyBlocks(4, 3, 0.15);
     expect(b).toHaveLength(4);
