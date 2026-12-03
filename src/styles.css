@@ -99,6 +99,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   color: #fff;
 }
 .panel-actions button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.nav-hint { white-space: nowrap; text-decoration: underline dotted; cursor: help; }
 .credit { left: 12px; bottom: 12px; max-width: 520px; padding: 6px 10px; font-size: 11px; color: var(--muted); }
 .sketch { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 2px; }
 .sketch h3 { margin: 4px 0 2px; font-size: 13px; }

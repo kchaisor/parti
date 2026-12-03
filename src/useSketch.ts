@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
-import { backspaceUndoes } from './lib/sketch/keys';
+import { backspaceUndoes, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
@@ -47,10 +47,11 @@ export function useSketch(
     addDrawingLayers(map);
 
     let lastScreen: { x: number; y: number } | null = null;
-    type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean } };
+    type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
     const snapFor = (s: Extract<SketchState, { kind: 'drawing' }>, e: PointerEvent, closing: boolean): OrthoSnap =>
       orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
     const onClick = (e: PointerEvent) => {
+      if (!isPrimaryButton(e.originalEvent)) return;
       const s = stateRef.current;
       if (!isSketching(s) || s.mode !== 'polyline') return;
       const closing = s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point);
@@ -61,6 +62,7 @@ export function useSketch(
       dispatch({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseDown = (e: PointerEvent) => {
+      if (!isPrimaryButton(e.originalEvent)) return;
       const s = stateRef.current;
       if (s.kind !== 'idle' || s.mode !== 'freehand') return;
       lastScreen = e.point;
@@ -77,7 +79,9 @@ export function useSketch(
       lastScreen = e.point;
       dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
-    const onMouseUp = () => dispatch({ type: 'strokeEnd' });
+    const onMouseUp = (e: MouseEvent) => {
+      if (isPrimaryButton(e)) dispatch({ type: 'strokeEnd' });
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') dispatch({ type: 'cancel' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {

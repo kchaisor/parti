@@ -12,3 +12,5 @@ export function backspaceUndoes(state: SketchState, target: KeyTarget | null): b
   if (target?.isContentEditable) return false;
   return !TEXT_ENTRY.has((target?.tagName ?? '').toUpperCase());
 }
+
+export const isPrimaryButton = (e: { button?: number } | null | undefined): boolean => e?.button === undefined || e.button === 0;

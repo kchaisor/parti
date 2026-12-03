@@ -71,7 +71,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
               change
             </button>
             <button type="button" className="link" data-testid="notes-toggle" aria-expanded={notesOpen} onClick={onToggleNotes}>
-              {notesOpen ? 'less' : 'more'}
+              {notesOpen ? 'less' : 'details'}
             </button>
           </span>
         </p>

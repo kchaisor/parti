@@ -12,6 +12,7 @@ const sketchFiles = [
   join(SRC, 'map', 'mass.ts'),
   join(SRC, 'map', 'drawingLayers.ts'),
   join(SRC, 'map', 'snapPill.ts'),
+  join(SRC, 'map', 'rhinoNav.ts'),
   join(SRC, 'CodesNote.tsx'),
   join(SRC, 'lib', 'contrast.ts'),
   join(SRC, 'useSketch.ts'),
@@ -104,6 +105,12 @@ describe('sketching never touches the network', () => {
     const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
     expect(hook).not.toMatch(/\b(setTimeout|setInterval)\b/);
     expect(hook.match(/useState[<(]/g)).toHaveLength(1);
+  });
+
+  it('rhino navigation has no network, timers or React state on the pointer path', () => {
+    const nav = readFileSync(join(SRC, 'map', 'rhinoNav.ts'), 'utf8');
+    expect(networkUsesOf(nav, join(SRC, 'map', 'rhinoNav.ts'))).toEqual([]);
+    expect(nav).not.toMatch(/\b(setTimeout|setInterval)\b/);
   });
 
   it('the detector flags a network call', () => {

@@ -333,7 +333,7 @@ describe('panel spacing and drawing buttons', () => {
   });
 });
 
-describe('notes behind one more link', () => {
+describe('notes behind one details link', () => {
   const drawing = (mode: 'polyline' | 'freehand'): SketchState => ({ kind: 'drawing', buildingType: TYPE, mode, points: ringAt([[10, 10], [20, 10], [20, 20]]) }) as SketchState;
   const render = (state: SketchState, notesOpen: boolean, fp: Footprint | null = null) =>
     renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen, onToggleNotes: () => {} }));
@@ -343,10 +343,10 @@ describe('notes behind one more link', () => {
   const GFA_NOTE = 'GFA is footprint area × storeys';
   const GUESS_NOTE = 'Starting guesses, not planning rules';
 
-  it('shows one more link once a type is chosen, and hides every note until it is opened', () => {
+  it('shows one details link once a type is chosen, and hides every note until it is opened', () => {
     const html = render(closedState(true), false, fp);
     expect(html.match(/data-testid="notes-toggle"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-testid="notes-toggle" aria-expanded="false"[^>]*>more</);
+    expect(html).toMatch(/data-testid="notes-toggle" aria-expanded="false"[^>]*>details</);
     expect(html).toMatch(/<button type="button" class="link" data-testid="notes-toggle"/);
     for (const text of ['data-testid="dims-note"', GFA_NOTE, GUESS_NOTE]) expect(html).not.toContain(text);
     expect(render(drawing('polyline'), false)).not.toContain('data-testid="dims-note"');

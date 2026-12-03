@@ -7,6 +7,7 @@ import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
 import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers } from './map/layers';
 import { attachParcelHover } from './map/hover';
+import { attachRhinoNav } from './map/rhinoNav';
 import { withoutExtrusions, withoutPoi } from './map/basemap';
 
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -59,6 +60,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       },
     });
     mapRef.current = map;
+    const detachNav = attachRhinoNav(map);
     map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
 
     const store = new ParcelStore(fetchParcelTile);
@@ -197,6 +199,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       window.clearTimeout(moveTimer);
       tileAbort.abort();
       lookupAbort.abort();
+      detachNav();
       map.remove();
       mapRef.current = null;
       setMapReady(false);

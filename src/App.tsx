@@ -5,6 +5,7 @@ import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
 import { useParcelMap } from './useParcelMap';
+import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 import type { PolygonGeometry } from './lib/geo';
 
 const NO_NEIGHBOURS: PolygonGeometry[] = [];
@@ -122,7 +123,10 @@ export function App() {
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©
-        OpenStreetMap contributors via OpenFreeMap. Parcel accuracy is indicative only.
+        OpenStreetMap contributors via OpenFreeMap. Parcel accuracy is indicative only.{' '}
+        <span className="nav-hint" data-testid="nav-hint" title={NAV_HINT_TITLE}>
+          {NAV_HINT_LABEL}
+        </span>
       </footer>
     </div>
   );
