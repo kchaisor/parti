@@ -74,7 +74,7 @@ function holdPivot(map: NavMap, start: DragStart) {
 export function orbitBy(map: NavMap, start: DragStart, dx: number, dy: number) {
   map.jumpTo({
     bearing: start.bearing + dx * ORBIT_BEARING_DEG_PER_PX,
-    pitch: clamp(start.pitch + dy * ORBIT_PITCH_DEG_PER_PX, map.getMinPitch(), map.getMaxPitch()),
+    pitch: clamp(start.pitch - dy * ORBIT_PITCH_DEG_PER_PX, map.getMinPitch(), map.getMaxPitch()),
   });
   holdPivot(map, start);
 }

@@ -98,13 +98,13 @@ function fakeMap(init: { lng: number; lat: number; zoom: number; bearing: number
 const base = { lng: 144.97, lat: -37.8, zoom: 15, bearing: 10, pitch: 30 };
 
 describe('camera helpers', () => {
-  it('orbit keeps the pivot on screen, turns with dx, tilts with dy', () => {
+  it('orbit keeps the pivot on screen, turns with dx, and tilts up (MapLibre direction)', () => {
     const map = fakeMap(base);
     const px = { x: 500, y: 200 };
     const start = beginDrag(map, px);
     orbitBy(map, start, 50, 20);
     expect(map.cam.bearing).toBeCloseTo(10 + 50 * ORBIT_BEARING_DEG_PER_PX);
-    expect(map.cam.pitch).toBeCloseTo(30 + 20 * ORBIT_PITCH_DEG_PER_PX);
+    expect(map.cam.pitch).toBeCloseTo(30 - 20 * ORBIT_PITCH_DEG_PER_PX);
     const after = map.project(start.pivot);
     expect(after.x).toBeCloseTo(px.x, 6);
     expect(after.y).toBeCloseTo(px.y, 6);
@@ -114,9 +114,9 @@ describe('camera helpers', () => {
   it('orbit clamps pitch', () => {
     const map = fakeMap(base);
     const start = beginDrag(map, { x: 400, y: 300 });
-    orbitBy(map, start, 0, 10000);
-    expect(map.cam.pitch).toBe(70);
     orbitBy(map, start, 0, -10000);
+    expect(map.cam.pitch).toBe(70);
+    orbitBy(map, start, 0, 10000);
     expect(map.cam.pitch).toBe(0);
   });
 
