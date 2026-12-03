@@ -8,10 +8,13 @@ import {
   ORBIT_PITCH_DEG_PER_PX,
   ZOOM_LEVELS_PER_PX,
   attachRhinoNav,
+  applyNavMove,
   beginDrag,
   navAction,
+  navMode,
   orbitBy,
   panBy,
+  retargetNavDrag,
   zoomBy,
   type NavMap,
   type NavMapHost,
@@ -30,6 +33,16 @@ describe('navAction', () => {
     expect(navAction({ button: 0, shiftKey: true })).toBeNull();
     expect(navAction({ button: 1 })).toBeNull();
     expect(navAction({})).toBeNull();
+  });
+});
+
+describe('navMode', () => {
+  it('resolves from live modifiers: Shift pan, Ctrl zoom, Ctrl wins, otherwise orbit', () => {
+    expect(navMode({})).toBe('orbit');
+    expect(navMode({ shiftKey: true })).toBe('pan');
+    expect(navMode({ ctrlKey: true })).toBe('zoom');
+    expect(navMode({ shiftKey: true, ctrlKey: true })).toBe('zoom');
+    expect(navMode({ shiftKey: false, ctrlKey: false })).toBe('orbit');
   });
 });
 
@@ -188,6 +201,31 @@ function host() {
   return { map, canvas, win: new FakeTarget(), rotateDisabled: () => rotateDisabled };
 }
 
+describe('retargetNavDrag', () => {
+  it('re-anchors without moving the camera, then the new mode starts from that point', () => {
+    const map = fakeMap(base);
+    const a = { x: 400, y: 300 };
+    const drag = { action: 'orbit' as const, start: beginDrag(map, a), origin: a, last: a };
+    applyNavMove(map, drag, { x: 450, y: 280 });
+    const bearing = map.cam.bearing;
+    const pitch = map.cam.pitch;
+    const center = { ...map.getCenter() };
+    const at = { x: 450, y: 280 };
+    const next = retargetNavDrag(map, drag, 'pan', at);
+    expect(next.action).toBe('pan');
+    expect(next.origin).toEqual(at);
+    expect(map.cam.bearing).toBe(bearing);
+    expect(map.cam.pitch).toBe(pitch);
+    expect(map.getCenter()).toEqual(center);
+    applyNavMove(map, next, { x: 490, y: 280 });
+    expect(map.cam.bearing).toBe(bearing);
+    expect(map.cam.pitch).toBe(pitch);
+    expect(map.getCenter().lng).not.toBe(center.lng);
+    const same = retargetNavDrag(map, next, 'pan', { x: 490, y: 280 });
+    expect(same).toBe(next);
+  });
+});
+
 describe('attachRhinoNav', () => {
   it('is idempotent, disables dragRotate, and detaches every listener', () => {
     const h = host();
@@ -217,10 +255,10 @@ describe('attachRhinoNav', () => {
     h.win.fire('mousemove', { clientX: 200, clientY: 100 });
     expect(h.map.cam.bearing).toBe(10);
     expect(h.canvas.fire('mousedown', { button: 2, clientX: 100, clientY: 100 })).toBe(true);
-    h.win.fire('mousemove', { clientX: 200, clientY: 100 });
+    h.win.fire('mousemove', { clientX: 200, clientY: 100, buttons: 4 });
     expect(h.map.cam.bearing).toBeCloseTo(10 + 100 * ORBIT_BEARING_DEG_PER_PX);
     h.win.fire('mouseup', { button: 2 });
-    h.win.fire('mousemove', { clientX: 400, clientY: 100 });
+    h.win.fire('mousemove', { clientX: 400, clientY: 100, buttons: 0 });
     expect(h.map.cam.bearing).toBeCloseTo(10 + 100 * ORBIT_BEARING_DEG_PER_PX);
   });
 
@@ -228,17 +266,97 @@ describe('attachRhinoNav', () => {
     const h = host();
     attachRhinoNav(h.map, h.win);
     h.canvas.fire('mousedown', { button: 2, ctrlKey: true, clientX: 300, clientY: 300 });
-    h.win.fire('mousemove', { clientX: 300, clientY: 100 });
+    h.win.fire('mousemove', { clientX: 300, clientY: 100, ctrlKey: true, buttons: 4 });
     expect(h.map.cam.zoom).toBeGreaterThan(15);
     h.win.fire('mouseup', { button: 2 });
     const z = h.map.cam.zoom;
     const lng = h.map.cam.lng;
     h.canvas.fire('mousedown', { button: 2, shiftKey: true, clientX: 300, clientY: 300 });
-    h.win.fire('mousemove', { clientX: 340, clientY: 300 });
+    h.win.fire('mousemove', { clientX: 340, clientY: 300, shiftKey: true, buttons: 4 });
     expect(h.map.cam.lng).not.toBe(lng);
     expect(h.map.cam.zoom).toBe(z);
     expect(h.map.cam.bearing).toBe(10);
     expect(h.map.cam.pitch).toBe(30);
+  });
+
+  it('switches to pan when Shift is held on a later mousemove, without a jump, then back to orbit when it is released', () => {
+    const h = host();
+    attachRhinoNav(h.map, h.win);
+    h.canvas.fire('mousedown', { button: 2, clientX: 200, clientY: 200 });
+    h.win.fire('mousemove', { clientX: 260, clientY: 180, buttons: 4 });
+    const afterOrbit = { bearing: h.map.cam.bearing, pitch: h.map.cam.pitch, lng: h.map.cam.lng, lat: h.map.cam.lat, zoom: h.map.cam.zoom };
+    expect(afterOrbit.bearing).toBeCloseTo(10 + 60 * ORBIT_BEARING_DEG_PER_PX);
+    h.win.fire('mousemove', { clientX: 300, clientY: 200, shiftKey: true, buttons: 4 });
+    expect(h.map.cam.bearing).toBe(afterOrbit.bearing);
+    expect(h.map.cam.pitch).toBe(afterOrbit.pitch);
+    expect(h.map.cam.zoom).toBe(afterOrbit.zoom);
+    const afterSwitch = { lng: h.map.cam.lng, lat: h.map.cam.lat };
+    h.win.fire('mousemove', { clientX: 360, clientY: 200, shiftKey: true, buttons: 4 });
+    expect(h.map.cam.bearing).toBe(afterOrbit.bearing);
+    expect(h.map.cam.pitch).toBe(afterOrbit.pitch);
+    expect(h.map.cam.lng).not.toBe(afterSwitch.lng);
+    const afterPan = { bearing: h.map.cam.bearing, pitch: h.map.cam.pitch, lng: h.map.cam.lng, zoom: h.map.cam.zoom };
+    h.win.fire('mousemove', { clientX: 360, clientY: 200, buttons: 4 });
+    expect(h.map.cam.bearing).toBe(afterPan.bearing);
+    expect(h.map.cam.pitch).toBe(afterPan.pitch);
+    expect(h.map.cam.zoom).toBe(afterPan.zoom);
+    h.win.fire('mousemove', { clientX: 420, clientY: 160, buttons: 4 });
+    expect(h.map.cam.bearing).toBeCloseTo(afterPan.bearing + 60 * ORBIT_BEARING_DEG_PER_PX);
+    expect(h.map.cam.zoom).toBe(afterPan.zoom);
+  });
+
+  it('switches to pan on Shift keydown during a right-drag, and back to orbit on keyup', () => {
+    const h = host();
+    attachRhinoNav(h.map, h.win);
+    h.canvas.fire('mousedown', { button: 2, clientX: 200, clientY: 200 });
+    h.win.fire('mousemove', { clientX: 260, clientY: 200, buttons: 4 });
+    const bearing = h.map.cam.bearing;
+    const pitch = h.map.cam.pitch;
+    const lng = h.map.cam.lng;
+    h.win.fire('keydown', { key: 'Shift', shiftKey: true });
+    expect(h.map.cam.bearing).toBe(bearing);
+    expect(h.map.cam.lng).toBe(lng);
+    h.win.fire('mousemove', { clientX: 320, clientY: 200, shiftKey: true, buttons: 4 });
+    expect(h.map.cam.bearing).toBe(bearing);
+    expect(h.map.cam.pitch).toBe(pitch);
+    expect(h.map.cam.lng).not.toBe(lng);
+    const z = h.map.cam.zoom;
+    h.win.fire('keyup', { key: 'Shift', shiftKey: false });
+    h.win.fire('mousemove', { clientX: 380, clientY: 160, buttons: 4 });
+    expect(h.map.cam.bearing).toBeCloseTo(bearing + 60 * ORBIT_BEARING_DEG_PER_PX);
+    expect(h.map.cam.zoom).toBe(z);
+  });
+
+  it('switches to zoom on Ctrl keydown during a right-drag, and back to orbit on keyup', () => {
+    const h = host();
+    attachRhinoNav(h.map, h.win);
+    h.canvas.fire('mousedown', { button: 2, clientX: 300, clientY: 300 });
+    h.win.fire('mousemove', { clientX: 340, clientY: 300, buttons: 4 });
+    const bearing = h.map.cam.bearing;
+    const zoom = h.map.cam.zoom;
+    h.win.fire('keydown', { key: 'Control', ctrlKey: true });
+    expect(h.map.cam.bearing).toBe(bearing);
+    expect(h.map.cam.zoom).toBe(zoom);
+    h.win.fire('mousemove', { clientX: 340, clientY: 200, ctrlKey: true, buttons: 4 });
+    expect(h.map.cam.zoom).toBeGreaterThan(zoom);
+    expect(h.map.cam.bearing).toBe(bearing);
+    const z2 = h.map.cam.zoom;
+    h.win.fire('keyup', { key: 'Control', ctrlKey: false });
+    h.win.fire('mousemove', { clientX: 400, clientY: 200, buttons: 4 });
+    expect(h.map.cam.bearing).toBeCloseTo(bearing + 60 * ORBIT_BEARING_DEG_PER_PX);
+    expect(h.map.cam.zoom).toBe(z2);
+  });
+
+  it('ignores repeated Shift keydown so a held key does not re-anchor mid-pan', () => {
+    const h = host();
+    attachRhinoNav(h.map, h.win);
+    h.canvas.fire('mousedown', { button: 2, shiftKey: true, clientX: 200, clientY: 200 });
+    h.win.fire('mousemove', { clientX: 240, clientY: 200, shiftKey: true, buttons: 4 });
+    const mid = h.map.cam.lng;
+    h.win.fire('keydown', { key: 'Shift', shiftKey: true, repeat: true });
+    h.win.fire('mousemove', { clientX: 280, clientY: 200, shiftKey: true, buttons: 4 });
+    expect(h.map.cam.lng).not.toBe(mid);
+    expect(h.map.cam.bearing).toBe(10);
   });
 });
 

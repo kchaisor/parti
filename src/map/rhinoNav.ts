@@ -6,6 +6,7 @@ export const NAV_HINT_LABEL = 'Navigation: Rhino';
 export const NAV_HINT_TITLE = 'Right-drag orbit · Shift-pan · Ctrl-zoom · scroll zooms at the cursor.';
 
 const RIGHT_BUTTON = 2;
+const RIGHT_BUTTONS_MASK = 4;
 
 export type NavAction = 'orbit' | 'pan' | 'zoom';
 
@@ -17,11 +18,16 @@ export interface NavModifiers {
   altKey?: boolean;
 }
 
-export function navAction(e: NavModifiers): NavAction | null {
-  if (e.button !== RIGHT_BUTTON) return null;
+/** Live mode from modifiers. Ctrl wins over Shift. Used on mousemove and Shift/Ctrl key events during a right-drag. */
+export function navMode(e: { shiftKey?: boolean; ctrlKey?: boolean }): NavAction {
   if (e.ctrlKey) return 'zoom';
   if (e.shiftKey) return 'pan';
   return 'orbit';
+}
+
+export function navAction(e: NavModifiers): NavAction | null {
+  if (e.button !== RIGHT_BUTTON) return null;
+  return navMode(e);
 }
 
 interface Px {
@@ -53,6 +59,13 @@ export interface DragStart {
   bearing: number;
   pitch: number;
   zoom: number;
+}
+
+export interface NavDrag {
+  action: NavAction;
+  start: DragStart;
+  origin: Px;
+  last: Px;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -89,6 +102,20 @@ export function panBy(map: NavMap, ddx: number, ddy: number) {
   map.jumpTo({ center: map.unproject([c.x - ddx, c.y - ddy]) });
 }
 
+/** Re-anchor when the mode changes so the camera does not jump. Same-mode returns the current gesture. */
+export function retargetNavDrag(map: NavMap, drag: NavDrag, mode: NavAction, point: Px): NavDrag {
+  if (mode === drag.action) return drag;
+  return { action: mode, start: beginDrag(map, point), origin: point, last: point };
+}
+
+export function applyNavMove(map: NavMap, drag: NavDrag, point: Px): void {
+  const { action, start, origin, last } = drag;
+  if (action === 'orbit') orbitBy(map, start, point.x - origin.x, point.y - origin.y);
+  else if (action === 'zoom') zoomBy(map, start, point.y - origin.y);
+  else panBy(map, point.x - last.x, point.y - last.y);
+  drag.last = point;
+}
+
 export interface NavMapHost extends NavMap {
   dragRotate: { disable(): void };
   getCanvasContainer(): HTMLElement;
@@ -103,7 +130,7 @@ export function attachRhinoNav(map: NavMapHost, win: Pick<EventTarget, 'addEvent
   const container = map.getCanvasContainer();
   map.dragRotate.disable();
 
-  let drag: { action: NavAction; start: DragStart; origin: Px; last: Px } | null = null;
+  let drag: NavDrag | null = null;
 
   const local = (e: MouseEvent): Px => {
     const r = container.getBoundingClientRect();
@@ -120,15 +147,23 @@ export function attachRhinoNav(map: NavMapHost, win: Pick<EventTarget, 'addEvent
   };
   const onMove = (ev: Event) => {
     if (!drag) return;
-    const p = local(ev as MouseEvent);
-    const { action, start, origin, last } = drag;
-    if (action === 'orbit') orbitBy(map, start, p.x - origin.x, p.y - origin.y);
-    else if (action === 'zoom') zoomBy(map, start, p.y - origin.y);
-    else panBy(map, p.x - last.x, p.y - last.y);
-    drag.last = p;
+    const e = ev as MouseEvent;
+    if (e.buttons !== undefined && (e.buttons & RIGHT_BUTTONS_MASK) === 0) {
+      drag = null;
+      return;
+    }
+    const p = local(e);
+    drag = retargetNavDrag(map, drag, navMode(e), p);
+    applyNavMove(map, drag, p);
   };
   const onUp = (ev: Event) => {
     if ((ev as MouseEvent).button === RIGHT_BUTTON) drag = null;
+  };
+  const onKey = (ev: Event) => {
+    if (!drag) return;
+    const e = ev as KeyboardEvent;
+    if (e.repeat || (e.key !== 'Shift' && e.key !== 'Control')) return;
+    drag = retargetNavDrag(map, drag, navMode(e), drag.last);
   };
   const onBlur = () => {
     drag = null;
@@ -138,6 +173,8 @@ export function attachRhinoNav(map: NavMapHost, win: Pick<EventTarget, 'addEvent
   container.addEventListener('mousedown', onDown);
   win.addEventListener('mousemove', onMove);
   win.addEventListener('mouseup', onUp);
+  win.addEventListener('keydown', onKey);
+  win.addEventListener('keyup', onKey);
   win.addEventListener('blur', onBlur);
 
   const detach = () => {
@@ -145,6 +182,8 @@ export function attachRhinoNav(map: NavMapHost, win: Pick<EventTarget, 'addEvent
     container.removeEventListener('mousedown', onDown);
     win.removeEventListener('mousemove', onMove);
     win.removeEventListener('mouseup', onUp);
+    win.removeEventListener('keydown', onKey);
+    win.removeEventListener('keyup', onKey);
     win.removeEventListener('blur', onBlur);
     drag = null;
     attached.delete(map);
