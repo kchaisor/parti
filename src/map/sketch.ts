@@ -87,6 +87,13 @@ export function addSketchLayers(map: MapLibreMap): void {
     paint: { 'fill-color': SKETCH_COLOURS.fill, 'fill-opacity': SKETCH_STYLE.fillOpacity },
   });
   map.addLayer({
+    id: 'sketch-guide-casing',
+    type: 'line',
+    source: SKETCH_SOURCE,
+    filter: role('guide'),
+    paint: { 'line-color': SKETCH_COLOURS.casing, 'line-width': SKETCH_STYLE.guideCasingWidth },
+  });
+  map.addLayer({
     id: 'sketch-guide',
     type: 'line',
     source: SKETCH_SOURCE,

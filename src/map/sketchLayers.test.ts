@@ -35,7 +35,7 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(() => addSketchLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(9);
+    expect(map.addLayer).toHaveBeenCalledTimes(10);
     expect(map.getSource(SKETCH_SOURCE)).toBeTruthy();
   });
 
@@ -68,7 +68,7 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(map.layers).not.toContain(EDGE_LABEL_LAYER);
     expect(map.layers).not.toContain(SNAP_MARK_LAYER);
-    expect(map.layers).toHaveLength(7);
+    expect(map.layers).toHaveLength(8);
   });
 });
 
@@ -194,6 +194,9 @@ describe('sketch layer styling', () => {
     expect(mark[0].paint).toMatchObject({ 'text-color': SKETCH_COLOURS.snapMarkText, 'text-halo-color': SKETCH_COLOURS.labelHalo });
     expect(map.addedLayers.filter((l) => l.id === 'sketch-guide')).toHaveLength(1);
     expect(paintOf('sketch-guide')).toMatchObject({ 'line-color': SKETCH_COLOURS.guide, 'line-dasharray': [4, 3] });
+    expect(paintOf('sketch-guide-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': SKETCH_STYLE.guideCasingWidth });
+    expect(map.layers.indexOf('sketch-guide-casing')).toBeLessThan(map.layers.indexOf('sketch-guide'));
+    expect(SKETCH_STYLE.guideCasingWidth).toBeGreaterThan(SKETCH_STYLE.guideWidth + 2);
     expect(map.layers[map.layers.length - 1]).toBe(EDGE_LABEL_LAYER);
   });
 });

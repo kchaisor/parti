@@ -8,7 +8,7 @@ export const PARCEL_COLOURS = {
 export const PARCEL_STYLE = {
   selectedOpacity: 0.16,
   hoverOpacity: 0.14,
-  idleOpacity: 0.03,
+  idleOpacity: 0,
   selectedLineWidth: 3,
   lineWidth: 1,
 };
@@ -33,10 +33,11 @@ export const SKETCH_STYLE = {
   casingWidth: 7,
   vertexRadius: 5,
   vertexStrokeWidth: 2.5,
-  guideWidth: 1.5,
+  guideWidth: 2.5,
+  guideCasingWidth: 6,
   labelHaloWidth: 2,
   labelHaloBlur: 0.5,
-  snapMarkSizePx: 11,
+  snapMarkSizePx: 13,
 };
 
 export const MASS_COLOURS = {

@@ -71,6 +71,10 @@ describe('tints', () => {
     expect(PARCEL_COLOURS.hoverFill).not.toBe(PARCEL_COLOURS.selectedFill);
   });
 
+  it('idle parcels draw nothing, so stacked strata lots cannot compound into a heavy tint', () => {
+    expect(PARCEL_STYLE.idleOpacity).toBe(0);
+  });
+
   it('sketch fill is a light tint', () => {
     expect(SKETCH_STYLE.fillOpacity).toBeGreaterThanOrEqual(0.12);
     expect(SKETCH_STYLE.fillOpacity).toBeLessThanOrEqual(0.18);
