@@ -71,4 +71,9 @@ describe('overlay cards stay opaque over the map', () => {
       /\.panel-actions\.scroll-more\s*\{[^}]*box-shadow:\s*0 -8px 8px /s,
     );
   });
+
+  it('keeps the outline heading row from adding height (no phantom footer fade when the snap note shows)', () => {
+    expect(css).toMatch(/\.sketch \.outline-head\s*\{[^}]*margin:\s*2px 0 0;/s);
+    expect(css).toMatch(/\.sketch \.outline-head h3\s*\{[^}]*margin:\s*0;/s);
+  });
 });
