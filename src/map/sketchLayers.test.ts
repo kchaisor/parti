@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SketchState } from '../lib/sketch/state';
 import { localProjector } from '../lib/sketch/projection';
 import { at, ORIGIN, ringAt } from '../lib/sketch/testGeo';
-import { SKETCH_COLOURS } from '../theme';
-import { addSketchLayers, basemapTextFont, EDGE_LABEL_LAYER, sketchCollection, SKETCH_SOURCE } from './sketch';
+import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
+import { addSketchLayers, basemapTextFont, EDGE_LABEL_LAYER, sketchCollection, SKETCH_SOURCE, SNAP_MARK_LAYER } from './sketch';
 
 const FONT = ['Noto Sans Regular'];
 
@@ -35,7 +35,7 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(() => addSketchLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(5);
+    expect(map.addLayer).toHaveBeenCalledTimes(9);
     expect(map.getSource(SKETCH_SOURCE)).toBeTruthy();
   });
 
@@ -51,9 +51,12 @@ describe('addSketchLayers', () => {
       'text-allow-overlap': true,
       'text-ignore-placement': true,
     });
-    expect(labels[0].paint).toMatchObject({ 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5, 'text-halo-blur': 0.5 });
+    expect(labels[0].paint).toMatchObject({ 'text-halo-color': SKETCH_COLOURS.labelHalo, 'text-halo-width': SKETCH_STYLE.labelHaloWidth, 'text-halo-blur': SKETCH_STYLE.labelHaloBlur });
+    expect(SKETCH_STYLE.labelHaloWidth).toBeGreaterThanOrEqual(2);
     expect(labels[0].layout).toMatchObject({ 'text-size': 12, 'text-keep-upright': true });
-    expect(JSON.stringify(labels[0].paint)).toContain('#1B2430');
+    expect(JSON.stringify(labels[0].paint)).toContain(SKETCH_COLOURS.labelText);
+    expect(JSON.stringify(labels[0].paint)).toContain(SKETCH_COLOURS.liveLabelText);
+    expect(labels[0].layout).toMatchObject({ 'text-pitch-alignment': 'viewport' });
     expect(labels[0].layout?.['text-offset']).toEqual([0, 0]);
     expect(labels[0].layout).not.toHaveProperty('text-translate');
     expect(labels[0].paint).not.toHaveProperty('text-translate');
@@ -64,7 +67,8 @@ describe('addSketchLayers', () => {
     const map = fakeMap([{ id: 'bg', type: 'background' }]);
     addSketchLayers(map as never);
     expect(map.layers).not.toContain(EDGE_LABEL_LAYER);
-    expect(map.layers).toHaveLength(4);
+    expect(map.layers).not.toContain(SNAP_MARK_LAYER);
+    expect(map.layers).toHaveLength(7);
   });
 });
 
@@ -150,5 +154,67 @@ describe('edge label hiding by screen length', () => {
   it('theme label colours use the exact tokens', () => {
     expect(SKETCH_COLOURS.labelText).toBe('#1B2430');
     expect(SKETCH_COLOURS.labelHalo).toBe('#FFFFFF');
+  });
+});
+
+describe('sketch layer styling', () => {
+  const paintOf = (id: string) => {
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    return map.addedLayers.find((l) => l.id === id)?.paint as Record<string, unknown>;
+  };
+
+  it('puts a white casing under the line and the live segment, wider than the stroke', () => {
+    for (const [casing, line] of [['sketch-line-casing', 'sketch-line'], ['sketch-live-casing', 'sketch-live']]) {
+      expect(paintOf(casing)['line-color']).toBe(SKETCH_COLOURS.casing);
+      expect(paintOf(casing)['line-width']).toBeGreaterThan(paintOf(line)['line-width'] as number);
+    }
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    const ids = map.addedLayers.map((l) => l.id);
+    expect(ids.indexOf('sketch-line-casing')).toBeLessThan(ids.indexOf('sketch-line'));
+    expect(ids.indexOf('sketch-live-casing')).toBeLessThan(ids.indexOf('sketch-live'));
+  });
+
+  it('fills with a light tint, white vertices with a strong stroke, a strong orange dashed live line', () => {
+    expect(paintOf('sketch-fill')).toMatchObject({ 'fill-color': SKETCH_COLOURS.fill, 'fill-opacity': SKETCH_STYLE.fillOpacity });
+    expect(SKETCH_STYLE.fillOpacity).toBeGreaterThanOrEqual(0.12);
+    expect(SKETCH_STYLE.fillOpacity).toBeLessThanOrEqual(0.18);
+    expect(paintOf('sketch-vertex')).toMatchObject({ 'circle-color': SKETCH_COLOURS.vertex, 'circle-stroke-color': SKETCH_COLOURS.vertexStroke });
+    expect(paintOf('sketch-live')).toMatchObject({ 'line-color': SKETCH_COLOURS.live, 'line-dasharray': [2, 2] });
+  });
+
+  it('adds the guide line and the snap mark layers once, the mark with the basemap font and the label on top', () => {
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    addSketchLayers(map as never);
+    const mark = map.addedLayers.filter((l) => l.id === SNAP_MARK_LAYER);
+    expect(mark).toHaveLength(1);
+    expect(mark[0].layout).toMatchObject({ 'text-font': FONT, 'text-allow-overlap': true, 'text-ignore-placement': true });
+    expect(mark[0].paint).toMatchObject({ 'text-color': SKETCH_COLOURS.snapMarkText, 'text-halo-color': SKETCH_COLOURS.labelHalo });
+    expect(map.addedLayers.filter((l) => l.id === 'sketch-guide')).toHaveLength(1);
+    expect(paintOf('sketch-guide')).toMatchObject({ 'line-color': SKETCH_COLOURS.guide, 'line-dasharray': [4, 3] });
+    expect(map.layers[map.layers.length - 1]).toBe(EDGE_LABEL_LAYER);
+  });
+});
+
+describe('sketchCollection snap guide and mark', () => {
+  const open = { kind: 'drawing', buildingType: 't', mode: 'polyline', points: ringAt([[0, 0], [5, 0]]) } as unknown as SketchState;
+  const edge: [[number, number], [number, number]] = [at(-10, 8), at(30, 8)];
+  const roles = (snap: Parameters<typeof sketchCollection>[4]) =>
+    sketchCollection(open, at(5, 8), undefined, undefined, snap).features.filter((f) => f.properties.role === 'guide' || f.properties.role === 'snapmark');
+
+  it('adds a guide along the reference edge and a mark at the snapped cursor while locked', () => {
+    const f = roles({ kind: 'perpendicular', edge });
+    expect(f.map((x) => x.properties.role)).toEqual(['guide', 'snapmark']);
+    expect(f[1].properties.text).toBe('perp');
+    expect(f[1].geometry).toEqual({ type: 'Point', coordinates: at(5, 8) });
+    expect(roles({ kind: 'parallel', edge })[1].properties.text).toBe('par');
+  });
+
+  it('adds nothing when no lock, and nothing without a cursor', () => {
+    expect(roles(null)).toEqual([]);
+    expect(roles({ kind: null, edge: null })).toEqual([]);
+    expect(sketchCollection(open, null, undefined, undefined, { kind: 'parallel', edge }).features.some((f) => f.properties.role === 'guide')).toBe(false);
   });
 });

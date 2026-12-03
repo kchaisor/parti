@@ -10,6 +10,8 @@ const sketchFiles = [
   ...readdirSync(join(SRC, 'lib', 'sketch')).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).map((f) => join(SRC, 'lib', 'sketch', f)),
   join(SRC, 'map', 'sketch.ts'),
   join(SRC, 'map', 'mass.ts'),
+  join(SRC, 'map', 'drawingLayers.ts'),
+  join(SRC, 'lib', 'contrast.ts'),
   join(SRC, 'useSketch.ts'),
   join(SRC, 'SketchPanel.tsx'),
 ];
@@ -29,7 +31,7 @@ describe('sketching never touches the network', () => {
   it('covers the clip, mass, state, map-mass, street-edge, key and copy modules', () => {
     const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
     expect(names).toEqual(
-      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts']),
+      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts', 'sketch/orthoSnap.ts', 'map/drawingLayers.ts']),
     );
   });
 
@@ -69,6 +71,23 @@ describe('sketching never touches the network', () => {
     expect(layer).toContain('map.unproject');
     for (const code of [layer, labels]) expect(code).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame)\b/);
     expect(networkUsesOf(labels, join(SRC, 'lib', 'sketch', 'edgeLabels.ts'))).toEqual([]);
+  });
+
+  it('the perpendicular and parallel snap is pure geometry on the pointer path, with no network, timers or extra state', () => {
+    const snap = readFileSync(join(SRC, 'lib', 'sketch', 'orthoSnap.ts'), 'utf8');
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    expect(networkUsesOf(snap, join(SRC, 'lib', 'sketch', 'orthoSnap.ts'))).toEqual([]);
+    expect(snap).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame|map\.)/);
+    expect(snap).toContain('localProjector');
+    expect(hook).toContain('orthoSnap(');
+    expect(hook).toContain('altKey');
+    expect(hook).toContain('SNAP_ORTHO_TOLERANCE_DEG');
+  });
+
+  it('the snap guide and mark go through the same setData path', () => {
+    const layer = readFileSync(join(SRC, 'map', 'sketch.ts'), 'utf8');
+    for (const word of ['guide', 'snapmark', 'guideLine']) expect(layer).toContain(word);
+    expect(layer.match(/\.setData\(/g)).toHaveLength(1);
   });
 
   it('the pointer move handler adds no timers and no extra React state beyond the cursor', () => {

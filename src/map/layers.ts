@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { PARCEL_COLOURS } from '../theme';
+import { PARCEL_COLOURS, PARCEL_STYLE } from '../theme';
 import { PARCEL_MIN_ZOOM } from '../lib/tiles';
 import type { ParcelCollection } from '../lib/geo';
 
@@ -25,10 +25,10 @@ export function addParcelLayers(map: MapLibreMap): void {
       'fill-opacity': [
         'case',
         ['boolean', ['feature-state', 'selected'], false],
-        0.45,
+        PARCEL_STYLE.selectedOpacity,
         ['boolean', ['feature-state', 'hover'], false],
-        0.4,
-        0.03,
+        PARCEL_STYLE.hoverOpacity,
+        PARCEL_STYLE.idleOpacity,
       ],
     },
   });
@@ -44,7 +44,7 @@ export function addParcelLayers(map: MapLibreMap): void {
         PARCEL_COLOURS.selectedLine,
         PARCEL_COLOURS.line,
       ],
-      'line-width': ['case', ['boolean', ['feature-state', 'selected'], false], 3, 1],
+      'line-width': ['case', ['boolean', ['feature-state', 'selected'], false], PARCEL_STYLE.selectedLineWidth, PARCEL_STYLE.lineWidth],
     },
   });
 }

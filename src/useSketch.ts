@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import type { PolygonGeometry, Position } from './lib/geo';
+import type { PolygonGeometry } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
-import { totalHeightM } from './lib/sketch/mass';
 import { backspaceUndoes } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
-import { addMassLayers, setMassData } from './map/mass';
-import { addSketchLayers, nearFirstVertex, setSketchData } from './map/sketch';
+import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
+import { SNAP_ORTHO_TOLERANCE_DEG } from './lib/sketch/tolerances';
+import { addDrawingLayers } from './map/drawingLayers';
+import { setMassData } from './map/mass';
+import { nearFirstVertex, setSketchData } from './map/sketch';
 
 const MIN_STROKE_STEP_PX = 2;
 
@@ -24,10 +26,13 @@ export function useSketch(
   neighbours: PolygonGeometry[],
 ) {
   const [state, dispatch] = useReducer(sketchReducer, initialSketch);
-  const [cursor, setCursor] = useState<Position | null>(null);
+  const [live, setCursor] = useState<OrthoSnap | null>(null);
+  const cursor = live?.point ?? null;
   const stateRef = useRef(state);
   stateRef.current = state;
-  const liveCursorRef = useRef<Position | null>(null);
+  const liveRef = useRef<OrthoSnap | null>(null);
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
 
   useEffect(() => {
@@ -38,30 +43,33 @@ export function useSketch(
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    addSketchLayers(map);
-    addMassLayers(map);
+    addDrawingLayers(map);
 
     let lastScreen: { x: number; y: number } | null = null;
-    const onClick = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
+    type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean } };
+    const snapFor = (s: Extract<SketchState, { kind: 'drawing' }>, e: PointerEvent, closing: boolean): OrthoSnap =>
+      orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
+    const onClick = (e: PointerEvent) => {
       const s = stateRef.current;
       if (!isSketching(s) || s.mode !== 'polyline') return;
-      if (s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)) {
+      const closing = s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point);
+      if (s.kind === 'drawing' && closing) {
         dispatch({ type: 'finish' });
         return;
       }
-      dispatch({ type: 'addVertex', point: [e.lngLat.lng, e.lngLat.lat] });
+      dispatch({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
     };
-    const onMouseDown = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
+    const onMouseDown = (e: PointerEvent) => {
       const s = stateRef.current;
       if (s.kind !== 'idle' || s.mode !== 'freehand') return;
       lastScreen = e.point;
       dispatch({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
-    const onMouseMove = (e: { lngLat: { lng: number; lat: number }; point: { x: number; y: number } }) => {
+    const onMouseMove = (e: PointerEvent) => {
       const s = stateRef.current;
       if (s.kind !== 'drawing') return;
       if (s.mode === 'polyline') {
-        setCursor([e.lngLat.lng, e.lngLat.lat]);
+        setCursor(snapFor(s, e, s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)));
         return;
       }
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
@@ -102,14 +110,14 @@ export function useSketch(
     else map.doubleClickZoom.enable();
     map.getCanvas().style.cursor = sketching ? 'crosshair' : '';
     if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
-    liveCursorRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? cursor : null;
-    setSketchData(map, state, liveCursorRef.current);
-  }, [mapRef, mapReady, state, cursor]);
+    liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
+    setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current);
+  }, [mapRef, mapReady, state, live]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const relabel = () => setSketchData(map, stateRef.current, liveCursorRef.current);
+    const relabel = () => setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current);
     map.on('move', relabel);
     return () => {
       map.off('move', relabel);
@@ -136,9 +144,9 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
-      setMassData(map, footprint.rings, totalHeightM(state.suggestions.storeys, state.suggestions.floorHeightM));
+      setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM);
     } else {
-      setMassData(map, null, 0);
+      setMassData(map, null, 0, 0);
     }
   }, [mapRef, mapReady, state, footprint]);
 

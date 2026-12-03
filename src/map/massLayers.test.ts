@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { addMassLayers, massCollection, MASS_LAYER, MASS_SOURCE } from './mass';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
+import { MASS_COLOURS, MASS_STYLE } from '../theme';
+import { MASS_STOREY_GAP_M } from '../lib/sketch/mass';
 
 function fakeMap() {
   const sources = new Map<string, unknown>();
@@ -36,15 +38,18 @@ describe('addMassLayers', () => {
     expect(map.addLayer).toHaveBeenCalledTimes(1);
   });
 
-  it('uses its own ids, extrudes from base 0 by the height property', () => {
+  it('uses its own ids, extrudes each block from its base to its height property', () => {
     const map = fakeMap();
     addMassLayers(map as never);
     const layer = map.addLayer.mock.calls[0][0] as { id: string; type: string; source: string; paint: Record<string, unknown> };
     expect(MASS_SOURCE).not.toBe(SKETCH_SOURCE);
     expect(MASS_LAYER).not.toMatch(/^sketch/);
     expect(layer).toMatchObject({ id: MASS_LAYER, type: 'fill-extrusion', source: MASS_SOURCE });
-    expect(layer.paint['fill-extrusion-base']).toBe(0);
+    expect(layer.paint['fill-extrusion-base']).toEqual(['get', 'base']);
     expect(layer.paint['fill-extrusion-height']).toEqual(['get', 'height']);
+    expect(layer.paint['fill-extrusion-color']).toEqual(['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
+    expect(layer.paint['fill-extrusion-opacity']).toBe(MASS_STYLE.opacity);
+    expect(MASS_STYLE.opacity).toBeGreaterThanOrEqual(0.9);
   });
 });
 
@@ -52,15 +57,24 @@ describe('massCollection', () => {
   const ring: [number, number][] = [[0, 0], [1, 0], [1, 1]];
 
   it('is empty without rings', () => {
-    expect(massCollection(null, 12).features).toEqual([]);
+    expect(massCollection(null, 4, 3).features).toEqual([]);
   });
 
-  it('closes each ring and carries the total height', () => {
-    const c = massCollection([ring, ring], 12);
-    expect(c.features).toHaveLength(2);
-    expect(c.features[0].properties.height).toBe(12);
+  it('emits rings x storeys closed features with base, height and tone', () => {
+    const c = massCollection([ring, ring], 4, 3);
+    expect(c.features).toHaveLength(8);
     expect(c.features[0].geometry.coordinates[0]).toHaveLength(4);
     expect(c.features[0].geometry.coordinates[0][3]).toEqual(ring[0]);
+    const first = c.features.slice(0, 4).map((f) => f.properties);
+    expect(first.map((p) => p.base)).toEqual([0, 3, 6, 9]);
+    expect(first.map((p) => p.height)).toEqual([3, 6, 9, 12].map((h) => h - MASS_STOREY_GAP_M));
+    expect(first.map((p) => p.tone)).toEqual([0, 1, 0, 1]);
+    expect(c.features.slice(4).map((f) => f.properties)).toEqual(first);
+  });
+
+  it('a single storey is one block; an invalid count gives none', () => {
+    expect(massCollection([ring], 1, 3).features).toHaveLength(1);
+    expect(massCollection([ring], 1.5, 3).features).toEqual([]);
   });
 });
 
