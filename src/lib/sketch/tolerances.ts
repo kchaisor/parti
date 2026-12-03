@@ -11,3 +11,6 @@ export const MIN_EDGE_M = 0.05;
 export const FIXED_POINT_MAX_PASSES = 6;
 export const SNAP_UNCHANGED_M = 0.001;
 export const PARALLEL_LINES_MIN_SIN = 0.001;
+export const STREET_ALIGNED_RECTANGLE_DEG = 1;
+export const RECTANGLE_SIDE_EPSILON_FRACTION = 0.01;
+export const RECTANGLE_ANGLE_EPSILON_DEG = 0.5;

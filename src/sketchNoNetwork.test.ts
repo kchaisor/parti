@@ -58,6 +58,17 @@ describe('sketching never touches the network', () => {
     expect(networkUsesOf(layer, join(SRC, 'map', 'sketch.ts'))).toEqual([]);
   });
 
+  it('edge label placement and hiding use the map projector only, with no timers, network or new React state', () => {
+    const layer = readFileSync(join(SRC, 'map', 'sketch.ts'), 'utf8');
+    const labels = readFileSync(join(SRC, 'lib', 'sketch', 'edgeLabels.ts'), 'utf8');
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    expect(layer).toContain('map.project');
+    expect(layer).toContain('visibleEdgeLabels');
+    expect(hook).toContain('zoomend');
+    for (const code of [layer, labels]) expect(code).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame)\b/);
+    expect(networkUsesOf(labels, join(SRC, 'lib', 'sketch', 'edgeLabels.ts'))).toEqual([]);
+  });
+
   it('the pointer move handler adds no timers and no extra React state beyond the cursor', () => {
     const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
     expect(hook).not.toMatch(/\b(setTimeout|setInterval)\b/);

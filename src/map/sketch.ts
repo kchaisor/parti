@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { edgeLabels } from '../lib/sketch/edgeLabels';
+import { EDGE_LABEL_OFFSET_EM, EDGE_LABEL_TEXT_PX, edgeLabels, visibleEdgeLabels, type ScreenProjector } from '../lib/sketch/edgeLabels';
 import type { SketchState } from '../lib/sketch/state';
 import { SKETCH_COLOURS } from '../theme';
 
@@ -11,7 +11,7 @@ const CLOSE_RADIUS_PX = 12;
 type Role = 'fill' | 'line' | 'live' | 'vertex' | 'edgelabel';
 interface SketchFeature {
   type: 'Feature';
-  properties: { role: Role; text?: string; bearing?: number; live?: boolean };
+  properties: { role: Role; text?: string; bearing?: number; live?: boolean; below?: boolean };
   geometry: { type: 'Polygon'; coordinates: Position[][] } | { type: 'LineString'; coordinates: Position[] } | { type: 'Point'; coordinates: Position };
 }
 interface SketchCollection {
@@ -19,11 +19,11 @@ interface SketchCollection {
   features: SketchFeature[];
 }
 
-function pushEdgeLabels(features: SketchFeature[], labels: ReturnType<typeof edgeLabels>): void {
-  for (const l of labels) {
+function pushEdgeLabels(features: SketchFeature[], labels: ReturnType<typeof edgeLabels>, project?: ScreenProjector): void {
+  for (const l of project ? visibleEdgeLabels(labels, project) : labels) {
     features.push({
       type: 'Feature',
-      properties: { role: 'edgelabel', text: l.text, bearing: l.bearingDeg, live: l.live },
+      properties: { role: 'edgelabel', text: l.text, bearing: l.bearingDeg, live: l.live, below: l.below },
       geometry: { type: 'Point', coordinates: l.position },
     });
   }
@@ -42,12 +42,12 @@ export function basemapTextFont(layers: readonly StyleLayerLike[]): string[] | n
   return null;
 }
 
-export function sketchCollection(state: SketchState, cursor: Position | null): SketchCollection {
+export function sketchCollection(state: SketchState, cursor: Position | null, project?: ScreenProjector): SketchCollection {
   const features: SketchFeature[] = [];
   if (state.kind === 'closed') {
     if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...state.ring, state.ring[0]]] } });
     features.push({ type: 'Feature', properties: { role: 'line' }, geometry: { type: 'LineString', coordinates: [...state.ring, state.ring[0]] } });
-    pushEdgeLabels(features, edgeLabels(state.ring, null, true));
+    pushEdgeLabels(features, edgeLabels(state.ring, null, true), project);
   }
   if (state.kind === 'drawing') {
     if (state.points.length > 1) features.push({ type: 'Feature', properties: { role: 'line' }, geometry: { type: 'LineString', coordinates: state.points } });
@@ -55,7 +55,7 @@ export function sketchCollection(state: SketchState, cursor: Position | null): S
       const last = state.points[state.points.length - 1];
       if (cursor) features.push({ type: 'Feature', properties: { role: 'live' }, geometry: { type: 'LineString', coordinates: [last, cursor] } });
       for (const p of state.points) features.push({ type: 'Feature', properties: { role: 'vertex' }, geometry: { type: 'Point', coordinates: p } });
-      pushEdgeLabels(features, edgeLabels(state.points, cursor, false));
+      pushEdgeLabels(features, edgeLabels(state.points, cursor, false), project);
     }
   }
   return { type: 'FeatureCollection', features };
@@ -102,25 +102,27 @@ export function addSketchLayers(map: MapLibreMap): void {
       layout: {
         'text-field': ['get', 'text'],
         'text-font': font,
-        'text-size': 13,
+        'text-size': EDGE_LABEL_TEXT_PX,
         'text-rotate': ['get', 'bearing'],
         'text-rotation-alignment': 'map',
         'text-pitch-alignment': 'viewport',
-        'text-offset': [0, -0.8],
+        'text-offset': ['case', ['get', 'below'], ['literal', [0, EDGE_LABEL_OFFSET_EM]], ['literal', [0, -EDGE_LABEL_OFFSET_EM]]],
+        'text-keep-upright': true,
         'text-allow-overlap': true,
         'text-ignore-placement': true,
       },
       paint: {
         'text-color': ['case', ['get', 'live'], SKETCH_COLOURS.live, SKETCH_COLOURS.labelText],
         'text-halo-color': SKETCH_COLOURS.labelHalo,
-        'text-halo-width': 2,
+        'text-halo-width': 1.5,
+        'text-halo-blur': 0.5,
       },
     });
   }
 }
 
 export function setSketchData(map: MapLibreMap, state: SketchState, cursor: Position | null): void {
-  (map.getSource(SKETCH_SOURCE) as GeoJSONSource | undefined)?.setData(sketchCollection(state, cursor));
+  (map.getSource(SKETCH_SOURCE) as GeoJSONSource | undefined)?.setData(sketchCollection(state, cursor, (p) => map.project(p)));
 }
 
 export function nearFirstVertex(map: MapLibreMap, first: Position, screen: { x: number; y: number }): boolean {

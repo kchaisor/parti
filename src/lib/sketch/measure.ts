@@ -1,5 +1,6 @@
 import type { Position, PolygonGeometry } from '../geo';
 import { localProjector, type Metres } from './projection';
+import { RECTANGLE_ANGLE_EPSILON_DEG, RECTANGLE_SIDE_EPSILON_FRACTION, STREET_ALIGNED_RECTANGLE_DEG } from './tolerances';
 
 export interface Measure {
   widthM: number;
@@ -135,4 +136,26 @@ export function measureSketch(points: Position[], closed: boolean, parcel: Polyg
     outsideVertices: outsidePts.length,
     maxOutsideM,
   };
+}
+
+export function isAlignedRectangle(ring: Position[], axisRad: number): boolean {
+  const open = ring.length === 5 && ring[0][0] === ring[4][0] && ring[0][1] === ring[4][1] ? ring.slice(0, 4) : ring;
+  if (open.length !== 4) return false;
+  const { project } = localProjector(open[0]);
+  const m = open.map(project);
+  const sides = m.map((p, i) => [m[(i + 1) % 4][0] - p[0], m[(i + 1) % 4][1] - p[1]] as Metres);
+  const lens = sides.map(([x, y]) => Math.hypot(x, y));
+  if (Math.min(...lens) === 0) return false;
+  const similar = (a: number, b: number) => Math.abs(a - b) <= RECTANGLE_SIDE_EPSILON_FRACTION * Math.max(a, b);
+  if (!similar(lens[0], lens[2]) || !similar(lens[1], lens[3])) return false;
+  const deg = (rad: number) => (rad * 180) / Math.PI;
+  for (let i = 0; i < 4; i++) {
+    const [ax, ay] = sides[i];
+    const [bx, by] = sides[(i + 1) % 4];
+    const angle = deg(Math.atan2(Math.abs(ax * by - ay * bx), ax * bx + ay * by));
+    if (Math.abs(angle - 90) > RECTANGLE_ANGLE_EPSILON_DEG) return false;
+  }
+  const off = deg(Math.atan2(sides[0][1], sides[0][0]) - axisRad);
+  const mod = ((off % 90) + 90) % 90;
+  return Math.min(mod, 90 - mod) <= STREET_ALIGNED_RECTANGLE_DEG;
 }

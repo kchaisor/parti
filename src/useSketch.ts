@@ -27,6 +27,7 @@ export function useSketch(
   const [cursor, setCursor] = useState<Position | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const liveCursorRef = useRef<Position | null>(null);
   lockRef.current = locksParcelSelection(state);
 
   useEffect(() => {
@@ -101,8 +102,20 @@ export function useSketch(
     else map.doubleClickZoom.enable();
     map.getCanvas().style.cursor = sketching ? 'crosshair' : '';
     if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
-    setSketchData(map, state, state.kind === 'drawing' && state.mode === 'polyline' ? cursor : null);
+    liveCursorRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? cursor : null;
+    setSketchData(map, state, liveCursorRef.current);
   }, [mapRef, mapReady, state, cursor]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const relabel = () => setSketchData(map, stateRef.current, liveCursorRef.current);
+    const events = ['zoomend', 'pitchend', 'rotateend'] as const;
+    for (const ev of events) map.on(ev, relabel);
+    return () => {
+      for (const ev of events) map.off(ev, relabel);
+    };
+  }, [mapRef, mapReady]);
 
   const frame: StreetEdge | null = useMemo(() => (geometry ? streetEdgeBearing(geometry, neighbours) : null), [geometry, neighbours]);
 

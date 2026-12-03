@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SketchState } from '../lib/sketch/state';
-import { at, ringAt } from '../lib/sketch/testGeo';
+import { localProjector } from '../lib/sketch/projection';
+import { at, ORIGIN, ringAt } from '../lib/sketch/testGeo';
+import { SKETCH_COLOURS } from '../theme';
 import { addSketchLayers, basemapTextFont, EDGE_LABEL_LAYER, sketchCollection, SKETCH_SOURCE } from './sketch';
 
 const FONT = ['Noto Sans Regular'];
@@ -49,7 +51,10 @@ describe('addSketchLayers', () => {
       'text-allow-overlap': true,
       'text-ignore-placement': true,
     });
-    expect(labels[0].paint).toMatchObject({ 'text-halo-color': '#ffffff' });
+    expect(labels[0].paint).toMatchObject({ 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5, 'text-halo-blur': 0.5 });
+    expect(labels[0].layout).toMatchObject({ 'text-size': 12, 'text-keep-upright': true });
+    expect(JSON.stringify(labels[0].paint)).toContain('#1B2430');
+    expect(JSON.stringify(labels[0].layout?.['text-offset'])).toContain('0.9');
   });
 
   it('adds no label layer when the basemap style has no text font to reuse', () => {
@@ -100,5 +105,31 @@ describe('sketchCollection edge labels', () => {
 
   it('has no labels when idle', () => {
     expect(labelsOf({ kind: 'idle', ...base }, null)).toEqual([]);
+  });
+});
+
+describe('edge label hiding by screen length', () => {
+  const base = { buildingType: 't', mode: 'polyline' as const };
+  const state = { kind: 'closed', ...base, ring: ringAt([[0, 0], [20, 0], [20, 3]]), suggestions: {}, confirmed: false } as unknown as SketchState;
+  const pxPerM = (k: number) => (p: [number, number]) => {
+    const [x, y] = localProjector(ORIGIN).project(p);
+    return { x: x * k, y: -y * k };
+  };
+  const texts = (k: number) =>
+    sketchCollection(state, null, pxPerM(k) as never).features.filter((f) => f.properties.role === 'edgelabel').map((f) => f.properties.text);
+
+  it('keeps labels whose edge is longer than label width + 16px and drops shorter ones', () => {
+    expect(texts(20)).toEqual(['20.0 m', '3.0 m', '20.2 m']);
+    expect(texts(10)).toEqual(['20.0 m', '20.2 m']);
+    expect(texts(1)).toEqual([]);
+  });
+
+  it('keeps every label when no projector is given', () => {
+    expect(sketchCollection(state, null).features.filter((f) => f.properties.role === 'edgelabel')).toHaveLength(3);
+  });
+
+  it('theme label colours use the exact tokens', () => {
+    expect(SKETCH_COLOURS.labelText).toBe('#1B2430');
+    expect(SKETCH_COLOURS.labelHalo).toBe('#FFFFFF');
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { edgeLabels, formatEdgeM, uprightBearingDeg } from './edgeLabels';
+import { edgeLabels, fitsOnScreen, formatEdgeM, labelWidthPx, uprightBearingDeg, visibleEdgeLabels } from './edgeLabels';
 import { at, ringAt } from './testGeo';
 import type { Metres } from './projection';
 
@@ -128,5 +128,77 @@ describe('edgeLabels cost', () => {
     };
     time(200);
     expect(time(1600)).toBeLessThan(Math.max(time(200), 1) * 40);
+  });
+});
+
+describe('edge label placement', () => {
+  const textUp = (bearingDeg: number): Metres => [Math.sin((bearingDeg * Math.PI) / 180), Math.cos((bearingDeg * Math.PI) / 180)];
+  const side = (l: ReturnType<typeof edgeLabels>[number]): Metres => {
+    const up = textUp(l.bearingDeg);
+    return l.below ? [-up[0], -up[1]] : up;
+  };
+  const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
+  const square: Metres[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  const centre: Metres = [5, 5];
+  const metres = (p: [number, number]): Metres => [(p[0] - at(0, 0)[0]) * 111320 * Math.cos((37.8 * Math.PI) / 180), (p[1] - at(0, 0)[1]) * 111320];
+
+  it('puts every closed-ring label on the side away from the interior, either winding', () => {
+    for (const ring of [square, [...square].reverse()]) {
+      const labels = edgeLabels(pts(ring), null, true);
+      expect(labels).toHaveLength(4);
+      for (const l of labels) {
+        const mid = metres(l.position);
+        expect(dot(side(l), [mid[0] - centre[0], mid[1] - centre[1]])).toBeGreaterThan(0);
+        expect(dot(l.outward, [mid[0] - centre[0], mid[1] - centre[1]])).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('the label side is outside for edges in every direction of a rotated ring', () => {
+    for (let deg = 0; deg < 360; deg += 7) {
+      const r = (deg * Math.PI) / 180;
+      const ring = square.map(([x, y]): Metres => [(x - 5) * Math.cos(r) - (y - 5) * Math.sin(r), (x - 5) * Math.sin(r) + (y - 5) * Math.cos(r)]);
+      for (const l of edgeLabels(pts(ring), null, true)) {
+        const mid = metres(l.position);
+        expect(dot(side(l), mid)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('puts open-polyline labels, including the live segment, to the left of travel', () => {
+    const labels = edgeLabels(pts([[0, 0], [10, 0], [10, -10]]), at(0, -10), false);
+    const travel: Metres[] = [[1, 0], [0, -1], [-1, 0]];
+    expect(labels).toHaveLength(3);
+    expect(labels[2].live).toBe(true);
+    labels.forEach((l, i) => {
+      const left: Metres = [-travel[i][1], travel[i][0]];
+      expect(dot(l.outward, left)).toBeCloseTo(1, 6);
+      expect(dot(side(l), left)).toBeGreaterThan(0);
+    });
+  });
+
+  it('still skips zero-length edges', () => {
+    expect(edgeLabels(pts([[0, 0], [0, 0]]), at(0, 0), false)).toEqual([]);
+  });
+});
+
+describe('hiding labels on short screen edges', () => {
+  const at20 = (k: number) => (p: [number, number]) => ({ x: (p[0] - at(0, 0)[0]) * 111320 * Math.cos((37.8 * Math.PI) / 180) * k, y: 0 });
+  const [long] = edgeLabels(pts([[0, 0], [30, 0]]), null, false);
+  const [short] = edgeLabels(pts([[0, 0], [3, 0]]), null, false);
+
+  it('estimates the width from the text at 12px', () => {
+    expect(labelWidthPx('3.0 m')).toBeCloseTo(36, 6);
+  });
+
+  it('keeps a label when the edge is at least label width + 16px and drops it otherwise', () => {
+    expect(fitsOnScreen(long, at20(5))).toBe(true);
+    expect(fitsOnScreen(short, at20(5))).toBe(false);
+    expect(fitsOnScreen(short, at20(17.4))).toBe(true);
+    expect(visibleEdgeLabels([long, short], at20(5))).toEqual([long]);
+  });
+
+  it('drops everything when the edge collapses on screen (pitch)', () => {
+    expect(visibleEdgeLabels([long], () => ({ x: 0, y: 0 }))).toEqual([]);
   });
 });

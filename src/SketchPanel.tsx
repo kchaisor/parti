@@ -2,10 +2,11 @@ import { useEffect, useState, type Dispatch } from 'react';
 import type { Footprint } from './lib/sketch/clip';
 import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
+import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { dimsNote, flagSummary, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { dimsView, flagSummary, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -104,7 +105,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame 
                 <button type="button" data-testid="undo" title="Undo last point (Backspace)" onClick={() => dispatch({ type: 'undoVertex' })}>
                   Undo
                 </button>
-                <button type="button" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
+                <button type="button" className="primary" data-testid="close-outline" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
                   Close outline
                 </button>
               </>
@@ -122,14 +123,15 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame 
           <div className="outline-head">
             <h3>Outline ({state.mode})</h3>
             {state.snap && (
-              <span className="snap">
-                <span className="muted" data-testid="snap-note">
-                  {snapNote(state.snap.kind)}
-                </span>{' '}
+              <p className="snap-line">
+                <span data-testid="snap-note">{snapNote(state.snap.kind)}</span>
+                <span className="snap-sep" aria-hidden="true">
+                  ·
+                </span>
                 <button type="button" className="link" data-testid="undo-snap" onClick={() => dispatch({ type: 'undoSnap' })}>
                   Undo snap
                 </button>
-              </span>
+              </p>
             )}
           </div>
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} />}
@@ -153,13 +155,14 @@ function OutlineMeasure({
   zones: string[] | null;
   frame: StreetEdge | null;
 }) {
+  const dims = dimsView(measure, frame, state.kind === 'closed' ? state.ring : null);
   return (
     <>
       <dl data-testid="measure">
-        <dt>Width</dt>
-        <dd data-testid="width">{m1(measure.widthM)}</dd>
-        <dt>Length</dt>
-        <dd data-testid="length">{m1(measure.lengthM)}</dd>
+        <dt>{dims.alongLabel}</dt>
+        <dd data-testid="width">{formatEdgeM(dims.alongM)}</dd>
+        <dt>{dims.depthLabel}</dt>
+        <dd data-testid="length">{formatEdgeM(dims.depthM)}</dd>
         {measure.segmentM !== null && (
           <>
             <dt>Segment</dt>
@@ -170,7 +173,7 @@ function OutlineMeasure({
         <dd data-testid="boundary">{measure.within ? m1(measure.minBoundaryM) : 'outside parcel'}</dd>
       </dl>
       <p className="muted" data-testid="dims-note">
-        {dimsNote(frame?.method ?? null)}
+        {dims.note}
       </p>
       {!measure.within && (
         <p

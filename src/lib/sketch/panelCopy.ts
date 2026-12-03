@@ -1,16 +1,53 @@
-import type { StreetEdgeMethod } from './streetEdge';
+import type { Position } from '../geo';
+import { isAlignedRectangle, type Measure } from './measure';
+import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
 import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
 
-export function dimsNote(method: StreetEdgeMethod | null): string {
+export interface DimsView {
+  alongLabel: string;
+  depthLabel: string;
+  alongM: number;
+  depthM: number;
+  note: string;
+  edgeLengths: boolean;
+}
+
+export function dimsNote(method: StreetEdgeMethod | null, edgeLengths: boolean): string {
+  if (edgeLengths) {
+    switch (method) {
+      case 'unshared-edge':
+        return 'Measured along the street-facing edge.';
+      case 'longest-edge':
+        return "Measured along the parcel's longest edge.";
+      case null:
+        return 'Measured east–west and north–south.';
+    }
+  }
   switch (method) {
     case 'unshared-edge':
-      return 'Width runs along the street-facing edge (the longest parcel edge with no loaded neighbour). Not survey-grade.';
+      return 'Overall extent measured along the street-facing edge, not edge lengths.';
     case 'longest-edge':
-      return "Width runs along the parcel's longest edge (no unshared edge found). Not survey-grade.";
+      return "Overall extents along the parcel's longest edge (no street edge found), not edge lengths.";
     case null:
-      return 'Width is east–west and length north–south (no parcel edge available). Not survey-grade.';
+      return 'Overall extents east–west and north–south (no parcel edge), not edge lengths.';
   }
+}
+
+export function dimsView(
+  measure: Pick<Measure, 'widthM' | 'lengthM'>,
+  frame: Pick<StreetEdge, 'method' | 'angleRad'> | null,
+  ring: Position[] | null,
+): DimsView {
+  const edgeLengths = ring !== null && isAlignedRectangle(ring, frame?.angleRad ?? 0);
+  return {
+    alongLabel: 'Along street',
+    depthLabel: 'Depth from street',
+    alongM: measure.widthM,
+    depthM: measure.lengthM,
+    note: dimsNote(frame?.method ?? null, edgeLengths),
+    edgeLengths,
+  };
 }
 
 export function flagSummary(flag: SetbackFlag, formatM: (m: number) => string): string {
