@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
-import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
+import { CodesNote } from './CodesNote';
+import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
 import { useParcelMap } from './useParcelMap';
+import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 import type { PolygonGeometry } from './lib/geo';
 
 const NO_NEIGHBOURS: PolygonGeometry[] = [];
@@ -16,6 +18,7 @@ export function App() {
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) {
@@ -31,7 +34,7 @@ export function App() {
       el.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, [selection, sketch.state, sketch.measure, sketch.footprint]);
+  }, [selection, sketch.state, sketch.measure, sketch.footprint, notesOpen]);
 
   return (
     <div className="app">
@@ -80,14 +83,17 @@ export function App() {
                 </dd>
               </dl>
             )}
-            <p className="muted">
-              Codes only, from the point clicked. Schedule numbers are not shown; see the{' '}
-              <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
-                planning scheme
-              </a>
-              .
-            </p>
-            <SketchPanel state={sketch.state} dispatch={sketch.dispatch} measure={sketch.measure} footprint={sketch.footprint} zones={zones} frame={sketch.frame} />
+            {!notesCollapsed(sketch.state, notesOpen) && <CodesNote />}
+            <SketchPanel
+              state={sketch.state}
+              dispatch={sketch.dispatch}
+              measure={sketch.measure}
+              footprint={sketch.footprint}
+              zones={zones}
+              frame={sketch.frame}
+              notesOpen={notesOpen}
+              onToggleNotes={() => setNotesOpen((open) => !open)}
+            />
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
             {sketch.state.kind === 'closed' && !sketch.state.confirmed && (
@@ -117,7 +123,10 @@ export function App() {
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©
-        OpenStreetMap contributors via OpenFreeMap. Parcel accuracy is indicative only.
+        OpenStreetMap contributors via OpenFreeMap. Parcel accuracy is indicative only.{' '}
+        <span className="nav-hint" data-testid="nav-hint" title={NAV_HINT_TITLE}>
+          {NAV_HINT_LABEL}
+        </span>
       </footer>
     </div>
   );

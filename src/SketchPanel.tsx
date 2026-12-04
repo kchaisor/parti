@@ -2,10 +2,11 @@ import { useEffect, useState, type Dispatch } from 'react';
 import type { Footprint } from './lib/sketch/clip';
 import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
+import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { dimsNote, flagSummary, outsideMessage } from './lib/sketch/panelCopy';
+import { dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -16,6 +17,8 @@ interface Props {
   footprint: Footprint | null;
   zones: string[] | null;
   frame: StreetEdge | null;
+  notesOpen: boolean;
+  onToggleNotes: () => void;
 }
 
 const MODES: { id: DrawMode; label: string }[] = [
@@ -26,7 +29,7 @@ const MODES: { id: DrawMode; label: string }[] = [
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-export function SketchPanel({ state, dispatch, measure, footprint, zones, frame }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -63,9 +66,14 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame 
           <span>
             <span className="muted">Building type</span> <strong>{type?.label}</strong>
           </span>
-          <button type="button" className="link" data-testid="change-type" onClick={() => dispatch({ type: 'openTypePicker' })}>
-            change
-          </button>
+          <span className="type-actions">
+            <button type="button" className="link" data-testid="change-type" onClick={() => dispatch({ type: 'openTypePicker' })}>
+              change
+            </button>
+            <button type="button" className="link" data-testid="notes-toggle" aria-expanded={notesOpen} onClick={onToggleNotes}>
+              {notesOpen ? 'less' : 'details'}
+            </button>
+          </span>
         </p>
       )}
 
@@ -104,7 +112,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame 
                 <button type="button" data-testid="undo" title="Undo last point (Backspace)" onClick={() => dispatch({ type: 'undoVertex' })}>
                   Undo
                 </button>
-                <button type="button" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
+                <button type="button" className="primary" data-testid="close-outline" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
                   Close outline
                 </button>
               </>
@@ -113,15 +121,28 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame 
               Cancel sketch
             </button>
           </div>
-          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} />}
+          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
         </>
       )}
 
       {state.kind === 'closed' && (
         <>
-          <h3>Outline ({state.mode})</h3>
-          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} />}
-          <Suggestions state={state} footprint={footprint} dispatch={dispatch} />
+          <div className="outline-head">
+            <h3>Outline ({state.mode})</h3>
+            {state.snap && (
+              <p className="snap-line">
+                <span data-testid="snap-note">{snapNote(state.snap.kind)}</span>
+                <span className="snap-sep" aria-hidden="true">
+                  ·
+                </span>
+                <button type="button" className="link" data-testid="undo-snap" onClick={() => dispatch({ type: 'undoSnap' })}>
+                  Undo snap
+                </button>
+              </p>
+            )}
+          </div>
+          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
+          <Suggestions state={state} footprint={footprint} dispatch={dispatch} notesOpen={notesOpen} />
         </>
       )}
     </section>
@@ -135,19 +156,22 @@ function OutlineMeasure({
   measure,
   zones,
   frame,
+  notesOpen,
 }: {
   state: WithType;
   measure: Measure;
   zones: string[] | null;
   frame: StreetEdge | null;
+  notesOpen: boolean;
 }) {
+  const dims = dimsView(measure, frame, state.kind === 'closed' ? state.ring : null);
   return (
     <>
       <dl data-testid="measure">
-        <dt>Width</dt>
-        <dd data-testid="width">{m1(measure.widthM)}</dd>
-        <dt>Length</dt>
-        <dd data-testid="length">{m1(measure.lengthM)}</dd>
+        <dt>{dims.alongLabel}</dt>
+        <dd data-testid="width">{formatEdgeM(dims.alongM)}</dd>
+        <dt>{dims.depthLabel}</dt>
+        <dd data-testid="length">{formatEdgeM(dims.depthM)}</dd>
         {measure.segmentM !== null && (
           <>
             <dt>Segment</dt>
@@ -157,9 +181,11 @@ function OutlineMeasure({
         <dt>To boundary</dt>
         <dd data-testid="boundary">{measure.within ? m1(measure.minBoundaryM) : 'outside parcel'}</dd>
       </dl>
-      <p className="muted" data-testid="dims-note">
-        {dimsNote(frame?.method ?? null)}
-      </p>
+      {!notesCollapsed(state, notesOpen) && (
+        <p className="muted" data-testid="dims-note">
+          {dims.note}
+        </p>
+      )}
       {!measure.within && (
         <p
           className={state.kind === 'closed' && state.suggestions.trim ? 'muted outside-ok' : 'error'}
@@ -284,25 +310,14 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
   );
 }
 
-function Suggestions({ state, footprint, dispatch }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction> }) {
+function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
+  const showNotes = !notesCollapsed(state, notesOpen);
   const { storeys, floorHeightM, trim, edited } = state.suggestions;
   const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : 'guess, edit me');
-  const footprintRows = footprint?.kind === 'ok' && (
-    <>
-      <dt>Footprint{footprint.trimmed ? ' (trimmed)' : ''}</dt>
-      <dd data-testid="footprint-area">{m2(footprint.areaM2)}</dd>
-      {trim && (
-        <>
-          <dt>Untrimmed</dt>
-          <dd data-testid="untrimmed-area">{m2(footprint.untrimmedAreaM2)}</dd>
-        </>
-      )}
-    </>
-  );
   return (
     <div className="suggest" data-testid="suggestions">
       <h3>Suggestions</h3>
-      <p className="muted">Starting guesses, not planning rules or Victorian figures.</p>
+      {showNotes && <p className="muted">Starting guesses, not planning rules or Victorian figures.</p>}
       <NumberField
         label="Storeys"
         testId="storeys"
@@ -328,27 +343,41 @@ function Suggestions({ state, footprint, dispatch }: { state: Closed; footprint:
         <input type="checkbox" data-testid="trim" checked={trim} onChange={(e) => dispatch({ type: 'setTrim', trim: e.target.checked })} />
         Trim to boundary
       </label>
-      {!state.confirmed && trim && footprint?.kind === 'ok' && <dl data-testid="footprint">{footprintRows}</dl>}
+      {!state.confirmed && trim && footprint?.kind === 'ok' && (
+        <dl data-testid="footprint">
+          <dt>Footprint{footprint.trimmed ? ' (trimmed)' : ''}</dt>
+          <dd data-testid="footprint-area">{m2(footprint.areaM2)}</dd>
+          <dt>Untrimmed</dt>
+          <dd data-testid="untrimmed-area">{m2(footprint.untrimmedAreaM2)}</dd>
+        </dl>
+      )}
       {footprint?.kind === 'empty' && (
         <p className="error" role="alert" data-testid="trim-empty">Trimming leaves nothing: the outline is entirely outside the parcel. Turn trimming off or redraw.</p>
       )}
       {footprint?.kind === 'unsupported' && (
         <p className="error" role="alert" data-testid="trim-unsupported">{footprint.reason}</p>
       )}
-      {trim && footprint?.kind === 'ok' && footprint.trimmed && (
+      {showNotes && trim && footprint?.kind === 'ok' && footprint.trimmed && (
         <p className="muted">Trimmed with the parcel split into triangles, so the 3D mass may show internal walls on a non-rectangular lot. The area is exact.</p>
       )}
       {state.confirmed && footprint?.kind === 'ok' && (
         <>
           <h3>Mass</h3>
           <dl data-testid="mass">
-            {footprintRows}
-            <dt>Total height</dt>
-            <dd data-testid="total-height">{m1(totalHeightM(storeys, floorHeightM))}</dd>
-            <dt>GFA</dt>
-            <dd data-testid="gfa">{m2(gfaM2(footprint.areaM2, storeys))}</dd>
+            <div>
+              <dt>Footprint</dt>
+              <dd data-testid="footprint-area">{m2(footprint.areaM2)}</dd>
+            </div>
+            <div>
+              <dt>Height</dt>
+              <dd data-testid="total-height">{m1(totalHeightM(storeys, floorHeightM))}</dd>
+            </div>
+            <div>
+              <dt>GFA</dt>
+              <dd data-testid="gfa">{m2(gfaM2(footprint.areaM2, storeys))}</dd>
+            </div>
           </dl>
-          <p className="muted">GFA is footprint area × storeys, a rough guide with no allowance for walls, cores or voids.</p>
+          {showNotes && <p className="muted">GFA is footprint area × storeys, a rough guide with no allowance for walls, cores or voids.</p>}
         </>
       )}
     </div>

@@ -2,16 +2,22 @@ import type { Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
 import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
+import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 
 export type DrawMode = 'polyline' | 'freehand';
+
+export interface Snap {
+  original: Position[];
+  kind: SnapKind;
+}
 
 export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
   | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean }
   | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; changingType?: boolean }
-  | { kind: 'closed'; buildingType: string; mode: DrawMode; ring: Position[]; suggestions: Suggestions; confirmed: boolean; changingType?: boolean };
+  | { kind: 'closed'; buildingType: string; mode: DrawMode; ring: Position[]; suggestions: Suggestions; confirmed: boolean; snap?: Snap; changingType?: boolean };
 
 export type SketchAction =
   | { type: 'parcelSelected' }
@@ -30,6 +36,7 @@ export type SketchAction =
   | { type: 'setFloorHeight'; value: number }
   | { type: 'setTrim'; trim: boolean }
   | { type: 'confirm' }
+  | { type: 'undoSnap' }
   | { type: 'redraw' };
 
 export const initialSketch: SketchState = { kind: 'none' };
@@ -90,10 +97,22 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'drawing' && state.mode === 'freehand' ? { ...state, points: [...state.points, action.point] } : state;
     case 'strokeEnd': {
       if (state.kind !== 'drawing' || state.mode !== 'freehand') return state;
-      const ring = simplifyStroke(state.points);
-      return ring
-        ? { kind: 'closed', buildingType: state.buildingType, mode: 'freehand', ring, suggestions: defaultSuggestions(), confirmed: false, ...pickerOf(state) }
-        : { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...pickerOf(state) };
+      const simplified = simplifyStroke(state.points);
+      if (simplified) {
+        const snapped = rationalise(simplified);
+        const snap: Snap | undefined = snapped.changed && snapped.kind !== 'none' ? { original: simplified, kind: snapped.kind } : undefined;
+        return {
+          kind: 'closed',
+          buildingType: state.buildingType,
+          mode: 'freehand',
+          ring: snap ? snapped.ring : simplified,
+          suggestions: defaultSuggestions(),
+          confirmed: false,
+          ...(snap ? { snap } : {}),
+          ...pickerOf(state),
+        };
+      }
+      return { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...pickerOf(state) };
     }
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
@@ -109,6 +128,11 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;
     case 'confirm':
       return state.kind === 'closed' && !state.confirmed ? { ...state, confirmed: true } : state;
+    case 'undoSnap': {
+      if (state.kind !== 'closed' || !state.snap) return state;
+      const { snap, ...rest } = state;
+      return { ...rest, ring: snap.original };
+    }
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }

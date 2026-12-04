@@ -1,13 +1,14 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { MASS_COLOURS } from '../theme';
+import { storeyBlocks } from '../lib/sketch/mass';
+import { MASS_COLOURS, MASS_STYLE } from '../theme';
 
 export const MASS_SOURCE = 'mass';
 export const MASS_LAYER = 'mass-extrusion';
 
 interface MassFeature {
   type: 'Feature';
-  properties: { height: number };
+  properties: { base: number; height: number; tone: 0 | 1 };
   geometry: { type: 'Polygon'; coordinates: Position[][] };
 }
 interface MassCollection {
@@ -15,12 +16,15 @@ interface MassCollection {
   features: MassFeature[];
 }
 
-export function massCollection(rings: Position[][] | null, heightM: number): MassCollection {
-  const features = (rings ?? []).map((ring): MassFeature => ({
-    type: 'Feature',
-    properties: { height: heightM },
-    geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
-  }));
+export function massCollection(rings: Position[][] | null, storeys: number, floorHeightM: number): MassCollection {
+  const blocks = storeyBlocks(storeys, floorHeightM);
+  const features = (rings ?? []).flatMap((ring) =>
+    blocks.map((block): MassFeature => ({
+      type: 'Feature',
+      properties: { ...block },
+      geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+    })),
+  );
   return { type: 'FeatureCollection', features };
 }
 
@@ -32,14 +36,15 @@ export function addMassLayers(map: MapLibreMap): void {
     type: 'fill-extrusion',
     source: MASS_SOURCE,
     paint: {
-      'fill-extrusion-color': MASS_COLOURS.fill,
+      'fill-extrusion-color': ['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA],
       'fill-extrusion-height': ['get', 'height'],
-      'fill-extrusion-base': 0,
-      'fill-extrusion-opacity': 0.85,
+      'fill-extrusion-base': ['get', 'base'],
+      'fill-extrusion-opacity': MASS_STYLE.opacity,
+      'fill-extrusion-vertical-gradient': MASS_STYLE.verticalGradient,
     },
   });
 }
 
-export function setMassData(map: MapLibreMap, rings: Position[][] | null, heightM: number): void {
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, heightM));
+export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number): void {
+  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, storeys, floorHeightM));
 }

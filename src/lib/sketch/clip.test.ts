@@ -185,7 +185,7 @@ describe('trim to boundary with an outline that crosses the parcel boundary', ()
       expect(f.areaM2).toBeLessThan(f.untrimmedAreaM2);
       for (const ring of f.rings) for (const p of ring) expect(inParcelOrOn(p, c.ring)).toBe(true);
 
-      const mass = massCollection(f.rings, 12);
+      const mass = massCollection(f.rings, 1, 12);
       expect(mass.features).toHaveLength(f.rings.length);
       let massArea = 0;
       for (const feature of mass.features) {
