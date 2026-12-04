@@ -152,29 +152,47 @@ describe('colour literals live in theme.ts only', () => {
 });
 
 describe('edge highlight tokens', () => {
-  const tones = [EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected, EDGE_HIGHLIGHT_COLOURS.clamped];
   const NON_TEXT = 3;
+  const E = EDGE_HIGHLIGHT_COLOURS;
+  const S = EDGE_HIGHLIGHT_STYLE;
 
-  it('every tone reads against the white casing and both mass tones (WCAG non-text 3:1)', () => {
-    for (const c of tones) {
-      expect(contrastRatio(c, EDGE_HIGHLIGHT_COLOURS.casing)).toBeGreaterThanOrEqual(NON_TEXT);
-      expect(contrastRatio(c, MASS_COLOURS.toneA)).toBeGreaterThanOrEqual(NON_TEXT);
-      expect(contrastRatio(c, MASS_COLOURS.toneB)).toBeGreaterThanOrEqual(NON_TEXT);
-    }
+  it('uses the agreed colours', () => {
+    expect(E).toMatchObject({ hover: '#1A73E8', selected: '#1A73E8', clamped: '#B3261E', casing: '#FFFFFF', handleFill: '#FFFFFF', handleBorder: '#1A73E8', deltaPillBackground: '#1A73E8', boundaryPillBackground: '#B3261E', pillText: '#FFFFFF' });
+    expect(SKETCH_COLOURS.confirmedLine).toBe('#5B6573');
   });
 
-  it('the three tones are distinct and none reuses the outline or guide colour', () => {
-    expect(new Set(tones).size).toBe(3);
-    for (const c of tones) {
-      expect(c).not.toBe(SKETCH_COLOURS.line);
-      expect(c).not.toBe(SKETCH_COLOURS.guide);
-    }
+  it('uses the agreed widths, opacity, handle and pill metrics', () => {
+    expect(S).toMatchObject({ hoverWidth: 3, hoverOpacity: 0.5, selectedWidth: 4, clampedWidth: 4, casingWidth: 8, handleDiameterPx: 10, handleBorderPx: 2, pillPadding: '2px 6px', pillRadius: '999px', pillTextPx: 11, pillWeight: 600 });
+    expect(S.casingWidth - S.selectedWidth).toBe(2 * 2);
   });
 
-  it('is a thin 3px line over a wider white casing', () => {
-    expect(EDGE_HIGHLIGHT_COLOURS.casing.toLowerCase()).toBe('#ffffff');
-    expect(EDGE_HIGHLIGHT_STYLE.lineWidth).toBe(3);
-    expect(EDGE_HIGHLIGHT_STYLE.casingWidth).toBeGreaterThan(EDGE_HIGHLIGHT_STYLE.lineWidth);
-    expect(EDGE_HIGHLIGHT_STYLE.casingOpacity).toBe(1);
+  it('the selected and clamped strokes read against the white casing; clamped also against both mass tones', () => {
+    for (const c of [E.selected, E.clamped]) expect(contrastRatio(c, E.casing)).toBeGreaterThanOrEqual(NON_TEXT);
+    for (const bg of [MASS_COLOURS.toneA, MASS_COLOURS.toneB]) expect(contrastRatio(E.clamped, bg)).toBeGreaterThanOrEqual(NON_TEXT);
+  });
+
+  it('pill text reads on both pill backgrounds', () => {
+    for (const bg of [E.deltaPillBackground, E.boundaryPillBackground]) expect(contrastRatio(E.pillText, bg)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
+  });
+
+  it('purple is reserved for the guide and the snap pill: nothing in the highlight family is purple', () => {
+    const purple = SKETCH_COLOURS.guide.toLowerCase();
+    expect(purple).toBe('#6d28d9');
+    expect(SKETCH_COLOURS.snapPillBackground.toLowerCase()).toBe(purple);
+    for (const c of Object.values(E)) expect(c.toLowerCase()).not.toBe(purple);
+    const owners = [PARCEL_COLOURS, SKETCH_COLOURS, MASS_COLOURS, E, CLOSE_BUTTON].flatMap((o) => Object.entries(o).filter(([, v]) => v.toLowerCase() === purple).map(([k]) => k));
+    expect(owners.sort()).toEqual(['guide', 'snapPillBackground']);
+  });
+
+  it('hover, selected and clamped are not the outline, confirmed outline or guide colour', () => {
+    for (const c of [E.hover, E.selected, E.clamped]) for (const other of [SKETCH_COLOURS.line, SKETCH_COLOURS.confirmedLine, SKETCH_COLOURS.guide]) expect(c).not.toBe(other);
+  });
+
+  it('every colour literal in src comes from one place: theme.ts, and the CSS root variables', () => {
+    const files = (d: string): string[] => readdirSync(join(__dirname, d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    const offenders = files('.')
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f) && !f.endsWith('theme.ts'))
+      .filter((f) => /#[0-9a-fA-F]{6}\b|\brgba?\(/.test(readFileSync(f, 'utf8')));
+    expect(offenders).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EDGE_LABEL_INWARD_OFFSET_PX,
   EDGE_LABEL_SCREEN_OFFSET_PX,
+  EDGE_LABEL_TEXT_PX,
   edgeLabels,
   fitsOnScreen,
   formatEdgeM,
@@ -11,7 +13,7 @@ import {
   type ScreenProjector,
   type ScreenUnprojector,
 } from './edgeLabels';
-import { at, ORIGIN, ringAt } from './testGeo';
+import { at, ORIGIN, parcelRect, ringAt } from './testGeo';
 import { localProjector, type Metres } from './projection';
 
 const pts = (m: Metres[]) => ringAt(m);
@@ -266,5 +268,83 @@ describe('hiding labels on short screen edges', () => {
 
   it('drops everything when the edge collapses on screen (pitch)', () => {
     expect(visibleEdgeLabels([long], () => ({ x: 0, y: 0 }))).toEqual([]);
+  });
+});
+
+describe('edge label flip near the parcel boundary', () => {
+  const { project: toM, unproject: fromM } = localProjector(ORIGIN);
+  const K = 8;
+  const project: ScreenProjector = (p) => {
+    const [x, y] = toM(p);
+    return { x: x * K, y: -y * K };
+  };
+  const unproject: ScreenUnprojector = (p) => fromM([p.x / K, -p.y / K]);
+  const parcel = parcelRect(0, 0, 40, 30);
+  const inside = (p: [number, number]) => {
+    const [x, y] = toM(p);
+    return x > 0 && x < 40 && y > 0 && y < 30;
+  };
+  const place = (m: Metres[], g = parcel) => {
+    const ring = pts(m);
+    return { ring, labels: edgeLabels(ring, null, true), placed: placeEdgeLabels(edgeLabels(ring, null, true), ring, project, unproject, g) };
+  };
+
+  it('the inward offset is 0.9em', () => {
+    expect(EDGE_LABEL_INWARD_OFFSET_PX).toBeCloseTo(0.9 * EDGE_LABEL_TEXT_PX, 9);
+  });
+
+  it('flips the label of an edge 0.5 m from the boundary inside the ring and leaves the far ones outside', () => {
+    const { ring, placed } = place([[0.5, 10], [20, 10], [20, 20], [0.5, 20]]);
+    const text = edgeLabels(ring, null, true);
+    const left = text.findIndex((l) => l.from[0] === ring[3][0] && l.to[0] === ring[0][0]);
+    expect(placed).toHaveLength(4);
+    placed.forEach((p, i) => {
+      const [x, y] = toM(p.position);
+      const insideRing = x > 0.5 && x < 20 && y > 10 && y < 20;
+      expect(insideRing).toBe(i === left);
+      expect(!!p.flipped).toBe(i === left);
+    });
+  });
+
+  it('the flipped label sits 0.9em inside the edge, perpendicular to it', () => {
+    const { ring, placed } = place([[0.5, 10], [20, 10], [20, 20], [0.5, 20]]);
+    const leftIdx = placed.findIndex((p) => p.flipped);
+    const mid = project(at(0.5, 15));
+    const got = project(placed[leftIdx].position);
+    expect(got.x - mid.x).toBeCloseTo(EDGE_LABEL_INWARD_OFFSET_PX, 3);
+    expect(got.y - mid.y).toBeCloseTo(0, 3);
+    expect(ring).toHaveLength(4);
+  });
+
+  it('a ring well inside the parcel never flips', () => {
+    const { placed } = place([[10, 10], [30, 10], [30, 20], [10, 20]]);
+    expect(placed).toHaveLength(4);
+    expect(placed.some((p) => p.flipped)).toBe(false);
+    placed.forEach((p) => expect(inside(p.position)).toBe(true));
+  });
+
+  it('does not flip without a parcel, and an edge just over a metre from the boundary keeps its outward label', () => {
+    const ring = pts([[0.5, 10], [20, 10], [20, 20], [0.5, 20]]);
+    const labels = edgeLabels(ring, null, true);
+    expect(placeEdgeLabels(labels, ring, project, unproject).some((p) => p.flipped)).toBe(false);
+    const wide = place([[4, 10], [20, 10], [20, 20], [4, 20]]).placed;
+    expect(wide.some((p) => p.flipped)).toBe(false);
+  });
+
+  it('a label whose outward position would be beyond the boundary flips too', () => {
+    const { placed } = place([[0.05, 10], [20, 10], [20, 20], [0.05, 20]]);
+    expect(placed.filter((p) => p.flipped)).toHaveLength(1);
+  });
+
+  it('flipped labels use the 1.5px halo, others 2px, through the sketch features', async () => {
+    const { sketchCollection } = await import('../../map/sketch');
+    const { SKETCH_STYLE } = await import('../../theme');
+    const { defaultSuggestions } = await import('./mass');
+    const ring = pts([[0.5, 10], [20, 10], [20, 20], [0.5, 20]]);
+    const state = { kind: 'closed' as const, buildingType: 'x', mode: 'polyline' as const, ring, suggestions: defaultSuggestions(), confirmed: true };
+    const labels = sketchCollection(state, null, project, unproject, null, parcel).features.filter((f) => f.properties.role === 'edgelabel');
+    expect(labels.filter((f) => f.properties.flipped)).toHaveLength(1);
+    expect(SKETCH_STYLE.flippedLabelHaloWidth).toBe(1.5);
+    expect(SKETCH_STYLE.labelHaloWidth).toBe(2);
   });
 });

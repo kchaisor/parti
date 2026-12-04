@@ -1,10 +1,11 @@
 import type { FilterSpecification, GeoJSONSource, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
-import type { Position } from '../lib/geo';
+import type { PolygonGeometry, Position } from '../lib/geo';
 import { EDGE_LABEL_TEXT_PX, edgeLabels, placeEdgeLabels, visibleEdgeLabels, type ScreenProjector, type ScreenUnprojector } from '../lib/sketch/edgeLabels';
 import type { SketchState } from '../lib/sketch/state';
 import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { MASS_LAYER } from './mass';
+import { syncEdgeOverlay } from './edgeOverlay';
 import { removeSnapPill, showSnapPill } from './snapPill';
 
 export const SKETCH_SOURCE = 'sketch';
@@ -16,7 +17,7 @@ type Role = 'fill' | 'casing' | 'line' | 'live' | 'vertex' | 'edgelabel' | 'guid
 export type SnapView = Pick<OrthoSnap, 'kind' | 'edge'>;
 interface SketchFeature {
   type: 'Feature';
-  properties: { role: Role; text?: string; bearing?: number; live?: boolean; below?: boolean };
+  properties: { role: Role; text?: string; bearing?: number; live?: boolean; flipped?: boolean; confirmed?: boolean };
   geometry: { type: 'Polygon'; coordinates: Position[][] } | { type: 'LineString'; coordinates: Position[] } | { type: 'Point'; coordinates: Position };
 }
 interface SketchCollection {
@@ -30,12 +31,13 @@ function pushEdgeLabels(
   ring: Position[] | null,
   project?: ScreenProjector,
   unproject?: ScreenUnprojector,
+  parcel: PolygonGeometry | null = null,
 ): void {
-  const placed = project && unproject ? placeEdgeLabels(labels, ring, project, unproject) : project ? visibleEdgeLabels(labels, project) : labels;
+  const placed = project && unproject ? placeEdgeLabels(labels, ring, project, unproject, parcel) : project ? visibleEdgeLabels(labels, project) : labels;
   for (const l of placed) {
     features.push({
       type: 'Feature',
-      properties: { role: 'edgelabel', text: l.text, bearing: l.bearingDeg, live: l.live },
+      properties: { role: 'edgelabel', text: l.text, bearing: l.bearingDeg, live: l.live, flipped: !!l.flipped },
       geometry: { type: 'Point', coordinates: l.position },
     });
   }
@@ -58,14 +60,14 @@ export function basemapTextFont(layers: readonly StyleLayerLike[]): string[] | n
   return stacks.find((stack) => stack.every(isRegular)) ?? stacks[0] ?? null;
 }
 
-export function sketchCollection(state: SketchState, cursor: Position | null, project?: ScreenProjector, unproject?: ScreenUnprojector, snap: SnapView | null = null): SketchCollection {
+export function sketchCollection(state: SketchState, cursor: Position | null, project?: ScreenProjector, unproject?: ScreenUnprojector, snap: SnapView | null = null, parcel: PolygonGeometry | null = null): SketchCollection {
   const features: SketchFeature[] = [];
   if (state.kind === 'closed') {
     if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...state.ring, state.ring[0]]] } });
     const outline: SketchFeature['geometry'] = { type: 'LineString', coordinates: [...state.ring, state.ring[0]] };
     if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: outline });
-    features.push({ type: 'Feature', properties: { role: 'line' }, geometry: outline });
-    pushEdgeLabels(features, edgeLabels(state.ring, null, true), state.ring, project, unproject);
+    features.push({ type: 'Feature', properties: state.confirmed ? { role: 'line', confirmed: true } : { role: 'line' }, geometry: outline });
+    pushEdgeLabels(features, edgeLabels(state.ring, null, true), state.ring, project, unproject, parcel);
   }
   if (state.kind === 'drawing') {
     if (state.points.length > 1) {
@@ -132,7 +134,7 @@ export function addSketchLayers(map: MapLibreMap): void {
     source: SKETCH_SOURCE,
     filter: role('line'),
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': SKETCH_COLOURS.line, 'line-width': SKETCH_STYLE.lineWidth },
+    paint: { 'line-color': ['case', ['==', ['get', 'confirmed'], true], SKETCH_COLOURS.confirmedLine, SKETCH_COLOURS.line], 'line-width': SKETCH_STYLE.lineWidth },
   });
   add({
     id: 'sketch-live-casing',
@@ -182,7 +184,7 @@ export function addSketchLayers(map: MapLibreMap): void {
       paint: {
         'text-color': SKETCH_COLOURS.labelText,
         'text-halo-color': SKETCH_COLOURS.labelHalo,
-        'text-halo-width': SKETCH_STYLE.labelHaloWidth,
+        'text-halo-width': ['case', ['==', ['get', 'flipped'], true], SKETCH_STYLE.flippedLabelHaloWidth, SKETCH_STYLE.labelHaloWidth],
         'text-halo-blur': SKETCH_STYLE.labelHaloBlur,
       },
     });
@@ -192,7 +194,7 @@ export function addSketchLayers(map: MapLibreMap): void {
 export const sketchFillOpacity = (state: SketchState) =>
   state.kind === 'closed' && state.confirmed ? SKETCH_STYLE.confirmedFillOpacity : SKETCH_STYLE.fillOpacity;
 
-export function setSketchData(map: MapLibreMap, state: SketchState, cursor: Position | null, snap: SnapView | null = null): void {
+export function setSketchData(map: MapLibreMap, state: SketchState, cursor: Position | null, snap: SnapView | null = null, parcel: PolygonGeometry | null = null): void {
   if (map.getLayer(FILL_LAYER)) map.setPaintProperty(FILL_LAYER, 'fill-opacity', sketchFillOpacity(state));
   (map.getSource(SKETCH_SOURCE) as GeoJSONSource | undefined)?.setData(
     sketchCollection(
@@ -204,9 +206,11 @@ export function setSketchData(map: MapLibreMap, state: SketchState, cursor: Posi
         return [ll.lng, ll.lat];
       },
       snap,
+      parcel,
     ),
   );
   syncSnapPill(map, state, cursor, snap);
+  syncEdgeOverlay(map, state);
 }
 
 export function syncSnapPill(map: MapLibreMap, state: SketchState, cursor: Position | null, snap: SnapView | null): void {

@@ -1,5 +1,6 @@
 import type { PolygonGeometry, Position } from '../lib/geo';
 import { hasModifier, isPrimaryButton, startsPull } from '../lib/sketch/keys';
+import { edgeResizeCursor } from '../lib/sketch/edgeScreen';
 import { canPushPullEdge, hitTestEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
 import { EDGE_HIT_RADIUS_PX } from '../lib/sketch/tolerances';
@@ -21,7 +22,13 @@ interface HighlightCollection {
   features: HighlightFeature[];
 }
 
-export const toneColourExpression = ['match', ['get', 'tone'], 'clamped', EDGE_HIGHLIGHT_COLOURS.clamped, 'hover', EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected];
+const byTone = (hover: unknown, selected: unknown, clamped: unknown) => ['match', ['get', 'tone'], 'clamped', clamped, 'hover', hover, selected];
+
+export const toneColourExpression = byTone(EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected, EDGE_HIGHLIGHT_COLOURS.clamped);
+export const toneWidthExpression = byTone(EDGE_HIGHLIGHT_STYLE.hoverWidth, EDGE_HIGHLIGHT_STYLE.selectedWidth, EDGE_HIGHLIGHT_STYLE.clampedWidth);
+export const toneOpacityExpression = byTone(EDGE_HIGHLIGHT_STYLE.hoverOpacity, EDGE_HIGHLIGHT_STYLE.lineOpacity, EDGE_HIGHLIGHT_STYLE.lineOpacity);
+export const casingWidthExpression = byTone(0, EDGE_HIGHLIGHT_STYLE.casingWidth, EDGE_HIGHLIGHT_STYLE.casingWidth);
+export const casingOpacityExpression = byTone(0, EDGE_HIGHLIGHT_STYLE.casingOpacity, EDGE_HIGHLIGHT_STYLE.casingOpacity);
 
 export function edgeHighlightCollection(state: SketchState, hover: number | null): HighlightCollection {
   const features: HighlightFeature[] = [];
@@ -69,7 +76,7 @@ export function addPullEdgeLayers(map: Layered): void {
       type: 'line',
       source: EDGE_HIGHLIGHT_SOURCE,
       layout: { 'line-cap': 'round' },
-      paint: { 'line-color': EDGE_HIGHLIGHT_COLOURS.casing, 'line-width': EDGE_HIGHLIGHT_STYLE.casingWidth, 'line-opacity': EDGE_HIGHLIGHT_STYLE.casingOpacity },
+      paint: { 'line-color': EDGE_HIGHLIGHT_COLOURS.casing, 'line-width': casingWidthExpression, 'line-opacity': casingOpacityExpression },
     });
   }
   if (!map.getLayer(EDGE_HIGHLIGHT_LAYER)) {
@@ -78,7 +85,7 @@ export function addPullEdgeLayers(map: Layered): void {
       type: 'line',
       source: EDGE_HIGHLIGHT_SOURCE,
       layout: { 'line-cap': 'round' },
-      paint: { 'line-color': toneColourExpression, 'line-width': EDGE_HIGHLIGHT_STYLE.lineWidth },
+      paint: { 'line-color': toneColourExpression, 'line-width': toneWidthExpression, 'line-opacity': toneOpacityExpression },
     });
   }
 }
@@ -119,10 +126,19 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
     const s = editable();
     if (!s || (hover !== null && hover >= s.ring.length)) hover = null;
     setEdgeHighlight(map, getState(), pulling ? null : hover);
-    if (s || pulling) map.getCanvas().style.cursor = pulling ? 'grabbing' : hover !== null ? 'grab' : '';
+    applyCursor();
+  };
+  const applyCursor = () => {
+    const s = editable();
+    if (!s && !pulling) return;
+    const hovered = s && hover !== null ? edgeResizeCursor(s.ring.map((p) => map.project(p)), hover) : null;
+    map.getCanvas().style.cursor = pulling ? 'grabbing' : hovered ?? '';
   };
   const setHover = (next: number | null) => {
-    if (next === hover) return;
+    if (next === hover) {
+      if (next !== null) applyCursor();
+      return;
+    }
     hover = next;
     sync();
   };

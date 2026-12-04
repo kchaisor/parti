@@ -24,5 +24,6 @@ export const PUSH_PULL_PARALLEL_MIN_SIN = 0.02;
 export const PUSH_PULL_BISECTION_PASSES = 60;
 export const PUSH_PULL_BOUNDARY_CLEARANCE_M = 0.02;
 export const PUSH_PULL_BOUNDARY_TOLERANCE_M = 1e-4;
-export const EDGE_HIT_RADIUS_PX = 10;
+export const EDGE_HIT_RADIUS_PX = 12;
 export const EDGE_HIT_MIN_LENGTH_PX = 0.5;
+export const EDGE_LABEL_FLIP_DISTANCE_M = 1;

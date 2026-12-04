@@ -109,7 +109,7 @@ function insideOuter(m: Metres[], outer: Metres[], clearanceM: number): boolean 
   return true;
 }
 
-function outersOf(parcel: PolygonGeometry, project: (p: Position) => Metres): Metres[][] {
+export function outersOf(parcel: PolygonGeometry, project: (p: Position) => Metres): Metres[][] {
   const polygons = parcel.type === 'Polygon' ? [parcel.coordinates as number[][][]] : (parcel.coordinates as number[][][][]);
   return polygons.map((poly) => poly[0].map((c) => project([c[0], c[1]])));
 }

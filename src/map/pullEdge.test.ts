@@ -10,7 +10,7 @@ import { ORIGIN } from '../lib/sketch/testGeo';
 import { massCollection } from './mass';
 import { attachRhinoNav, type NavMapHost } from './rhinoNav';
 import { sketchCollection } from './sketch';
-import { EDGE_HIGHLIGHT_CASING_LAYER, EDGE_HIGHLIGHT_LAYER, EDGE_HIGHLIGHT_SOURCE, addPullEdgeLayers, attachPullEdge, edgeHighlightCollection, toneColourExpression, type PullMap } from './pullEdge';
+import { EDGE_HIGHLIGHT_CASING_LAYER, EDGE_HIGHLIGHT_LAYER, EDGE_HIGHLIGHT_SOURCE, addPullEdgeLayers, attachPullEdge, casingOpacityExpression, casingWidthExpression, edgeHighlightCollection, toneColourExpression, toneOpacityExpression, toneWidthExpression, type PullMap } from './pullEdge';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
 import { PUSH_PULL_BOUNDARY_CLEARANCE_M } from '../lib/sketch/tolerances';
 
@@ -217,13 +217,33 @@ describe('attachPullEdge: hover', () => {
   it('shows a grab cursor and a hover highlight over an edge, and restores both on leave', () => {
     const h = setup();
     h.hover(rightEdgeScreen.x + 4, rightEdgeScreen.y);
-    expect(h.canvas.style.cursor).toBe('grab');
+    expect(h.canvas.style.cursor).toBe('ew-resize');
     const last = () => h.source.setData.mock.calls.at(-1)![0] as ReturnType<typeof edgeHighlightCollection>;
     expect(last().features).toHaveLength(1);
     expect(last().features[0].properties).toMatchObject({ tone: 'hover', edge: 1 });
     h.hover(rightEdgeScreen.x + 100, rightEdgeScreen.y);
     expect(h.canvas.style.cursor).toBe('');
     expect(last().features).toHaveLength(0);
+  });
+
+  it('the hover cursor follows the edge normal: ew-resize on the vertical side edges, ns-resize on the horizontal ones', () => {
+    const h = setup();
+    const bottom = toScreen(at(10, 0));
+    const top = toScreen(at(10, 10));
+    const left = toScreen(at(0, 5));
+    h.hover(rightEdgeScreen.x, rightEdgeScreen.y);
+    expect(h.canvas.style.cursor).toBe('ew-resize');
+    h.hover(left.x, left.y);
+    expect(h.canvas.style.cursor).toBe('ew-resize');
+    h.hover(bottom.x, bottom.y);
+    expect(h.canvas.style.cursor).toBe('ns-resize');
+    h.hover(top.x, top.y);
+    expect(h.canvas.style.cursor).toBe('ns-resize');
+  });
+
+  it('hover shows no casing: the hover feature gets zero casing width and opacity from the layer expressions', () => {
+    expect(casingWidthExpression).toEqual(['match', ['get', 'tone'], 'clamped', EDGE_HIGHLIGHT_STYLE.casingWidth, 'hover', 0, EDGE_HIGHLIGHT_STYLE.casingWidth]);
+    expect(casingOpacityExpression).toEqual(['match', ['get', 'tone'], 'clamped', EDGE_HIGHLIGHT_STYLE.casingOpacity, 'hover', 0, EDGE_HIGHLIGHT_STYLE.casingOpacity]);
   });
 
   it('does not hover with a modifier held, before Confirm, or touch the cursor when not editable', () => {
@@ -328,7 +348,9 @@ describe('edge highlight data', () => {
 
   it('the colour expression maps each tone to its own theme colour', () => {
     expect(toneColourExpression).toEqual(['match', ['get', 'tone'], 'clamped', EDGE_HIGHLIGHT_COLOURS.clamped, 'hover', EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected]);
-    expect(new Set([EDGE_HIGHLIGHT_COLOURS.clamped, EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected]).size).toBe(3);
+    expect(toneWidthExpression).toEqual(['match', ['get', 'tone'], 'clamped', 4, 'hover', 3, 4]);
+    expect(toneOpacityExpression).toEqual(['match', ['get', 'tone'], 'clamped', 1, 'hover', 0.5, 1]);
+    expect(EDGE_HIGHLIGHT_COLOURS.clamped).not.toBe(EDGE_HIGHLIGHT_COLOURS.selected);
   });
 });
 
@@ -345,7 +367,7 @@ describe('addPullEdgeLayers', () => {
     };
   }
 
-  it('adds a white casing under a 3px line, both on top, idempotently', () => {
+  it('adds a data-driven white casing under a data-driven line, both on top, idempotently', () => {
     const map = layered();
     addPullEdgeLayers(map);
     addPullEdgeLayers(map);
@@ -354,8 +376,10 @@ describe('addPullEdgeLayers', () => {
     expect(map.addLayer.mock.calls.every((c) => c.length === 1)).toBe(true);
     const [casing, line] = map.layers;
     expect(casing.paint['line-color']).toBe('#FFFFFF');
-    expect(casing.paint['line-width']).toBe(EDGE_HIGHLIGHT_STYLE.casingWidth);
-    expect(line.paint['line-width']).toBe(3);
+    expect(casing.paint['line-width']).toBe(casingWidthExpression);
+    expect(casing.paint['line-opacity']).toBe(casingOpacityExpression);
+    expect(line.paint['line-width']).toBe(toneWidthExpression);
+    expect(line.paint['line-opacity']).toBe(toneOpacityExpression);
     expect(line.paint['line-color']).toBe(toneColourExpression);
     expect(EDGE_HIGHLIGHT_SOURCE).toBe('edge-highlight');
   });

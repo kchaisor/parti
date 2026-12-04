@@ -9,7 +9,7 @@ import type { Footprint } from './lib/sketch/clip';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
@@ -411,5 +411,76 @@ describe('Mass stat row', () => {
     const pre = renderToString(createElement(SketchPanel, { state: { ...state, confirmed: false } as SketchState, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
     expect(pre).toContain('untrimmed-area');
     expect(pre).toMatch(/Footprint(<!-- -->)? \(trimmed\)/);
+  });
+});
+
+describe('building type row', () => {
+  const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+  const closed = { kind: 'closed', buildingType: 'multi-storey-apartment', mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
+  const html = panel(closed);
+  const row = html.match(/<div class="type-row" data-testid="building-type">(.*?)<\/strong><\/div>/s)?.[1] ?? '';
+
+  it('puts the caption and the change and details links on one row, with the value on the next line', () => {
+    const caption = row.match(/<div class="type-caption">(.*?)<\/div>/s)?.[1] ?? '';
+    expect(caption).toMatch(/^<span class="muted">Building type<\/span><span class="type-actions">/);
+    expect(caption).toContain('data-testid="change-type"');
+    expect(caption).toContain('data-testid="notes-toggle"');
+    expect(caption.indexOf('change-type')).toBeLessThan(caption.indexOf('notes-toggle'));
+    expect(caption).not.toContain('<strong');
+    expect(row).toMatch(/<\/div><strong class="type-value"/);
+    expect(html).toContain('data-testid="building-type"');
+  });
+
+  it('shows the value in its own strong element, never inside the caption row', () => {
+    expect(html).toMatch(/<strong class="type-value">[^<]+<\/strong>/);
+  });
+
+  it('styles the caption as a space-between flex row and the value as 14px semibold on one line', () => {
+    expect(css).toMatch(/\.type-caption\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;/s);
+    expect(css).toMatch(/\.type-value\s*\{[^}]*display:\s*block;[^}]*font-size:\s*14px;[^}]*font-weight:\s*600;[^}]*white-space:\s*nowrap;/s);
+    expect(css).toMatch(/\.muted\s*\{[^}]*font-size:\s*12px;/s);
+  });
+});
+
+describe('measure basis line', () => {
+  const closed = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: false } as SketchState;
+  const drawing = { kind: 'drawing', buildingType: TYPE, mode: 'polyline', points: ringAt([[10, 10], [20, 10], [20, 20]]) } as SketchState;
+  const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+
+  it('is present under the rows whenever the measure block is shown, with notes collapsed or open', () => {
+    for (const state of [closed, drawing]) {
+      const html = panel(state);
+      expect(html).toContain('data-testid="measure"');
+      expect(html).toMatch(/<\/dl><p class="muted" data-testid="measure-basis">Measured along the street edge<\/p>/);
+    }
+    const open = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: true, onToggleNotes: () => {} }));
+    expect(open).toContain('data-testid="measure-basis"');
+    expect(MEASURE_BASIS_COPY).toBe('Measured along the street edge');
+  });
+
+  it('is absent when there is no measure block', () => {
+    const html = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure: null, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    expect(html).not.toContain('measure-basis');
+  });
+
+  it('is 12px secondary via the muted class', () => {
+    expect(css).toMatch(/\.muted\s*\{[^}]*color:\s*var\(--muted\);[^}]*font-size:\s*12px;/s);
+  });
+});
+
+describe('GFA row spacing', () => {
+  const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+
+  it('leaves 16px from the mass numbers to the footer divider when no note follows, and changes no footer padding', () => {
+    expect(css).toMatch(/dl\[data-testid='mass'\]:last-child\s*\{[^}]*margin-bottom:\s*14px;/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*4px 14px 2px;/s);
+    expect(css).toMatch(/\.panel-actions\s*\{[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid #E3E6EA;/s);
+  });
+
+  it('puts the mass block last in the suggestions when the notes paragraph is hidden', () => {
+    const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
+    const fp: Footprint = { kind: 'ok', rings: [ring], areaM2: 600, untrimmedAreaM2: 600, trimmed: false };
+    const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    expect(html).toMatch(/data-testid="gfa"[^>]*>[^<]*<\/dd><\/div><\/dl><\/div>/);
   });
 });

@@ -281,8 +281,11 @@ describe('hitTestEdge', () => {
     expect(hitTestEdge(square, { x: 50, y: 4 }, EDGE_HIT_RADIUS_PX)).toBe(0);
     expect(hitTestEdge(square, { x: 96, y: 50 }, EDGE_HIT_RADIUS_PX)).toBe(1);
     expect(hitTestEdge(square, { x: 50, y: 50 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-    expect(hitTestEdge(square, { x: 50, y: 11 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-    expect(hitTestEdge(square, { x: 50, y: 11 }, 12)).toBe(0);
+    expect(EDGE_HIT_RADIUS_PX).toBe(12);
+    expect(hitTestEdge(square, { x: 50, y: 11 }, EDGE_HIT_RADIUS_PX)).toBe(0);
+    expect(hitTestEdge(square, { x: 50, y: 12 }, EDGE_HIT_RADIUS_PX)).toBe(0);
+    expect(hitTestEdge(square, { x: 50, y: 12.5 }, EDGE_HIT_RADIUS_PX)).toBeNull();
+    expect(hitTestEdge(square, { x: 50, y: -13 }, EDGE_HIT_RADIUS_PX)).toBeNull();
   });
 
   it('nearest wins near a corner', () => {

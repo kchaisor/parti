@@ -1,10 +1,12 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { storeyBlocks } from '../lib/sketch/mass';
+import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
 import { MASS_COLOURS, MASS_STYLE } from '../theme';
 
 export const MASS_SOURCE = 'mass';
 export const MASS_LAYER = 'mass-extrusion';
+export const MASS_PLAN_SOURCE = 'mass-plan';
+export const MASS_PLAN_LAYER = 'mass-plan-fill';
 
 interface MassFeature {
   type: 'Feature';
@@ -28,8 +30,61 @@ export function massCollection(rings: Position[][] | null, storeys: number, floo
   return { type: 'FeatureCollection', features };
 }
 
-export function addMassLayers(map: MapLibreMap): void {
+interface PlanFeature {
+  type: 'Feature';
+  properties: { tone: 0 | 1 };
+  geometry: { type: 'Polygon'; coordinates: Position[][] };
+}
+
+export function massPlanCollection(rings: Position[][] | null, storeys: number, floorHeightM: number): { type: 'FeatureCollection'; features: PlanFeature[] } {
+  const features = !validStoreys(storeys) || !validFloorHeight(floorHeightM)
+    ? []
+    : (rings ?? []).map((ring): PlanFeature => ({
+        type: 'Feature',
+        properties: { tone: topStoreyTone(storeys) },
+        geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+      }));
+  return { type: 'FeatureCollection', features };
+}
+
+export const isPlanPitch = (pitchDeg: number) => pitchDeg < MASS_STYLE.planPitchDeg;
+
+interface MassViewMap {
+  getPitch(): number;
+  getLayer(id: string): unknown;
+  setLayoutProperty(id: string, name: string, value: unknown): unknown;
+  on(type: 'pitch', fn: () => void): unknown;
+  off(type: 'pitch', fn: () => void): unknown;
+}
+
+export function syncMassView(map: MassViewMap): void {
+  const plan = isPlanPitch(map.getPitch());
+  if (map.getLayer(MASS_LAYER)) map.setLayoutProperty(MASS_LAYER, 'visibility', plan ? 'none' : 'visible');
+  if (map.getLayer(MASS_PLAN_LAYER)) map.setLayoutProperty(MASS_PLAN_LAYER, 'visibility', plan ? 'visible' : 'none');
+}
+
+export function attachMassView(map: MassViewMap): () => void {
+  const sync = () => syncMassView(map);
+  sync();
+  map.on('pitch', sync);
+  return () => map.off('pitch', sync);
+}
+
+export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   if (!map.getSource(MASS_SOURCE)) map.addSource(MASS_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  if (!map.getSource(MASS_PLAN_SOURCE)) map.addSource(MASS_PLAN_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  if (!map.getLayer(MASS_PLAN_LAYER)) {
+    map.addLayer(
+      {
+        id: MASS_PLAN_LAYER,
+        type: 'fill',
+        source: MASS_PLAN_SOURCE,
+        layout: { visibility: 'none' },
+        paint: { 'fill-color': ['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA], 'fill-opacity': MASS_STYLE.planFillOpacity, 'fill-antialias': false },
+      },
+      planBeforeId && map.getLayer(planBeforeId) ? planBeforeId : undefined,
+    );
+  }
   if (map.getLayer(MASS_LAYER)) return;
   map.addLayer({
     id: MASS_LAYER,
@@ -47,4 +102,5 @@ export function addMassLayers(map: MapLibreMap): void {
 
 export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number): void {
   (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, storeys, floorHeightM));
+  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanCollection(rings, storeys, floorHeightM));
 }

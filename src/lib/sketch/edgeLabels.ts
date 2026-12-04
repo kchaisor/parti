@@ -1,6 +1,10 @@
-import type { Position } from '../geo';
+import type { PolygonGeometry, Position } from '../geo';
+import { insideRing } from './clip';
+import { pointSegmentDistance } from './measure';
 import { localProjector } from './projection';
-import { MIN_EDGE_M } from './tolerances';
+import { outersOf } from './pushPull';
+import { signedAreaPx } from './edgeScreen';
+import { EDGE_LABEL_FLIP_DISTANCE_M, MIN_EDGE_M } from './tolerances';
 
 export const EDGE_LABEL_TEXT_PX = 12;
 export const EDGE_LABEL_CHAR_EM = 0.6;
@@ -9,6 +13,7 @@ export const EDGE_LABEL_STROKE_PX = 3;
 export const EDGE_LABEL_GAP_PX = 6;
 export const EDGE_LABEL_HALO_PX = 2;
 export const EDGE_LABEL_SCREEN_OFFSET_PX = EDGE_LABEL_STROKE_PX / 2 + EDGE_LABEL_GAP_PX + EDGE_LABEL_HALO_PX + EDGE_LABEL_TEXT_PX / 2;
+export const EDGE_LABEL_INWARD_OFFSET_PX = 0.9 * EDGE_LABEL_TEXT_PX;
 
 export interface EdgeLabel {
   position: Position;
@@ -18,9 +23,15 @@ export interface EdgeLabel {
   bearingDeg: number;
   live: boolean;
   text: string;
+  flipped?: boolean;
 }
 
 export const formatEdgeM = (m: number) => `${m.toFixed(1)} m`;
+
+export function formatDeltaM(m: number): string {
+  const tenths = Math.round(Math.abs(m) * 10) / 10;
+  return `${m < 0 && tenths > 0 ? '\u2212' : '+'}${tenths.toFixed(1)} m`;
+}
 
 export function uprightBearingDeg(dxEast: number, dyNorth: number): number {
   let deg = (Math.atan2(-dyNorth, dxEast) * 180) / Math.PI;
@@ -41,36 +52,41 @@ export function fitsOnScreen(label: EdgeLabel, project: ScreenProjector): boolea
 
 export const visibleEdgeLabels = (labels: EdgeLabel[], project: ScreenProjector) => labels.filter((l) => fitsOnScreen(l, project));
 
-interface ScreenPoint {
-  x: number;
-  y: number;
-}
-
-function signedAreaPx(p: ScreenPoint[]): number {
-  let sum = 0;
-  for (let i = 0; i < p.length; i++) {
-    const a = p[i];
-    const b = p[(i + 1) % p.length];
-    sum += a.x * b.y - b.x * a.y;
-  }
-  return sum / 2;
-}
+type ScreenPoint = { x: number; y: number };
 
 export type ScreenUnprojector = (p: ScreenPoint) => Position;
 
-export function placeEdgeLabels(labels: EdgeLabel[], ring: Position[] | null, project: ScreenProjector, unproject: ScreenUnprojector): EdgeLabel[] {
-  const leftIsOutward = ring === null || ring.length < 3 || signedAreaPx(ring.map(project)) >= 0;
-  const sign = leftIsOutward ? 1 : -1;
+function clearOfBoundary(at: Position, parcel: PolygonGeometry, project: (p: Position) => [number, number]): boolean {
+  const p = project(at);
+  const outers = outersOf(parcel, project);
+  if (!outers.some((outer) => insideRing(p, outer))) return false;
+  return outers.every((outer) => outer.every((a, i) => pointSegmentDistance(p, [a, outer[(i + 1) % outer.length]]) >= EDGE_LABEL_FLIP_DISTANCE_M));
+}
+
+export function placeEdgeLabels(
+  labels: EdgeLabel[],
+  ring: Position[] | null,
+  project: ScreenProjector,
+  unproject: ScreenUnprojector,
+  parcel: PolygonGeometry | null = null,
+): EdgeLabel[] {
+  const closed = ring !== null && ring.length >= 3;
+  const ringScreen = closed ? ring.map(project) : null;
+  const local = closed ? localProjector(ring[0]).project : null;
   const out: EdgeLabel[] = [];
   for (const l of visibleEdgeLabels(labels, project)) {
     const a = project(l.from);
     const b = project(l.to);
     const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const sign = ringScreen === null || signedAreaPx(ringScreen) >= 0 ? 1 : -1;
     const nx = ((b.y - a.y) / len) * sign;
     const ny = (-(b.x - a.x) / len) * sign;
-    const x = (a.x + b.x) / 2 + nx * EDGE_LABEL_SCREEN_OFFSET_PX;
-    const y = (a.y + b.y) / 2 + ny * EDGE_LABEL_SCREEN_OFFSET_PX;
-    out.push({ ...l, position: unproject({ x, y }) });
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const outside = unproject({ x: mx + nx * EDGE_LABEL_SCREEN_OFFSET_PX, y: my + ny * EDGE_LABEL_SCREEN_OFFSET_PX });
+    const flip = parcel !== null && local !== null && !clearOfBoundary(outside, parcel, local);
+    const position = flip ? unproject({ x: mx - nx * EDGE_LABEL_INWARD_OFFSET_PX, y: my - ny * EDGE_LABEL_INWARD_OFFSET_PX }) : outside;
+    out.push(flip ? { ...l, position, flipped: true } : { ...l, position });
   }
   return out;
 }

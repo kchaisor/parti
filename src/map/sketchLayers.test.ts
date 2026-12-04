@@ -55,7 +55,7 @@ describe('addSketchLayers', () => {
       'text-allow-overlap': true,
       'text-ignore-placement': true,
     });
-    expect(labels[0].paint).toMatchObject({ 'text-halo-color': SKETCH_COLOURS.labelHalo, 'text-halo-width': SKETCH_STYLE.labelHaloWidth, 'text-halo-blur': SKETCH_STYLE.labelHaloBlur });
+    expect(labels[0].paint).toMatchObject({ 'text-halo-color': SKETCH_COLOURS.labelHalo, 'text-halo-width': ['case', ['==', ['get', 'flipped'], true], SKETCH_STYLE.flippedLabelHaloWidth, SKETCH_STYLE.labelHaloWidth], 'text-halo-blur': SKETCH_STYLE.labelHaloBlur });
     expect(SKETCH_STYLE.labelHaloWidth).toBeGreaterThanOrEqual(2);
     expect(labels[0].layout).toMatchObject({ 'text-size': 12, 'text-keep-upright': true });
     expect(JSON.stringify(labels[0].paint)).toContain(SKETCH_COLOURS.labelText);
@@ -205,7 +205,7 @@ describe('sketch layer styling', () => {
   });
 
   it('draws the outline as one 2px red line, and the live preview as a 2px red dashed line over a 4px white casing at 0.9', () => {
-    expect(paintOf('sketch-line')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2 });
+    expect(paintOf('sketch-line')).toMatchObject({ 'line-color': ['case', ['==', ['get', 'confirmed'], true], '#5B6573', '#C62828'], 'line-width': 2 });
     expect(paintOf('sketch-live')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2, 'line-dasharray': [2, 1.5] });
     expect(paintOf('sketch-live-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': 4, 'line-opacity': 0.9 });
   });
