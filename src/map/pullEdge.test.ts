@@ -12,6 +12,7 @@ import { attachRhinoNav, type NavMapHost } from './rhinoNav';
 import { sketchCollection } from './sketch';
 import { EDGE_HIGHLIGHT_CASING_LAYER, EDGE_HIGHLIGHT_LAYER, EDGE_HIGHLIGHT_SOURCE, addPullEdgeLayers, attachPullEdge, edgeHighlightCollection, toneColourExpression, type PullMap } from './pullEdge';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
+import { PUSH_PULL_BOUNDARY_CLEARANCE_M } from '../lib/sketch/tolerances';
 
 const TYPE = BUILDING_TYPES[0].id;
 const rectPts = [at(0, 0), at(20, 0), at(20, 10), at(0, 10)];
@@ -197,7 +198,7 @@ describe('attachPullEdge: during and after a pull', () => {
     h.down(rightEdgeScreen.x, rightEdgeScreen.y);
     h.winMove(rightEdgeScreen.x + 5000, rightEdgeScreen.y);
     expect(h.state.pull).toMatchObject({ clamped: 'boundary' });
-    expect(h.state.pull!.offsetM).toBeCloseTo(20, 2);
+    expect(h.state.pull!.offsetM).toBeCloseTo(20 - PUSH_PULL_BOUNDARY_CLEARANCE_M, 3);
   });
 
   it('detach removes every listener and releases drag pan mid-pull', () => {

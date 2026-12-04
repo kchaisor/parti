@@ -1,12 +1,13 @@
 import type { PolygonGeometry, Position } from '../geo';
 import { insideRing, selfIntersects, signedAreaM } from './clip';
-import { pointSegmentDistance } from './measure';
+import { segmentDistance } from './measure';
 import { localProjector, type Metres } from './projection';
 import {
   EDGE_HIT_MIN_LENGTH_PX,
   MIN_OUTLINE_AREA_M2,
   MIN_PUSH_PULL_EDGE_M,
   PUSH_PULL_BISECTION_PASSES,
+  PUSH_PULL_BOUNDARY_CLEARANCE_M,
   PUSH_PULL_BOUNDARY_TOLERANCE_M,
   PUSH_PULL_PARALLEL_MIN_SIN,
 } from './tolerances';
@@ -94,26 +95,15 @@ function validRing(before: Metres[], after: Metres[], i: number, areaBefore: num
   return !selfIntersects(after);
 }
 
-function side(c: Metres, d: Metres, p: Metres): number {
-  const len = length(minus(d, c));
-  return len > 0 ? cross2(minus(d, c), minus(p, c)) / len : 0;
-}
+// A ring the clamp just produced sits within round-off of the clearance, and unproject then project can nudge it under; the "already inside" test gives that much slack.
+const HELD_CLEARANCE_M = PUSH_PULL_BOUNDARY_CLEARANCE_M - PUSH_PULL_BOUNDARY_TOLERANCE_M;
 
-function properlyCross(a: Metres, b: Metres, c: Metres, d: Metres): boolean {
-  const tol = PUSH_PULL_BOUNDARY_TOLERANCE_M;
-  const opposite = (x: number, y: number) => (x > tol && y < -tol) || (x < -tol && y > tol);
-  return opposite(side(c, d, a), side(c, d, b)) && opposite(side(a, b, c), side(a, b, d));
-}
-
-function insideOuter(m: Metres[], outer: Metres[]): boolean {
-  const onOrIn = (p: Metres) =>
-    insideRing(p, outer) || outer.some((q, k) => pointSegmentDistance(p, [q, outer[(k + 1) % outer.length]]) <= PUSH_PULL_BOUNDARY_TOLERANCE_M);
-  if (!m.every(onOrIn)) return false;
+function insideOuter(m: Metres[], outer: Metres[], clearanceM: number): boolean {
+  if (!m.every((p) => insideRing(p, outer))) return false;
   for (let k = 0; k < m.length; k++) {
-    const a = m[k];
-    const b = m[(k + 1) % m.length];
+    const edge: [Metres, Metres] = [m[k], m[(k + 1) % m.length]];
     for (let j = 0; j < outer.length; j++) {
-      if (properlyCross(a, b, outer[j], outer[(j + 1) % outer.length])) return false;
+      if (segmentDistance(edge, [outer[j], outer[(j + 1) % outer.length]]) < clearanceM) return false;
     }
   }
   return true;
@@ -128,7 +118,7 @@ export function ringInsideParcel(ring: Position[], parcel: PolygonGeometry): boo
   if (ring.length < 3) return false;
   const { project } = localProjector(ring[0]);
   const m = ring.map(project);
-  return outersOf(parcel, project).some((outer) => insideOuter(m, outer));
+  return outersOf(parcel, project).some((outer) => insideOuter(m, outer, HELD_CLEARANCE_M));
 }
 
 function largestPassing(hi: number, passes: (t: number) => boolean): number {
@@ -166,9 +156,9 @@ export function pushPullEdge(ring: Position[], i: number, offsetM: number, parce
     const outers = outersOf(parcel, project);
     const fits = (x: number) => {
       const r = build(x);
-      return r !== null && outers.some((o) => insideOuter(r, o));
+      return r !== null && outers.some((o) => insideOuter(r, o, PUSH_PULL_BOUNDARY_CLEARANCE_M));
     };
-    if (!outers.some((o) => insideOuter(m, o))) {
+    if (!outers.some((o) => insideOuter(m, o, HELD_CLEARANCE_M))) {
       t = 0;
       clamped = 'boundary';
     } else if (!fits(t)) {

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Position } from '../geo';
+import type { PolygonGeometry, Position } from '../geo';
 import { selfIntersects, signedAreaM } from './clip';
 import { localProjector, type Metres } from './projection';
+import { measureSketch } from './measure';
 import { canPushPullEdge, edgeNormalOutward, hitTestEdge, pushPullEdge, ringInsideParcel, signedOffsetAlongNormalM } from './pushPull';
 import { at, ORIGIN, parcelRect, ringAt } from './testGeo';
 import { rng } from './testShapes';
-import { EDGE_HIT_RADIUS_PX, MIN_OUTLINE_AREA_M2, MIN_PUSH_PULL_EDGE_M } from './tolerances';
+import { EDGE_HIT_RADIUS_PX, MIN_OUTLINE_AREA_M2, MIN_PUSH_PULL_EDGE_M, PUSH_PULL_BOUNDARY_CLEARANCE_M } from './tolerances';
 
 const { project } = localProjector(ORIGIN);
 const metres = (ring: Position[], origin: Position = ORIGIN): Metres[] => ring.map(localProjector(origin).project);
@@ -160,7 +161,7 @@ describe('parcel boundary clamp', () => {
   it('stops an outward pull where the new edge reaches the boundary', () => {
     const r = pushPullEdge(small, 1, 100, parcel)!;
     expect(r.clamped).toBe('boundary');
-    expect(r.offsetM).toBeCloseTo(18, 2);
+    expect(r.offsetM).toBeCloseTo(18 - PUSH_PULL_BOUNDARY_CLEARANCE_M, 3);
     expect(ringInsideParcel(r.ring, parcel)).toBe(true);
     const over = pushPullEdge(small, 1, 18.5, null)!;
     expect(ringInsideParcel(over.ring, parcel)).toBe(false);
@@ -216,9 +217,60 @@ describe('parcel boundary clamp', () => {
 
   it('a ring flush with the boundary can be pulled inward and holds at 0 outward', () => {
     const flush = ringAt([[-5, -5], [10, -5], [10, 5], [-5, 5]]);
-    expect(ringInsideParcel(flush, parcel)).toBe(true);
-    expect(pushPullEdge(flush, 0, 3, parcel)!.offsetM).toBeLessThan(1e-3);
+    expect(ringInsideParcel(flush, parcel)).toBe(false);
+    expect(pushPullEdge(flush, 0, 3, parcel)).toMatchObject({ offsetM: 0, clamped: 'boundary' });
     expect(pushPullEdge(flush, 0, -3, parcel)).toMatchObject({ offsetM: -3, clamped: 'none' });
+  });
+});
+
+describe('boundary clamp lands strictly inside, as the panel reads it', () => {
+  const rot = (pts: Metres[], deg: number, c: Metres): Metres[] => {
+    const [cs, sn] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    return pts.map(([x, y]) => [c[0] + (x - c[0]) * cs - (y - c[1]) * sn, c[1] + (x - c[0]) * sn + (y - c[1]) * cs]);
+  };
+  const poly = (pts: Metres[]): PolygonGeometry => ({ type: 'Polygon', coordinates: [ringAt([...pts, pts[0]])] });
+  const box: Metres[] = [[1, 1], [8, 1], [8, 8], [1, 8]];
+  const cases: [string, PolygonGeometry, Metres[]][] = [
+    ['rectangle', parcelRect(-5, -5, 30, 20), [[2, 2], [12, 2], [12, 8], [2, 8]]],
+    ['rotated rectangle', poly(rot([[-5, -5], [30, -5], [30, 20], [-5, 20]], 33, [0, 0])), rot([[2, 2], [12, 2], [12, 8], [2, 8]], 33, [0, 0])],
+    ['L shape', poly([[0, 0], [30, 0], [30, 10], [10, 10], [10, 30], [0, 30]]), box],
+    ['irregular', poly([[0, 0], [30, 3], [26, 22], [12, 14], [-4, 24]]), [[6, 4], [14, 4], [14, 10], [6, 10]]],
+    [
+      'MultiPolygon',
+      { type: 'MultiPolygon', coordinates: [[ringAt([[0, 0], [30, 0], [30, 10], [10, 10], [10, 30], [0, 30], [0, 0]])], parcelRect(100, 100, 110, 110).coordinates as number[][][]] },
+      box,
+    ],
+  ];
+  const panel = (ring: Position[], parcel: PolygonGeometry) => measureSketch(ring, true, parcel)!;
+
+  it.each(cases)('%s: a far outward pull on every edge, both windings, reads inside and is idempotent', (_name, parcel, pts) => {
+    const ccw = ringAt(pts);
+    for (const ring of [ccw, [...ccw].reverse()]) {
+      expect(panel(ring, parcel).within).toBe(true);
+      for (let i = 0; i < ring.length; i++) {
+        const r = pushPullEdge(ring, i, 50, parcel)!;
+        expect(r.clamped).toBe('boundary');
+        const m = panel(r.ring, parcel);
+        expect(m.within).toBe(true);
+        expect(m.outsideVertices).toBe(0);
+        expect(m.minBoundaryM).toBeGreaterThanOrEqual(PUSH_PULL_BOUNDARY_CLEARANCE_M - 1e-6);
+        const again = pushPullEdge(r.ring, i, 1, parcel)!;
+        expect(again.clamped).toBe('boundary');
+        again.ring.forEach((p, k) => expect(dist(p, r.ring[k])).toBeLessThan(1e-6));
+      }
+    }
+  });
+
+  it.each(cases)('%s: random pulls from an inside ring keep reading inside', (_name, parcel, pts) => {
+    const rand = rng(11);
+    const ccw = ringAt(pts);
+    for (let n = 0; n < 200; n++) {
+      const ring = n % 2 ? [...ccw].reverse() : ccw;
+      const i = Math.floor(rand() * ring.length);
+      const r = pushPullEdge(ring, i, (rand() - 0.4) * 80, parcel);
+      if (!r) continue;
+      expect(panel(r.ring, parcel).within).toBe(true);
+    }
   });
 });
 

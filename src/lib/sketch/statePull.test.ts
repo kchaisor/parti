@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { BUILDING_TYPES } from './buildingTypes';
 import { footprintOf } from './clip';
 import { gfaM2 } from './mass';
+import { measureSketch } from './measure';
 import { sketchReducer, initialSketch, type SketchAction, type SketchState } from './state';
 import { at, parcelRect, ringAt } from './testGeo';
+import { PUSH_PULL_BOUNDARY_CLEARANCE_M } from './tolerances';
 
 const TYPE = BUILDING_TYPES[0].id;
 const run = (actions: SketchAction[], from: SketchState = initialSketch) => actions.reduce(sketchReducer, from);
@@ -88,7 +90,7 @@ describe('pullMove', () => {
     const start = sketchReducer(confirmed(), { type: 'pullStart', edge: 1, point: at(20, 5) });
     const far = closed(sketchReducer(start, { type: 'pullMove', point: at(500, 5), parcel }));
     expect(far.pull).toMatchObject({ clamped: 'boundary' });
-    expect(far.pull!.offsetM).toBeCloseTo(20, 2);
+    expect(far.pull!.offsetM).toBeCloseTo(20 - PUSH_PULL_BOUNDARY_CLEARANCE_M, 3);
     const back = closed(sketchReducer(sketchReducer(start, { type: 'pullMove', point: at(500, 5), parcel }), { type: 'pullMove', point: at(20, 5), parcel }));
     expect(back.ring).toEqual(closed(start).pull!.startRing);
     expect(back.pull).toMatchObject({ offsetM: 0, clamped: 'none' });
@@ -200,5 +202,15 @@ describe('edits keep the dragged ring', () => {
     const trimmed = footprintOf(c.ring, tight, true);
     expect(trimmed.kind === 'ok' && trimmed.trimmed).toBe(true);
     expect(trimmed.kind === 'ok' && trimmed.areaM2).toBeCloseTo(22 * 10, 3);
+  });
+});
+
+describe('boundary clamp against the panel check', () => {
+  it('after a far outward pull and release the outline still reads inside the parcel', () => {
+    const s = run([{ type: 'pullStart', edge: 1, point: at(20, 5) }, { type: 'pullMove', point: at(500, 5), parcel }, { type: 'pullEnd' }], confirmed());
+    expect(closed(s).pull).toBeUndefined();
+    const m = measureSketch(closed(s).ring, true, parcel)!;
+    expect(m.within).toBe(true);
+    expect(m.outsideVertices).toBe(0);
   });
 });
