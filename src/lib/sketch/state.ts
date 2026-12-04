@@ -2,7 +2,7 @@ import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
 import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
-import { canPushPullEdge, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
+import { canPushPullEdge, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 
@@ -28,16 +28,22 @@ export type SketchState =
       snap?: Snap;
       changingType?: boolean;
       selectedEdge?: number;
+      selectedVertex?: number;
       pull?: EdgePull;
     };
 
-export interface EdgePull {
-  edge: number;
+interface PullBase {
   startRing: Position[];
   startPoint: Position;
   offsetM: number;
   clamped: PullClamp;
 }
+
+export type PullKind = 'parallel' | 'hinge' | 'vertex';
+
+export type EdgePull = PullBase & ({ kind: 'parallel'; edge: number } | { kind: 'hinge'; edge: number; vertex: number; pivot: number } | { kind: 'vertex'; vertex: number });
+
+export type PullStart = { point: Position } & ({ kind?: 'parallel'; edge: number } | { kind: 'hinge'; edge: number; vertex: number } | { kind: 'vertex'; vertex: number });
 
 export type SketchAction =
   | { type: 'parcelSelected' }
@@ -59,7 +65,7 @@ export type SketchAction =
   | { type: 'undoSnap' }
   | { type: 'redraw' }
   | { type: 'selectEdge'; edge: number | null }
-  | { type: 'pullStart'; edge: number; point: Position }
+  | ({ type: 'pullStart' } & PullStart)
   | { type: 'pullMove'; point: Position; parcel: PolygonGeometry | null }
   | { type: 'pullEnd' }
   | { type: 'pullCancel' };
@@ -78,9 +84,11 @@ function withoutPull(s: Closed): Closed {
 }
 
 function withoutSelection(s: Closed): Closed {
-  const { selectedEdge: _edge, ...rest } = withoutPull(s);
+  const { selectedEdge: _edge, selectedVertex: _vertex, ...rest } = withoutPull(s);
   return rest;
 }
+
+const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i < n;
 
 const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { changingType: true } : {});
 
@@ -173,19 +181,43 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const { snap, ...rest } = state;
       return { ...rest, ring: snap.original };
     }
-    case 'selectEdge':
+    case 'selectEdge': {
       if (!isEditable(state) || state.pull) return state;
-      if (action.edge === null) return state.selectedEdge === undefined ? state : withoutSelection(state);
-      return Number.isInteger(action.edge) && action.edge >= 0 && action.edge < state.ring.length ? { ...state, selectedEdge: action.edge } : state;
-    case 'pullStart':
-      if (!isEditable(state) || state.pull || !canPushPullEdge(state.ring, action.edge)) return state;
-      return { ...state, selectedEdge: action.edge, pull: { edge: action.edge, startRing: state.ring, startPoint: action.point, offsetM: 0, clamped: 'none' } };
+      if (action.edge === null) return state.selectedEdge === undefined && state.selectedVertex === undefined ? state : withoutSelection(state);
+      if (!validIndex(action.edge, state.ring.length)) return state;
+      const { selectedVertex: _vertex, ...rest } = state;
+      return { ...rest, selectedEdge: action.edge };
+    }
+    case 'pullStart': {
+      if (!isEditable(state) || state.pull) return state;
+      const { selectedEdge: _edge, selectedVertex: _vertex, ...rest } = state;
+      const n = state.ring.length;
+      const base = { startRing: state.ring, startPoint: action.point, offsetM: 0, clamped: 'none' as const };
+      if (action.kind === 'vertex') {
+        if (!validIndex(action.vertex, n)) return state;
+        return { ...rest, selectedVertex: action.vertex, pull: { ...base, kind: 'vertex', vertex: action.vertex } };
+      }
+      if (!validIndex(action.edge, n)) return state;
+      if (action.kind === 'hinge') {
+        const next = (action.edge + 1) % n;
+        if (action.vertex !== action.edge && action.vertex !== next) return state;
+        const pivot = action.vertex === action.edge ? next : action.edge;
+        return { ...rest, selectedEdge: action.edge, pull: { ...base, kind: 'hinge', edge: action.edge, vertex: action.vertex, pivot } };
+      }
+      if (!canPushPullEdge(state.ring, action.edge)) return state;
+      return { ...rest, selectedEdge: action.edge, pull: { ...base, kind: 'parallel', edge: action.edge } };
+    }
     case 'pullMove': {
       if (!isEditable(state) || !state.pull) return state;
-      const { edge, startRing, startPoint } = state.pull;
-      const moved = pushPullEdge(startRing, edge, signedOffsetAlongNormalM(startRing, edge, startPoint, action.point), action.parcel);
-      const pull: EdgePull = moved ? { ...state.pull, offsetM: moved.offsetM, clamped: moved.clamped } : { ...state.pull, offsetM: 0, clamped: 'min-size' };
-      return { ...state, ring: moved ? moved.ring : startRing, pull };
+      const { pull } = state;
+      const { startRing } = pull;
+      if (pull.kind === 'parallel') {
+        const moved = pushPullEdge(startRing, pull.edge, signedOffsetAlongNormalM(startRing, pull.edge, pull.startPoint, action.point), action.parcel);
+        const next: EdgePull = moved ? { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } : { ...pull, offsetM: 0, clamped: 'min-size' };
+        return { ...state, ring: moved ? moved.ring : startRing, pull: next };
+      }
+      const moved = pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, action.point, action.parcel) : moveVertex(startRing, pull.vertex, action.point, action.parcel);
+      return moved ? { ...state, ring: moved.ring, pull: { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } } : state;
     }
     case 'pullEnd': {
       if (!isEditable(state) || !state.pull) return state;

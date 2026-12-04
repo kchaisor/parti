@@ -3,12 +3,12 @@ import { insideRing, selfIntersects, signedAreaM } from './clip';
 import { segmentDistance } from './measure';
 import { localProjector, type Metres } from './projection';
 import {
-  EDGE_HIT_MIN_LENGTH_PX,
   MIN_OUTLINE_AREA_M2,
   MIN_PUSH_PULL_EDGE_M,
   PUSH_PULL_BISECTION_PASSES,
   PUSH_PULL_BOUNDARY_CLEARANCE_M,
   PUSH_PULL_BOUNDARY_TOLERANCE_M,
+  PUSH_PULL_CLAMP_BACKOFF_FRACTION,
   PUSH_PULL_PARALLEL_MIN_SIN,
 } from './tolerances';
 
@@ -18,11 +18,6 @@ export interface PushPullResult {
   ring: Position[];
   offsetM: number;
   clamped: PullClamp;
-}
-
-interface Px {
-  x: number;
-  y: number;
 }
 
 const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
@@ -81,7 +76,7 @@ export function canPushPullEdge(ring: Position[], i: number): boolean {
   return normal !== null && moveEdge(m, i, 0, normal) !== null;
 }
 
-function validRing(before: Metres[], after: Metres[], i: number, areaBefore: number): boolean {
+function validShape(after: Metres[], areaBefore: number): boolean {
   const n = after.length;
   if (!after.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) return false;
   const area = signedAreaM(after);
@@ -89,10 +84,16 @@ function validRing(before: Metres[], after: Metres[], i: number, areaBefore: num
   for (let k = 0; k < n; k++) {
     if (length(minus(after[(k + 1) % n], after[k])) < MIN_PUSH_PULL_EDGE_M) return false;
   }
+  return !selfIntersects(after);
+}
+
+function validRing(before: Metres[], after: Metres[], i: number, areaBefore: number): boolean {
+  const n = after.length;
+  if (!validShape(after, areaBefore)) return false;
   for (const k of [(i + n - 1) % n, i, (i + 1) % n]) {
     if (dot(minus(after[(k + 1) % n], after[k]), minus(before[(k + 1) % n], before[k])) <= 0) return false;
   }
-  return !selfIntersects(after);
+  return true;
 }
 
 // A ring the clamp just produced sits within round-off of the clearance, and unproject then project can nudge it under; the "already inside" test gives that much slack.
@@ -132,6 +133,17 @@ function largestPassing(hi: number, passes: (t: number) => boolean): number {
   return lo;
 }
 
+function clampToParcel(m: Metres[], parcel: PolygonGeometry, project: (p: Position) => Metres, t: number, build: (t: number) => Metres[] | null): { t: number; hit: boolean } {
+  const outers = outersOf(parcel, project);
+  const fits = (x: number) => {
+    const r = build(x);
+    return r !== null && outers.some((o) => insideOuter(r, o, PUSH_PULL_BOUNDARY_CLEARANCE_M));
+  };
+  if (!outers.some((o) => insideOuter(m, o, HELD_CLEARANCE_M))) return { t: 0, hit: true };
+  if (!fits(t)) return { t: largestPassing(t, fits), hit: true };
+  return { t, hit: false };
+}
+
 export function pushPullEdge(ring: Position[], i: number, offsetM: number, parcel: PolygonGeometry | null): PushPullResult | null {
   if (ring.length < 3 || !Number.isInteger(i) || i < 0 || i >= ring.length || !Number.isFinite(offsetM)) return null;
   const { project, unproject } = localProjector(ring[0]);
@@ -153,18 +165,9 @@ export function pushPullEdge(ring: Position[], i: number, offsetM: number, parce
     clamped = 'min-size';
   }
   if (t > 0 && sign > 0 && parcel) {
-    const outers = outersOf(parcel, project);
-    const fits = (x: number) => {
-      const r = build(x);
-      return r !== null && outers.some((o) => insideOuter(r, o, PUSH_PULL_BOUNDARY_CLEARANCE_M));
-    };
-    if (!outers.some((o) => insideOuter(m, o, HELD_CLEARANCE_M))) {
-      t = 0;
-      clamped = 'boundary';
-    } else if (!fits(t)) {
-      t = largestPassing(t, fits);
-      clamped = 'boundary';
-    }
+    const bounded = clampToParcel(m, parcel, project, t, build);
+    if (bounded.hit) clamped = 'boundary';
+    t = bounded.t;
   }
 
   const moved = t > 0 ? build(t) : null;
@@ -177,25 +180,42 @@ export function pushPullEdge(ring: Position[], i: number, offsetM: number, parce
   return { ring: out, offsetM: moved ? sign * t : 0, clamped };
 }
 
-export function hitTestEdge(ringScreen: Px[], pointer: Px, radiusPx: number): number | null {
-  let best: number | null = null;
-  let bestDist = Infinity;
-  const n = ringScreen.length;
-  for (let i = 0; i < n && n >= 2; i++) {
-    const a = ringScreen[i];
-    const b = ringScreen[(i + 1) % n];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len2 = dx * dx + dy * dy;
-    if (!(Math.sqrt(len2) >= EDGE_HIT_MIN_LENGTH_PX)) continue;
-    const u = Math.max(0, Math.min(1, ((pointer.x - a.x) * dx + (pointer.y - a.y) * dy) / len2));
-    const dist = Math.hypot(pointer.x - (a.x + u * dx), pointer.y - (a.y + u * dy));
-    if (dist <= radiusPx && dist < bestDist) {
-      best = i;
-      bestDist = dist;
-    }
+export function moveVertex(ring: Position[], i: number, target: Position, parcel: PolygonGeometry | null): PushPullResult | null {
+  if (ring.length < 3 || !Number.isInteger(i) || i < 0 || i >= ring.length || !target.every(Number.isFinite)) return null;
+  const { project, unproject } = localProjector(ring[0]);
+  const m = ring.map(project);
+  const area = signedAreaM(m);
+  const from = m[i];
+  const to = project(target);
+  const travelM = length(minus(to, from));
+  const build = (t: number): Metres[] | null => {
+    const out = m.slice();
+    out[i] = [from[0] + t * (to[0] - from[0]), from[1] + t * (to[1] - from[1])];
+    return validShape(out, area) ? out : null;
+  };
+
+  let t = 1;
+  let clamped: PullClamp = 'none';
+  if (build(t) === null) {
+    t = largestPassing(t, (x) => build(x) !== null) * (1 - PUSH_PULL_CLAMP_BACKOFF_FRACTION);
+    clamped = 'min-size';
   }
-  return best;
+  if (t > 0 && parcel) {
+    const bounded = clampToParcel(m, parcel, project, t, build);
+    if (bounded.hit) clamped = 'boundary';
+    t = bounded.t;
+  }
+
+  const moved = t > 0 ? build(t) : null;
+  const out = ring.map((p): Position => [p[0], p[1]]);
+  if (moved) out[i] = unproject(moved[i]);
+  return { ring: out, offsetM: moved ? t * travelM : 0, clamped };
+}
+
+export function hingeEdge(ring: Position[], edge: number, movingVertex: number, target: Position, parcel: PolygonGeometry | null): PushPullResult | null {
+  const n = ring.length;
+  if (!Number.isInteger(edge) || edge < 0 || edge >= n || (movingVertex !== edge && movingVertex !== (edge + 1) % n)) return null;
+  return moveVertex(ring, movingVertex, target, parcel);
 }
 
 export function signedOffsetAlongNormalM(ring: Position[], i: number, startPoint: Position, currentPoint: Position): number {

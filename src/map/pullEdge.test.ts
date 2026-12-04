@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILDING_TYPES } from '../lib/sketch/buildingTypes';
 import { startsPull } from '../lib/sketch/keys';
+import { measureSketch } from '../lib/sketch/measure';
 import { initialSketch, sketchReducer, type SketchAction, type SketchState } from '../lib/sketch/state';
 import { at, parcelRect } from '../lib/sketch/testGeo';
 import { localProjector } from '../lib/sketch/projection';
@@ -78,7 +79,7 @@ function setup(initial: SketchState = confirmedState()) {
   const down = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousedown') as (e: unknown) => void)(mouse(x, y, extra));
   const hover = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousemove') as (e: unknown) => void)(mouse(x, y, extra));
   const winMove = (x: number, y: number) => win.fire('mousemove', { clientX: x, clientY: y });
-  return { get state() { return state as Closed; }, dispatched, canvas, container, source, dragPan, win, handle, map, mapHandlers, down, hover, winMove };
+  return { get state() { return state as Closed; }, dispatched, canvas, container, source, dragPan, win, handle, map, mapHandlers, down, hover, winMove, dispatch };
 }
 const rightEdgeScreen = toScreen(at(20, 5));
 const pulls = (h: ReturnType<typeof setup>) => h.dispatched.filter((a) => a.type.startsWith('pull'));
@@ -99,7 +100,7 @@ describe('attachPullEdge: starting a pull', () => {
     const h = setup();
     h.down(rightEdgeScreen.x + 3, rightEdgeScreen.y);
     expect(h.dragPan.disable).toHaveBeenCalledTimes(1);
-    expect(h.state.pull?.edge).toBe(1);
+    expect(h.state.pull).toMatchObject({ kind: 'parallel', edge: 1 });
     expect(h.canvas.style.cursor).toBe('grabbing');
   });
 
@@ -404,5 +405,178 @@ describe('labels and mass follow the dragged ring', () => {
     const labels = edgeLabels([at(0, 0), at(20, 0), at(20, 1), at(0, 1)], null, true);
     const visible = visibleEdgeLabels(labels, toScreen as never);
     expect(visible.map((l) => l.text)).toEqual(['20.0 m', '20.0 m']);
+  });
+});
+
+describe('attachPullEdge: corner, hinge and parallel gestures', () => {
+  const corner = (i: number) => toScreen(rectPts[i]);
+  const startRing = () => (confirmedState() as Closed).ring;
+  const lastData = (h: ReturnType<typeof setup>) => h.source.setData.mock.calls.at(-1)![0] as ReturnType<typeof edgeHighlightCollection>;
+
+  it('a corner drag moves only that vertex, with move on hover and grabbing while dragging', () => {
+    const h = setup();
+    const c = corner(1);
+    h.hover(c.x + 3, c.y - 2);
+    expect(h.canvas.style.cursor).toBe('move');
+    h.down(c.x + 3, c.y - 2);
+    expect(h.state.pull).toMatchObject({ kind: 'vertex', vertex: 1 });
+    expect(h.canvas.style.cursor).toBe('grabbing');
+    expect(h.dragPan.disable).toHaveBeenCalledTimes(1);
+    h.winMove(c.x + 30, c.y + 30);
+    const ring = h.state.ring;
+    const target = fromScreen([c.x + 30, c.y + 30]);
+    expect(ring[1][0]).toBeCloseTo(target.lng, 8);
+    expect(ring[1][1]).toBeCloseTo(target.lat, 8);
+    for (const k of [0, 2, 3]) expect(ring[k]).toEqual(startRing()[k]);
+    h.win.fire('mouseup', { button: 0 });
+    expect(h.state.pull).toBeUndefined();
+    expect(h.state.selectedVertex).toBe(1);
+    expect(h.dragPan.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hover on a corner shows no edge highlight; the selected vertex highlights both adjacent edges', () => {
+    const h = setup();
+    const c = corner(1);
+    h.hover(c.x, c.y);
+    expect(lastData(h).features).toHaveLength(0);
+    h.down(c.x, c.y);
+    h.winMove(c.x + 20, c.y + 10);
+    expect(lastData(h).features.map((f) => f.properties.edge).sort()).toEqual([0, 1]);
+    h.win.fire('mouseup', { button: 0 });
+    expect(lastData(h).features.map((f) => f.properties.tone)).toEqual(['selected', 'selected']);
+  });
+
+  it('an end-zone drag hinges: crosshair on hover, one vertex moves, the pivot stays fixed and the edge goes off-parallel', () => {
+    const h = setup();
+    const near = { x: corner(1).x, y: corner(1).y - 25 };
+    h.hover(near.x + 3, near.y);
+    expect(h.canvas.style.cursor).toBe('crosshair');
+    expect(lastData(h).features[0].properties).toMatchObject({ tone: 'hover', edge: 1 });
+    h.down(near.x + 3, near.y);
+    expect(h.state.pull).toMatchObject({ kind: 'hinge', edge: 1, vertex: 1, pivot: 2 });
+    h.winMove(near.x + 40, near.y + 10);
+    const ring = h.state.ring;
+    expect(ring[2]).toEqual(startRing()[2]);
+    for (const k of [0, 3]) expect(ring[k]).toEqual(startRing()[k]);
+    expect(ring[1]).not.toEqual(startRing()[1]);
+    const a = toScreen(ring[1]);
+    const b = toScreen(ring[2]);
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(5);
+    expect(h.state.selectedEdge).toBe(1);
+  });
+
+  it('the far end-zone of an edge hinges the other vertex', () => {
+    const h = setup();
+    const far = { x: corner(2).x, y: corner(2).y + 25 };
+    h.down(far.x, far.y);
+    expect(h.state.pull).toMatchObject({ kind: 'hinge', edge: 1, vertex: 2, pivot: 1 });
+  });
+
+  it('a mid-body drag is still a parallel pull: only the two edge endpoints move', () => {
+    const h = setup();
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    expect(h.state.pull).toMatchObject({ kind: 'parallel', edge: 1 });
+    h.winMove(rightEdgeScreen.x + 30, rightEdgeScreen.y);
+    const ring = h.state.ring;
+    expect(ring[0]).toEqual(startRing()[0]);
+    expect(ring[3]).toEqual(startRing()[3]);
+    expect(ring[1][0]).toBeCloseTo(at(23, 0)[0], 8);
+    expect(ring[2][0]).toBeCloseTo(at(23, 10)[0], 8);
+  });
+
+  it('the panel never reads outside: a far corner and hinge drag clamp with At boundary data', () => {
+    for (const startAt of [{ x: corner(2).x, y: corner(2).y }, { x: corner(2).x, y: corner(2).y + 25 }]) {
+      const h = setup();
+      h.down(startAt.x, startAt.y);
+      h.winMove(startAt.x + 5000, startAt.y - 5000);
+      expect(h.state.pull!.clamped).toBe('boundary');
+      expect(measureSketch(h.state.ring, true, parcel)!.within).toBe(true);
+    }
+  });
+
+  it('Escape and blur mid-drag restore the start ring for corner and hinge pulls', () => {
+    for (const cancel of [() => 'esc', () => 'blur']) {
+      const h = setup();
+      const c = corner(2);
+      h.down(c.x, c.y);
+      h.winMove(c.x + 30, c.y - 20);
+      expect(h.state.ring).not.toEqual(startRing());
+      if (cancel() === 'esc') h.win.fire('keydown', { key: 'Escape' });
+      else h.win.fire('blur');
+      expect(h.state.ring).toEqual(startRing());
+      expect(h.state.pull).toBeUndefined();
+      expect(h.dragPan.enable).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('Escape without a gesture clears an edge or a vertex selection', () => {
+    const h = setup();
+    const c = corner(0);
+    h.down(c.x, c.y);
+    h.win.fire('mouseup', { button: 0 });
+    expect(h.state.selectedVertex).toBe(0);
+    h.win.fire('keydown', { key: 'Escape' });
+    expect(h.state.selectedVertex).toBeUndefined();
+    expect(h.state.selectedEdge).toBeUndefined();
+  });
+
+  it('right-button and modified presses on a corner or an end-zone start nothing, and the pointer stays free to pan', () => {
+    const h = setup();
+    const c = corner(1);
+    for (const extra of [{ button: 2 }, { button: 1 }, { shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+      h.down(c.x, c.y, extra);
+      h.down(c.x, c.y - 25, extra);
+    }
+    expect(pulls(h)).toEqual([]);
+    expect(h.dragPan.disable).not.toHaveBeenCalled();
+  });
+
+  it('a second press mid-gesture is ignored and an off-geometry left press starts nothing', () => {
+    const h = setup();
+    const c = corner(1);
+    h.down(c.x, c.y);
+    h.down(corner(2).x, corner(2).y);
+    expect(pulls(h).filter((a) => a.type === 'pullStart')).toHaveLength(1);
+    expect(h.state.pull).toMatchObject({ vertex: 1 });
+    const off = setup();
+    off.down(500, 250);
+    expect(pulls(off)).toEqual([]);
+    expect(off.dragPan.disable).not.toHaveBeenCalled();
+  });
+
+  it('a parallel edge refused by canPushPullEdge still lets its corners and end-zones be edited', () => {
+    const spike = { ...(confirmedState() as Closed), ring: [at(0, 0), at(10, 0), at(20, 0), at(10, 10)] };
+    const h = setup(spike);
+    const mid = toScreen(at(15, 0));
+    h.down(mid.x, mid.y);
+    expect(pulls(h)).toEqual([]);
+    const corner1 = toScreen(at(10, 0));
+    h.down(corner1.x, corner1.y);
+    expect(h.state.pull).toMatchObject({ kind: 'vertex', vertex: 1 });
+  });
+
+  it('Redraw still works after a vertex edit and clears the cursor', () => {
+    const h = setup();
+    const c = corner(1);
+    h.down(c.x, c.y);
+    h.winMove(c.x + 10, c.y + 10);
+    h.win.fire('mouseup', { button: 0 });
+    h.hover(c.x + 10, c.y + 10);
+    h.handle.sync();
+    h.dispatch({ type: 'redraw' });
+    expect(h.state.kind).toBe('idle');
+    h.handle.sync();
+    expect(h.canvas.style.cursor).toBe('');
+  });
+
+  it('dispatches the explicit kind for each gesture', () => {
+    const h = setup();
+    h.down(corner(1).x, corner(1).y);
+    h.win.fire('mouseup', { button: 0 });
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.win.fire('mouseup', { button: 0 });
+    h.down(corner(2).x, corner(2).y + 25);
+    const starts = h.dispatched.filter((a) => a.type === 'pullStart');
+    expect(starts.map((a) => (a as { kind: string }).kind)).toEqual(['vertex', 'parallel', 'hinge']);
   });
 });

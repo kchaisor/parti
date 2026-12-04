@@ -1,3 +1,5 @@
+import type { EditHit } from './editHit';
+
 export interface ScreenPx {
   x: number;
   y: number;
@@ -30,4 +32,12 @@ export const resizeCursorFor = (normal: ScreenPx): ResizeCursor => (Math.abs(nor
 export function edgeResizeCursor(ringScreen: ScreenPx[], edge: number): ResizeCursor | null {
   const n = screenOutwardNormal(ringScreen, edge);
   return n ? resizeCursorFor(n) : null;
+}
+
+export type EditCursor = ResizeCursor | 'move' | 'crosshair';
+
+export function editCursor(ringScreen: ScreenPx[], hit: EditHit): EditCursor | null {
+  if (hit.kind === 'vertex') return 'move';
+  if (hit.kind === 'hinge') return 'crosshair';
+  return edgeResizeCursor(ringScreen, hit.edge);
 }

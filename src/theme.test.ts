@@ -157,12 +157,12 @@ describe('edge highlight tokens', () => {
   const S = EDGE_HIGHLIGHT_STYLE;
 
   it('uses the agreed colours', () => {
-    expect(E).toMatchObject({ hover: '#1A73E8', selected: '#1A73E8', clamped: '#B3261E', casing: '#FFFFFF', handleFill: '#FFFFFF', handleBorder: '#1A73E8', deltaPillBackground: '#1A73E8', boundaryPillBackground: '#B3261E', pillText: '#FFFFFF' });
+    expect(E).toMatchObject({ hover: '#1A73E8', selected: '#1A73E8', clamped: '#B3261E', casing: '#FFFFFF', handleFill: '#FFFFFF', handleBorder: '#1A73E8', vertexHandleFill: '#FFFFFF', vertexHandleBorder: '#1A73E8', deltaPillBackground: '#1A73E8', boundaryPillBackground: '#B3261E', pillText: '#FFFFFF' });
     expect(SKETCH_COLOURS.confirmedLine).toBe('#5B6573');
   });
 
   it('uses the agreed widths, opacity, handle and pill metrics', () => {
-    expect(S).toMatchObject({ hoverWidth: 3, hoverOpacity: 0.5, selectedWidth: 4, clampedWidth: 4, casingWidth: 8, handleDiameterPx: 10, handleBorderPx: 2, pillPadding: '2px 6px', pillRadius: '999px', pillTextPx: 11, pillWeight: 600 });
+    expect(S).toMatchObject({ hoverWidth: 3, hoverOpacity: 0.5, selectedWidth: 4, clampedWidth: 4, casingWidth: 8, handleDiameterPx: 10, handleBorderPx: 2, vertexHandleSizePx: 10, vertexHandleBorderPx: 2, pillPadding: '2px 6px', pillRadius: '999px', pillTextPx: 11, pillWeight: 600 });
     expect(S.casingWidth - S.selectedWidth).toBe(2 * 2);
   });
 

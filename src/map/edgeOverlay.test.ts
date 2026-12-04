@@ -6,7 +6,7 @@ import { localProjector } from '../lib/sketch/projection';
 import { initialSketch, sketchReducer, type SketchAction, type SketchState } from '../lib/sketch/state';
 import { at, ORIGIN, parcelRect } from '../lib/sketch/testGeo';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
-import { AT_BOUNDARY_TESTID, AT_BOUNDARY_TEXT, EDGE_HANDLE_TESTID, PULL_DELTA_TESTID, removeEdgeOverlay, syncEdgeOverlay } from './edgeOverlay';
+import { AT_BOUNDARY_TESTID, AT_BOUNDARY_TEXT, EDGE_HANDLE_TESTID, PULL_DELTA_TESTID, removeEdgeOverlay, syncEdgeOverlay, VERTEX_HANDLE_TESTID } from './edgeOverlay';
 
 const PX_PER_M = 10;
 const { project: toM } = localProjector(ORIGIN);
@@ -163,6 +163,127 @@ describe('At boundary pill', () => {
     const m = fakeMap();
     syncEdgeOverlay(m as never, pulling(300));
     syncEdgeOverlay(m as never, apply(pulling(300), { type: 'pullEnd' }));
+    expect(find(m, AT_BOUNDARY_TESTID)).toBeNull();
+  });
+});
+
+describe('vertex handles', () => {
+  const handles = (m: ReturnType<typeof fakeMap>) => [...m.container.querySelectorAll(`[data-testid="${VERTEX_HANDLE_TESTID}"]`)] as HTMLElement[];
+  const vertexPull = (x: number, y: number, vertex = 2) => apply(confirmed, { type: 'pullStart', kind: 'vertex', vertex, point: at(20, 10) }, { type: 'pullMove', point: at(x, y), parcel });
+  const hingePull = (x: number, y: number) => apply(confirmed, { type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 8) }, { type: 'pullMove', point: at(x, y), parcel });
+
+  it('every vertex has a 10px white square with a 2px #1A73E8 border, click-through and indexed, once confirmed', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, confirmed);
+    const hs = handles(m);
+    expect(hs).toHaveLength(4);
+    hs.forEach((h, i) => {
+      expect(h.dataset.vertex).toBe(String(i));
+      expect(h.style.width).toBe('10px');
+      expect(h.style.height).toBe('10px');
+      expect(h.style.borderRadius).toBe('');
+      expect(h.style.pointerEvents).toBe('none');
+      expect(h.style.boxSizing).toBe('border-box');
+      expect(h.style.border).toBe('2px solid rgb(26, 115, 232)');
+      expect(h.style.background).toBe('rgb(255, 255, 255)');
+      const p = toScreen(rect[i]);
+      expect(shift(h)[0]).toBeCloseTo(p.x - 5, 3);
+      expect(shift(h)[1]).toBeCloseTo(p.y - 5, 3);
+    });
+    expect(EDGE_HIGHLIGHT_STYLE.vertexHandleSizePx).toBe(10);
+    expect(EDGE_HIGHLIGHT_STYLE.vertexHandleBorderPx).toBe(2);
+    expect(EDGE_HIGHLIGHT_COLOURS.vertexHandleBorder).toBe('#1A73E8');
+  });
+
+  it('is a square where the midpoint handle is a circle', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, selected);
+    expect(find(m, EDGE_HANDLE_TESTID)!.style.borderRadius).toBe('50%');
+    expect(handles(m)[0].style.borderRadius).not.toBe('50%');
+  });
+
+  it('is absent before Confirm and removed with the overlay, and is not duplicated on re-sync', () => {
+    const m = fakeMap();
+    const drawn = [...[{ type: 'parcelSelected' }, { type: 'chooseType', id: BUILDING_TYPES[0].id }, ...rect.map((point) => ({ type: 'addVertex', point })), { type: 'finish' }] as SketchAction[]].reduce(sketchReducer, initialSketch);
+    syncEdgeOverlay(m as never, drawn);
+    expect(handles(m)).toHaveLength(0);
+    syncEdgeOverlay(m as never, confirmed);
+    syncEdgeOverlay(m as never, confirmed);
+    expect(handles(m)).toHaveLength(4);
+    syncEdgeOverlay(m as never, drawn);
+    expect(handles(m)).toHaveLength(0);
+    syncEdgeOverlay(m as never, confirmed);
+    removeEdgeOverlay(m as never);
+    expect(m.container.children).toHaveLength(0);
+  });
+
+  it('follows the dragged vertex', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, vertexPull(23, 13));
+    const p = toScreen(at(23, 13));
+    expect(shift(handles(m)[2])[0]).toBeCloseTo(p.x - 5, 2);
+    expect(shift(handles(m)[2])[1]).toBeCloseTo(p.y - 5, 2);
+  });
+
+  it('the midpoint handle is hidden during a vertex drag and shown during a hinge drag', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, vertexPull(23, 13));
+    expect(find(m, EDGE_HANDLE_TESTID)).toBeNull();
+    syncEdgeOverlay(m as never, hingePull(23, 13));
+    expect(find(m, EDGE_HANDLE_TESTID)).not.toBeNull();
+  });
+
+  it('the delta pill sits at the moving vertex and reads the distance travelled', () => {
+    const m = fakeMap();
+    for (const s of [vertexPull(23, 14), hingePull(23, 14)]) {
+      syncEdgeOverlay(m as never, s);
+      const d = find(m, PULL_DELTA_TESTID)!;
+      expect(d.textContent).toBe(formatDeltaM(5));
+      const p = toScreen(at(23, 14));
+      const { x, y } = EDGE_HIGHLIGHT_STYLE.deltaPillOffsetPx;
+      expect(shift(d)[0]).toBeCloseTo(p.x + x, 2);
+      expect(shift(d)[1]).toBeCloseTo(p.y + y, 2);
+    }
+    syncEdgeOverlay(m as never, apply(vertexPull(23, 14), { type: 'pullEnd' }));
+    expect(find(m, PULL_DELTA_TESTID)).toBeNull();
+  });
+
+  it('At boundary shows only for a boundary clamp, outside the moving vertex, and the vertex border goes clamped', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, vertexPull(23, 13));
+    expect(find(m, AT_BOUNDARY_TESTID)).toBeNull();
+    const far = vertexPull(300, 300);
+    expect((far as { pull: { clamped: string } }).pull.clamped).toBe('boundary');
+    syncEdgeOverlay(m as never, far);
+    const pill = find(m, AT_BOUNDARY_TESTID)!;
+    expect(pill.textContent).toBe(AT_BOUNDARY_TEXT);
+    const v = toScreen((far as { ring: [number, number][] }).ring[2]);
+    const gap = EDGE_HIGHLIGHT_STYLE.boundaryPillGapPx;
+    const dx = shift(pill)[0] - v.x;
+    const dy = shift(pill)[1] - v.y;
+    expect(Math.hypot(dx, dy)).toBeCloseTo(gap, 3);
+    expect(dx).toBeGreaterThan(0);
+    expect(dy).toBeLessThan(0);
+    expect(handles(m)[2].style.borderColor).toBe('rgb(179, 38, 30)');
+    expect(handles(m)[1].style.borderColor).toBe('rgb(26, 115, 232)');
+    syncEdgeOverlay(m as never, apply(far, { type: 'pullEnd' }));
+    expect(find(m, AT_BOUNDARY_TESTID)).toBeNull();
+    expect(handles(m)[2].style.borderColor).toBe('rgb(26, 115, 232)');
+  });
+
+  it('a hinge boundary clamp puts the pill outside the moving vertex too', () => {
+    const m = fakeMap();
+    const far = hingePull(300, 300);
+    expect((far as { pull: { clamped: string } }).pull.clamped).toBe('boundary');
+    syncEdgeOverlay(m as never, far);
+    expect(find(m, AT_BOUNDARY_TESTID)).not.toBeNull();
+  });
+
+  it('a min-size clamp keeps no pill', () => {
+    const m = fakeMap();
+    const s = vertexPull(-40, -40, 2);
+    expect((s as { pull: { clamped: string } }).pull.clamped).toBe('min-size');
+    syncEdgeOverlay(m as never, s);
     expect(find(m, AT_BOUNDARY_TESTID)).toBeNull();
   });
 });

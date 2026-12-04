@@ -3,10 +3,10 @@ import type { PolygonGeometry, Position } from '../geo';
 import { selfIntersects, signedAreaM } from './clip';
 import { localProjector, type Metres } from './projection';
 import { measureSketch } from './measure';
-import { canPushPullEdge, edgeNormalOutward, hitTestEdge, pushPullEdge, ringInsideParcel, signedOffsetAlongNormalM } from './pushPull';
+import { canPushPullEdge, edgeNormalOutward, hingeEdge, moveVertex, pushPullEdge, ringInsideParcel, signedOffsetAlongNormalM } from './pushPull';
 import { at, ORIGIN, parcelRect, ringAt } from './testGeo';
 import { rng } from './testShapes';
-import { EDGE_HIT_RADIUS_PX, MIN_OUTLINE_AREA_M2, MIN_PUSH_PULL_EDGE_M, PUSH_PULL_BOUNDARY_CLEARANCE_M } from './tolerances';
+import { MIN_OUTLINE_AREA_M2, MIN_PUSH_PULL_EDGE_M, PUSH_PULL_BOUNDARY_CLEARANCE_M } from './tolerances';
 
 const { project } = localProjector(ORIGIN);
 const metres = (ring: Position[], origin: Position = ORIGIN): Metres[] => ring.map(localProjector(origin).project);
@@ -274,47 +274,6 @@ describe('boundary clamp lands strictly inside, as the panel reads it', () => {
   });
 });
 
-describe('hitTestEdge', () => {
-  const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
-
-  it('picks the nearest edge within the radius and respects the radius', () => {
-    expect(hitTestEdge(square, { x: 50, y: 4 }, EDGE_HIT_RADIUS_PX)).toBe(0);
-    expect(hitTestEdge(square, { x: 96, y: 50 }, EDGE_HIT_RADIUS_PX)).toBe(1);
-    expect(hitTestEdge(square, { x: 50, y: 50 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-    expect(EDGE_HIT_RADIUS_PX).toBe(12);
-    expect(hitTestEdge(square, { x: 50, y: 11 }, EDGE_HIT_RADIUS_PX)).toBe(0);
-    expect(hitTestEdge(square, { x: 50, y: 12 }, EDGE_HIT_RADIUS_PX)).toBe(0);
-    expect(hitTestEdge(square, { x: 50, y: 12.5 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-    expect(hitTestEdge(square, { x: 50, y: -13 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-  });
-
-  it('nearest wins near a corner', () => {
-    expect(hitTestEdge(square, { x: 98, y: 5 }, EDGE_HIT_RADIUS_PX)).toBe(1);
-    expect(hitTestEdge(square, { x: 90, y: 2 }, EDGE_HIT_RADIUS_PX)).toBe(0);
-  });
-
-  it('measures to the segment, not the infinite line', () => {
-    expect(hitTestEdge(square, { x: 150, y: 0 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-  });
-
-  it('ignores degenerate edges', () => {
-    const ring = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 0 }];
-    expect(hitTestEdge(ring, { x: 0, y: 3 }, EDGE_HIT_RADIUS_PX)).toBe(1);
-    expect(hitTestEdge([{ x: 5, y: 5 }], { x: 5, y: 5 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-    expect(hitTestEdge([], { x: 0, y: 0 }, EDGE_HIT_RADIUS_PX)).toBeNull();
-  });
-
-  it('works on a pitched-like skewed projection of the ground ring', () => {
-    const skew = ringAt([[0, 0], [20, 0], [20, 10], [0, 10]]).map((p) => {
-      const [x, y] = project(p);
-      return { x: 300 + x * 12 + y * 5, y: 500 - y * 4 };
-    });
-    expect(hitTestEdge(skew, { x: skew[2].x - 40, y: skew[2].y + 3 }, EDGE_HIT_RADIUS_PX)).toBe(2);
-    expect(hitTestEdge(skew, { x: (skew[0].x + skew[1].x) / 2, y: skew[0].y - 5 }, EDGE_HIT_RADIUS_PX)).toBe(0);
-    expect(hitTestEdge(skew, { x: (skew[0].x + skew[3].x) / 2 - 8, y: (skew[0].y + skew[3].y) / 2 }, EDGE_HIT_RADIUS_PX)).toBe(3);
-  });
-});
-
 describe('signedOffsetAlongNormalM', () => {
   it('is the cursor travel along the outward normal', () => {
     expect(signedOffsetAlongNormalM(rect, 0, at(5, 0), at(5, -3))).toBeCloseTo(3, 6);
@@ -331,5 +290,204 @@ describe('signedOffsetAlongNormalM', () => {
   it('is path independent: only the endpoints matter', () => {
     const direct = signedOffsetAlongNormalM(rect, 2, at(10, 10), at(10, 13));
     expect(direct).toBeCloseTo(3, 6);
+  });
+});
+
+describe('vertex and hinge moves', () => {
+  const rot = (pts: Metres[], deg: number, c: Metres): Metres[] => {
+    const [cs, sn] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    return pts.map(([x, y]) => [c[0] + (x - c[0]) * cs - (y - c[1]) * sn, c[1] + (x - c[0]) * sn + (y - c[1]) * cs]);
+  };
+  const poly = (pts: Metres[]): PolygonGeometry => ({ type: 'Polygon', coordinates: [ringAt([...pts, pts[0]])] });
+  const box: Metres[] = [[1, 1], [8, 1], [8, 8], [1, 8]];
+  const cases: [string, PolygonGeometry, Metres[]][] = [
+    ['rectangle', parcelRect(-5, -5, 30, 20), [[2, 2], [12, 2], [12, 8], [2, 8]]],
+    ['irregular', poly([[0, 0], [30, 3], [26, 22], [12, 14], [-4, 24]]), [[6, 4], [14, 4], [14, 10], [6, 10]]],
+    ['L shape', poly([[0, 0], [30, 0], [30, 10], [10, 10], [10, 30], [0, 30]]), box],
+    ['rotated rectangle', poly(rot([[-5, -5], [30, -5], [30, 20], [-5, 20]], 33, [0, 0])), rot([[2, 2], [12, 2], [12, 8], [2, 8]], 33, [0, 0])],
+    ['MultiPolygon', { type: 'MultiPolygon', coordinates: [[ringAt([[0, 0], [30, 0], [30, 10], [10, 10], [10, 30], [0, 30], [0, 0]])], parcelRect(100, 100, 110, 110).coordinates as number[][][]] }, box],
+  ];
+  const panel = (ring: Position[], parcel: PolygonGeometry) => measureSketch(ring, true, parcel)!;
+  const dir = (ring: Position[], i: number): Metres => {
+    const [a, b] = [project(ring[i]), project(ring[(i + 1) % ring.length])];
+    const d: Metres = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.hypot(d[0], d[1]);
+    return [d[0] / len, d[1] / len];
+  };
+  const same = (a: Position, b: Position) => dist(a, b) < 1e-6;
+  const unshifted = (before: Position[], after: Position[], moved: number[]) => before.every((p, k) => moved.includes(k) || same(p, after[k]));
+  const target = (v: Position, dx: number, dy: number) => at(project(v)[0] + dx, project(v)[1] + dy);
+
+  describe('moveVertex', () => {
+    it.each([['counter-clockwise', rect], ['clockwise', rectCw]])('moves only vertex i, freely off both axes (%s)', (_n, ring) => {
+      const parcel = parcelRect(-30, -30, 60, 60);
+      for (let i = 0; i < ring.length; i++) {
+        const goal = target(ring[i], 1.3, -0.7);
+        const r = moveVertex(ring, i, goal, parcel)!;
+        expect(r.clamped).toBe('none');
+        expect(same(r.ring[i], goal)).toBe(true);
+        expect(unshifted(ring, r.ring, [i])).toBe(true);
+        expect(r.offsetM).toBeCloseTo(Math.hypot(1.3, 0.7), 4);
+        assertValid(ring, r.ring);
+      }
+    });
+
+    it('a free corner is not snapped onto either axis or an edge normal', () => {
+      const r = moveVertex(rect, 2, at(23, 13), null)!;
+      const [x, y] = project(r.ring[2]);
+      expect(x).toBeCloseTo(23, 6);
+      expect(y).toBeCloseTo(13, 6);
+      expect(unshifted(rect, r.ring, [2])).toBe(true);
+    });
+
+    it('does not use the incident-edge direction test: a corner may swing past 90 degrees', () => {
+      const r = moveVertex(rect, 1, at(12, -4), null)!;
+      expect(r.clamped).toBe('none');
+      expect(same(r.ring[1], at(12, -4))).toBe(true);
+      assertValid(rect, r.ring);
+    });
+
+    it('moving a corner leaves the adjacent edges defined by the vertices', () => {
+      const r = moveVertex(rect, 2, at(24, 12), null)!;
+      expect(r.ring.length).toBe(rect.length);
+      expect(dir(r.ring, 1)[0]).not.toBeCloseTo(0, 3);
+    });
+
+    it.each(cases)('%s: a far outward move is clamped inside, reads inside, and a further 1 m is idempotent', (_name, parcel, pts) => {
+      const base = ringAt(pts);
+      for (const ring of [base, [...base].reverse()]) {
+        for (let i = 0; i < ring.length; i++) {
+          const v = project(ring[i]);
+          const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+          const out: Metres = [v[0] - c[0], v[1] - c[1]];
+          const len = Math.hypot(out[0], out[1]);
+          const [ux, uy] = [out[0] / len, out[1] / len];
+          const first = moveVertex(ring, i, at(v[0] + ux * 80, v[1] + uy * 80), parcel)!;
+          expect(first.clamped).toBe('boundary');
+          const m = panel(first.ring, parcel);
+          expect(m.within).toBe(true);
+          expect(m.minBoundaryM).toBeGreaterThanOrEqual(PUSH_PULL_BOUNDARY_CLEARANCE_M - 1e-6);
+          const w = project(first.ring[i]);
+          const next = moveVertex(first.ring, i, at(w[0] + ux, w[1] + uy), parcel)!;
+          expect(panel(next.ring, parcel).within).toBe(true);
+          expect(panel(next.ring, parcel).minBoundaryM).toBeGreaterThanOrEqual(PUSH_PULL_BOUNDARY_CLEARANCE_M - 1e-6);
+          expect(dist(next.ring[i], first.ring[i])).toBeLessThan(1e-3);
+          assertValid(ring, first.ring);
+        }
+      }
+    });
+
+    it('holds at 0 when the start ring is already outside the parcel', () => {
+      const flush = ringAt([[-5, -5], [10, -5], [10, 5], [-5, 5]]);
+      const parcel = parcelRect(-5, -5, 40, 20);
+      expect(moveVertex(flush, 0, at(-3, -3), parcel)).toMatchObject({ clamped: 'boundary', offsetM: 0 });
+    });
+
+    it('a null parcel means no boundary clamp', () => {
+      expect(moveVertex(rect, 2, at(400, 300), null)).toMatchObject({ clamped: 'none' });
+    });
+
+    it('returns null for a bad index or a non-finite target and never NaN', () => {
+      expect(moveVertex(rect, -1, at(1, 1), null)).toBeNull();
+      expect(moveVertex(rect, 4, at(1, 1), null)).toBeNull();
+      expect(moveVertex(rect, 0, [NaN, 0], null)).toBeNull();
+      expect(moveVertex(rect, 0, [0, Infinity], null)).toBeNull();
+      expect(moveVertex(rect.slice(0, 2), 0, at(1, 1), null)).toBeNull();
+    });
+  });
+
+  describe('hingeEdge', () => {
+    it.each([['counter-clockwise', rect], ['clockwise', rectCw]])('the pivot stays fixed and the near end follows the pointer off the original line (%s)', (_n, ring) => {
+      const parcel = parcelRect(-30, -30, 60, 60);
+      for (let edge = 0; edge < ring.length; edge++) {
+        for (const vertex of [edge, (edge + 1) % ring.length]) {
+          const pivot = vertex === edge ? (edge + 1) % ring.length : edge;
+          const before = dir(ring, edge);
+          const goal = target(ring[vertex], -8 * before[1], 8 * before[0]);
+          const r = hingeEdge(ring, edge, vertex, goal, parcel)!;
+          expect(same(r.ring[pivot], ring[pivot])).toBe(true);
+          expect(same(r.ring[vertex], goal)).toBe(true);
+          expect(unshifted(ring, r.ring, [vertex])).toBe(true);
+          const after = dir(r.ring, edge);
+          expect(before[0] * after[0] + before[1] * after[1]).toBeLessThan(0.95);
+          expect(Math.abs(before[0] * after[1] - before[1] * after[0])).toBeGreaterThan(0.3);
+          assertValid(ring, r.ring);
+        }
+      }
+    });
+
+    it('is not constrained to the original normal', () => {
+      const r = hingeEdge(rect, 0, 1, at(22, 3), null)!;
+      const [x, y] = project(r.ring[1]);
+      expect(x).toBeCloseTo(22, 6);
+      expect(y).toBeCloseTo(3, 6);
+    });
+
+    it.each(cases)('%s: hinging either end far outward is clamped inside, reads inside and is idempotent', (_name, parcel, pts) => {
+      const ring = ringAt(pts);
+      for (let edge = 0; edge < ring.length; edge++) {
+        for (const vertex of [edge, (edge + 1) % ring.length]) {
+          const v = project(ring[vertex]);
+          const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+          const len = Math.hypot(v[0] - c[0], v[1] - c[1]);
+          const [ux, uy] = [(v[0] - c[0]) / len, (v[1] - c[1]) / len];
+          const first = hingeEdge(ring, edge, vertex, at(v[0] + ux * 80, v[1] + uy * 80), parcel)!;
+          const m = panel(first.ring, parcel);
+          expect(m.within).toBe(true);
+          expect(m.minBoundaryM).toBeGreaterThanOrEqual(PUSH_PULL_BOUNDARY_CLEARANCE_M - 1e-6);
+          const w = project(first.ring[vertex]);
+          const next = hingeEdge(first.ring, edge, vertex, at(w[0] + ux, w[1] + uy), parcel)!;
+          expect(panel(next.ring, parcel).within).toBe(true);
+          expect(dist(next.ring[vertex], first.ring[vertex])).toBeLessThan(1e-3);
+        }
+      }
+    });
+
+    it('rejects an edge that does not own the moving vertex', () => {
+      expect(hingeEdge(rect, 0, 2, at(1, 1), null)).toBeNull();
+      expect(hingeEdge(rect, 4, 0, at(1, 1), null)).toBeNull();
+      expect(hingeEdge(rect, 3, 0, at(-2, 1), null)).not.toBeNull();
+    });
+  });
+
+  describe('validity', () => {
+    it('a move that would cross an edge is clamped to a non-self-intersecting ring', () => {
+      const r = moveVertex(rect, 2, at(-6, -6), null)!;
+      expect(r.clamped).toBe('min-size');
+      assertValid(rect, r.ring);
+    });
+
+    it('a move that would invert the ring is clamped, never inverted', () => {
+      const r = moveVertex(rect, 0, at(40, 30), null)!;
+      expect(r.clamped).toBe('min-size');
+      assertValid(rect, r.ring);
+    });
+
+    it('a move that would collapse an edge or the area below the minima is clamped', () => {
+      const tri = ringAt([[0, 0], [10, 0], [5, 8]]);
+      const r = moveVertex(tri, 2, at(5, 0), null)!;
+      expect(r.clamped).toBe('min-size');
+      assertValid(tri, r.ring);
+      const close = moveVertex(rect, 1, at(0.01, 0.01), null)!;
+      assertValid(rect, close.ring);
+      const edgeShort = moveVertex(rect, 1, at(0, 0.001), null)!;
+      assertValid(rect, edgeShort.ring);
+    });
+
+    it('random moves from a valid start always give a valid ring inside the parcel, either winding', () => {
+      const rand = rng(7);
+      const parcel = parcelRect(-10, -10, 40, 30);
+      for (const start of [rect, rectCw, ringAt([[2, 2], [14, 3], [16, 12], [8, 9], [1, 11]])]) {
+        for (let k = 0; k < 150; k++) {
+          const i = Math.floor(rand() * start.length);
+          const goal = at((rand() - 0.3) * 70, (rand() - 0.3) * 60);
+          const r = rand() < 0.5 ? moveVertex(start, i, goal, parcel) : hingeEdge(start, i, rand() < 0.5 ? i : (i + 1) % start.length, goal, parcel);
+          if (!r) continue;
+          assertValid(start, r.ring);
+          expect(Number.isFinite(r.offsetM)).toBe(true);
+          expect(panel(r.ring, parcel).within).toBe(true);
+        }
+      }
+    });
   });
 });

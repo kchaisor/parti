@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { SketchState } from '../lib/sketch/state';
 import { localProjector } from '../lib/sketch/projection';
@@ -249,6 +250,7 @@ describe('sketch layer styling', () => {
   it('sets the fill layer opacity to 0 once confirmed, so a leftover fill cannot show', () => {
     const map = fakeMap() as ReturnType<typeof fakeMap> & { setPaintProperty: ReturnType<typeof vi.fn> };
     map.setPaintProperty = vi.fn();
+    Object.assign(map, { project: (p: [number, number]) => ({ x: p[0], y: p[1] }), getCanvasContainer: () => document.createElement('div') });
     map.layers.push(FILL_LAYER);
     const closed = (confirmed: boolean) => ({ kind: 'closed', buildingType: 't', mode: 'polyline', ring: tri, suggestions: {}, confirmed }) as unknown as SketchState;
     const tri = ringAt([[0, 0], [3, 0], [3, 4]]);

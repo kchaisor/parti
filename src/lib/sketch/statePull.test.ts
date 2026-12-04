@@ -214,3 +214,129 @@ describe('boundary clamp against the panel check', () => {
     expect(m.outsideVertices).toBe(0);
   });
 });
+
+describe('vertex and hinge pulls', () => {
+  const ringOf = (s: SketchState) => closed(s).ring;
+  const start = (a: SketchAction) => sketchReducer(confirmed(), a);
+  const move = (s: SketchState, x: number, y: number, p: typeof parcel | null = parcel) => sketchReducer(s, { type: 'pullMove', point: at(x, y), parcel: p });
+  const base = () => ringOf(confirmed());
+  const same = (a: number[], b: number[]) => expect(a).toEqual(b);
+
+  it('a vertex pull moves only that vertex, freely, and records the kind and index', () => {
+    const s = move(start({ type: 'pullStart', kind: 'vertex', vertex: 2, point: at(20, 10) }), 23, 13);
+    const c = closed(s);
+    expect(c.pull).toMatchObject({ kind: 'vertex', vertex: 2, clamped: 'none', offsetM: expect.closeTo(Math.hypot(3, 3), 3) });
+    expect(c.selectedVertex).toBe(2);
+    expect(c.selectedEdge).toBeUndefined();
+    expect(c.ring[2][0]).toBeCloseTo(at(23, 13)[0], 8);
+    for (const k of [0, 1, 3]) same(c.ring[k], base()[k]);
+  });
+
+  it('a hinge pull records the pivot, keeps it fixed, moves the near end off the original line and selects the edge', () => {
+    const s = move(start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 8) }), 25, 14);
+    const c = closed(s);
+    expect(c.pull).toMatchObject({ kind: 'hinge', edge: 1, vertex: 2, pivot: 1 });
+    expect(c.selectedEdge).toBe(1);
+    expect(c.selectedVertex).toBeUndefined();
+    same(c.ring[1], base()[1]);
+    expect(c.ring[2][0]).toBeCloseTo(at(25, 14)[0], 8);
+    same(c.ring[0], base()[0]);
+    same(c.ring[3], base()[3]);
+    const hingeStart = start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 1, point: at(20, 2) });
+    expect(closed(hingeStart).pull).toMatchObject({ vertex: 1, pivot: 2 });
+  });
+
+  it('a hinge or vertex start does not need canPushPullEdge: it works beside a near-parallel neighbour', () => {
+    const spike = { ...closed(confirmed()), ring: ringAt([[0, 0], [10, 0], [20, 0], [10, 10]]) };
+    expect(sketchReducer(spike, { type: 'pullStart', edge: 0, point: at(5, 0) })).toBe(spike);
+    expect(closed(sketchReducer(spike, { type: 'pullStart', kind: 'hinge', edge: 0, vertex: 0, point: at(1, 0) })).pull).toMatchObject({ kind: 'hinge' });
+    expect(closed(sketchReducer(spike, { type: 'pullStart', kind: 'vertex', vertex: 1, point: at(10, 0) })).pull).toMatchObject({ kind: 'vertex' });
+  });
+
+  it('rejects bad indices and a vertex that does not belong to the edge', () => {
+    const b = confirmed();
+    expect(sketchReducer(b, { type: 'pullStart', kind: 'vertex', vertex: 4, point: at(0, 0) })).toBe(b);
+    expect(sketchReducer(b, { type: 'pullStart', kind: 'vertex', vertex: -1, point: at(0, 0) })).toBe(b);
+    expect(sketchReducer(b, { type: 'pullStart', kind: 'hinge', edge: 0, vertex: 2, point: at(0, 0) })).toBe(b);
+    expect(sketchReducer(b, { type: 'pullStart', kind: 'hinge', edge: 9, vertex: 0, point: at(0, 0) })).toBe(b);
+    const started = start({ type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) });
+    expect(sketchReducer(started, { type: 'pullStart', kind: 'vertex', vertex: 1, point: at(20, 0) })).toBe(started);
+  });
+
+  it('the wrap-around edge pivots on the right vertex', () => {
+    const s = closed(start({ type: 'pullStart', kind: 'hinge', edge: 3, vertex: 0, point: at(0, 2) }));
+    expect(s.pull).toMatchObject({ edge: 3, vertex: 0, pivot: 3 });
+  });
+
+  it('clamps at the parcel boundary with 2 cm clearance and reports boundary', () => {
+    const s = closed(move(start({ type: 'pullStart', kind: 'vertex', vertex: 2, point: at(20, 10) }), 300, 200));
+    expect(s.pull!.clamped).toBe('boundary');
+    expect(measureSketch(s.ring, true, parcel)!.within).toBe(true);
+    expect(measureSketch(s.ring, true, parcel)!.minBoundaryM).toBeGreaterThanOrEqual(PUSH_PULL_BOUNDARY_CLEARANCE_M - 1e-6);
+    const h = closed(move(start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 10) }), 300, 200));
+    expect(h.pull!.clamped).toBe('boundary');
+    expect(measureSketch(h.ring, true, parcel)!.within).toBe(true);
+  });
+
+  it('a move that cannot be applied holds a valid ring and does not return null mid-gesture', () => {
+    const s = closed(move(start({ type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) }), 40, 30, null));
+    expect(s.ring.flat().every(Number.isFinite)).toBe(true);
+    expect(s.pull).toBeDefined();
+    const bad = sketchReducer(start({ type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) }), { type: 'pullMove', point: [NaN, 0], parcel });
+    expect(closed(bad).ring).toEqual(base());
+    expect(closed(bad).pull).toBeDefined();
+  });
+
+  it('is path independent and returns exactly to the start ring when the pointer returns', () => {
+    const st = start({ type: 'pullStart', kind: 'vertex', vertex: 1, point: at(20, 0) });
+    const direct = move(st, 15, 4);
+    const wandering = [[300, 300], [-9, 4], [15, 4]].reduce((s, [x, y]) => move(s, x, y), st);
+    expect(closed(wandering).ring).toEqual(closed(direct).ring);
+    expect(closed(move(direct, 20, 0)).ring).toEqual(base());
+    expect(closed(move(direct, 20, 0)).pull).toMatchObject({ offsetM: 0, clamped: 'none' });
+  });
+
+  it('commit with a real move clears the snap; a click keeps it and selects the vertex', () => {
+    const snapped = (): SketchState => ({ ...closed(confirmed()), snap: { original: rectPts, kind: 'rectangle' } });
+    const clicked = closed(run([{ type: 'pullStart', kind: 'vertex', vertex: 2, point: at(20, 10) }, { type: 'pullEnd' }], snapped()));
+    expect(clicked.snap).toBeDefined();
+    expect(clicked.selectedVertex).toBe(2);
+    expect(clicked.pull).toBeUndefined();
+    expect(clicked.ring).toEqual(base());
+    const dragged = closed(run([{ type: 'pullStart', kind: 'hinge', edge: 0, vertex: 1, point: at(20, 0) }, { type: 'pullMove', point: at(22, -2), parcel }, { type: 'pullEnd' }], snapped()));
+    expect(dragged.snap).toBeUndefined();
+    expect(dragged.selectedEdge).toBe(0);
+  });
+
+  it('pullCancel restores the start ring and keeps the selection', () => {
+    const c = closed(sketchReducer(move(start({ type: 'pullStart', kind: 'vertex', vertex: 3, point: at(0, 10) }), -2, 14), { type: 'pullCancel' }));
+    expect(c.ring).toEqual(base());
+    expect(c.pull).toBeUndefined();
+    expect(c.selectedVertex).toBe(3);
+  });
+
+  it('selecting an edge drops a vertex selection and the other way round; selectEdge null clears both', () => {
+    const v = run([{ type: 'pullStart', kind: 'vertex', vertex: 2, point: at(20, 10) }, { type: 'pullEnd' }], confirmed());
+    const e = closed(sketchReducer(v, { type: 'selectEdge', edge: 1 }));
+    expect(e.selectedEdge).toBe(1);
+    expect(e.selectedVertex).toBeUndefined();
+    expect(closed(sketchReducer(v, { type: 'selectEdge', edge: null })).selectedVertex).toBeUndefined();
+    const back = closed(run([{ type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) }, { type: 'pullEnd' }], e));
+    expect(back.selectedEdge).toBeUndefined();
+    expect(back.selectedVertex).toBe(0);
+  });
+
+  it('redraw, openTypePicker and parcelCleared drop the vertex selection and any vertex pull', () => {
+    const mid = move(start({ type: 'pullStart', kind: 'vertex', vertex: 2, point: at(20, 10) }), 22, 12);
+    expect(sketchReducer(mid, { type: 'redraw' })).toEqual({ kind: 'idle', buildingType: TYPE, mode: 'polyline' });
+    const picker = closed(sketchReducer(mid, { type: 'openTypePicker' }));
+    expect(picker.pull).toBeUndefined();
+    expect(picker.selectedVertex).toBeUndefined();
+    expect(picker.ring).toEqual(base());
+  });
+
+  it.each([['vertex', { type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) }], ['hinge', { type: 'pullStart', kind: 'hinge', edge: 0, vertex: 0, point: at(0, 0) }]] as [string, SketchAction][])('a %s start is ignored until confirmed', (_k, a) => {
+    const u = unconfirmed();
+    expect(sketchReducer(u, a)).toBe(u);
+  });
+});

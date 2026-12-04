@@ -1,9 +1,9 @@
 import type { PolygonGeometry, Position } from '../lib/geo';
 import { hasModifier, isPrimaryButton, startsPull } from '../lib/sketch/keys';
-import { edgeResizeCursor } from '../lib/sketch/edgeScreen';
-import { canPushPullEdge, hitTestEdge } from '../lib/sketch/pushPull';
+import { editCursor } from '../lib/sketch/edgeScreen';
+import { editHitKey, hitTestEdit, type EditHit } from '../lib/sketch/editHit';
+import { canPushPullEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
-import { EDGE_HIT_RADIUS_PX } from '../lib/sketch/tolerances';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
 
 export const EDGE_HIGHLIGHT_SOURCE = 'edge-highlight';
@@ -38,7 +38,13 @@ export function edgeHighlightCollection(state: SketchState, hover: number | null
       const b = state.ring[(edge + 1) % state.ring.length];
       if (a && b) features.push({ type: 'Feature', properties: { tone, edge }, geometry: { type: 'LineString', coordinates: [a, b] } });
     };
-    if (state.selectedEdge !== undefined) line(state.selectedEdge, state.pull && state.pull.clamped !== 'none' ? 'clamped' : 'selected');
+    const tone = state.pull && state.pull.clamped !== 'none' ? 'clamped' : 'selected';
+    const n = state.ring.length;
+    if (state.selectedEdge !== undefined) line(state.selectedEdge, tone);
+    if (state.selectedVertex !== undefined) {
+      line((state.selectedVertex + n - 1) % n, tone);
+      line(state.selectedVertex, tone);
+    }
     if (hover !== null && hover !== state.selectedEdge && !state.pull) line(hover, 'hover');
   }
   return { type: 'FeatureCollection', features };
@@ -110,7 +116,7 @@ export interface PullEdgeHandle {
 }
 
 export function attachPullEdge({ map, getState, getParcel, dispatch, win = window }: PullEdgeOptions): PullEdgeHandle {
-  let hover: number | null = null;
+  let hover: EditHit | null = null;
   let pulling = false;
   let secondaryDown = 0;
 
@@ -118,24 +124,28 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
     const s = getState();
     return s.kind === 'closed' && s.confirmed ? s : null;
   };
-  const hitAt = (point: { x: number; y: number }): number | null => {
+  const hitAt = (point: { x: number; y: number }): EditHit | null => {
     const s = editable();
-    return s ? hitTestEdge(s.ring.map((p) => map.project(p)), point, EDGE_HIT_RADIUS_PX) : null;
+    return s ? hitTestEdit(s.ring.map((p) => map.project(p)), point) : null;
   };
+  const hoverEdge = () => (hover && hover.kind !== 'vertex' ? hover.edge : null);
   const sync = () => {
     const s = editable();
-    if (!s || (hover !== null && hover >= s.ring.length)) hover = null;
-    setEdgeHighlight(map, getState(), pulling ? null : hover);
+    if (!s && hover) {
+      hover = null;
+      map.getCanvas().style.cursor = '';
+    }
+    setEdgeHighlight(map, getState(), pulling ? null : hoverEdge());
     applyCursor();
   };
   const applyCursor = () => {
     const s = editable();
     if (!s && !pulling) return;
-    const hovered = s && hover !== null ? edgeResizeCursor(s.ring.map((p) => map.project(p)), hover) : null;
+    const hovered = s && hover ? editCursor(s.ring.map((p) => map.project(p)), hover) : null;
     map.getCanvas().style.cursor = pulling ? 'grabbing' : hovered ?? '';
   };
-  const setHover = (next: number | null) => {
-    if (next === hover) {
+  const setHover = (next: EditHit | null) => {
+    if (editHitKey(next) === editHitKey(hover)) {
       if (next !== null) applyCursor();
       return;
     }
@@ -153,12 +163,15 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
     if (!startsPull(e.originalEvent) || pulling) return;
     const s = editable();
     if (!s || s.pull) return;
-    const edge = hitAt(e.point);
-    if (edge === null || !canPushPullEdge(s.ring, edge)) return;
+    const hit = hitAt(e.point);
+    if (!hit || (hit.kind === 'parallel' && !canPushPullEdge(s.ring, hit.edge))) return;
     pulling = true;
     hover = null;
     map.dragPan.disable();
-    dispatch({ type: 'pullStart', edge, point: [e.lngLat.lng, e.lngLat.lat] });
+    const point: Position = [e.lngLat.lng, e.lngLat.lat];
+    if (hit.kind === 'vertex') dispatch({ type: 'pullStart', kind: 'vertex', vertex: hit.vertex, point });
+    else if (hit.kind === 'hinge') dispatch({ type: 'pullStart', kind: 'hinge', edge: hit.edge, vertex: hit.vertex, point });
+    else dispatch({ type: 'pullStart', kind: 'parallel', edge: hit.edge, point });
     sync();
   };
   const onMapMove = (e: MapMouse) => {
@@ -190,7 +203,10 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
   const onKey = (ev: Event) => {
     if ((ev as KeyboardEvent).key !== 'Escape') return;
     if (pulling) finish('pullCancel');
-    else if (editable()?.selectedEdge !== undefined) dispatch({ type: 'selectEdge', edge: null });
+    else {
+      const s = editable();
+      if (s && (s.selectedEdge !== undefined || s.selectedVertex !== undefined)) dispatch({ type: 'selectEdge', edge: null });
+    }
   };
 
   map.on('mousedown', onMapDown);

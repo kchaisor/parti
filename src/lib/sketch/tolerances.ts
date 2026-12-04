@@ -27,3 +27,7 @@ export const PUSH_PULL_BOUNDARY_TOLERANCE_M = 1e-4;
 export const EDGE_HIT_RADIUS_PX = 12;
 export const EDGE_HIT_MIN_LENGTH_PX = 0.5;
 export const EDGE_LABEL_FLIP_DISTANCE_M = 1;
+export const VERTEX_HIT_RADIUS_PX = 12;
+export const EDGE_HINGE_ZONE_PX = 28;
+export const EDGE_PARALLEL_MIN_PX = 16;
+export const PUSH_PULL_CLAMP_BACKOFF_FRACTION = 1e-6;
