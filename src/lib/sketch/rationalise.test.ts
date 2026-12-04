@@ -202,6 +202,6 @@ describe('tolerances live in one file', () => {
   });
 
   it('every tolerance has its unit or kind in the name', () => {
-    for (const name of Object.keys(T)) expect(name).toMatch(/_(M|M2|DEG|FRACTION|MIN|PASSES|SIN)$/);
+    for (const name of Object.keys(T)) expect(name).toMatch(/_(M|M2|DEG|FRACTION|MIN|PASSES|SIN|PX)$/);
   });
 });

@@ -14,3 +14,15 @@ export function backspaceUndoes(state: SketchState, target: KeyTarget | null): b
 }
 
 export const isPrimaryButton = (e: { button?: number } | null | undefined): boolean => e?.button === undefined || e.button === 0;
+
+export interface ModifierKeys {
+  button?: number;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+}
+
+export const hasModifier = (e: ModifierKeys | null | undefined): boolean => !!(e?.ctrlKey || e?.shiftKey || e?.metaKey || e?.altKey);
+
+export const startsPull = (e: ModifierKeys | null | undefined): boolean => isPrimaryButton(e) && !hasModifier(e);

@@ -1,0 +1,383 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { BUILDING_TYPES } from '../lib/sketch/buildingTypes';
+import { startsPull } from '../lib/sketch/keys';
+import { initialSketch, sketchReducer, type SketchAction, type SketchState } from '../lib/sketch/state';
+import { at, parcelRect } from '../lib/sketch/testGeo';
+import { localProjector } from '../lib/sketch/projection';
+import { ORIGIN } from '../lib/sketch/testGeo';
+import { massCollection } from './mass';
+import { attachRhinoNav, type NavMapHost } from './rhinoNav';
+import { sketchCollection } from './sketch';
+import { EDGE_HIGHLIGHT_CASING_LAYER, EDGE_HIGHLIGHT_LAYER, EDGE_HIGHLIGHT_SOURCE, addPullEdgeLayers, attachPullEdge, edgeHighlightCollection, toneColourExpression, type PullMap } from './pullEdge';
+import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
+
+const TYPE = BUILDING_TYPES[0].id;
+const rectPts = [at(0, 0), at(20, 0), at(20, 10), at(0, 10)];
+const drawn: SketchAction[] = [{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, ...rectPts.map((point): SketchAction => ({ type: 'addVertex', point })), { type: 'finish' }];
+const confirmedState = () => [...drawn, { type: 'confirm' } as SketchAction].reduce(sketchReducer, initialSketch);
+type Closed = Extract<SketchState, { kind: 'closed' }>;
+const parcel = parcelRect(-5, -5, 40, 20);
+
+const PX_PER_M = 10;
+const { project: toM, unproject: fromM } = localProjector(ORIGIN);
+const toScreen = (p: [number, number]) => {
+  const [x, y] = toM(p);
+  return { x: 400 + x * PX_PER_M, y: 300 - y * PX_PER_M };
+};
+const fromScreen = ([x, y]: [number, number]) => {
+  const [lng, lat] = fromM([(x - 400) / PX_PER_M, (300 - y) / PX_PER_M]);
+  return { lng, lat };
+};
+
+class FakeTarget {
+  listeners = new Map<string, Set<(e: Event) => void>>();
+  addEventListener(t: string, f: (e: Event) => void) {
+    if (!this.listeners.has(t)) this.listeners.set(t, new Set());
+    this.listeners.get(t)!.add(f);
+  }
+  removeEventListener(t: string, f: (e: Event) => void) {
+    this.listeners.get(t)?.delete(f);
+  }
+  count() {
+    return [...this.listeners.values()].reduce((n, s) => n + s.size, 0);
+  }
+  fire(t: string, e: Record<string, unknown> = {}) {
+    const ev = { ...e, preventDefault: () => undefined } as unknown as Event;
+    this.listeners.get(t)?.forEach((f) => f(ev));
+  }
+}
+
+function setup(initial: SketchState = confirmedState()) {
+  let state = initial;
+  const dispatched: SketchAction[] = [];
+  const dispatch = (a: SketchAction) => {
+    dispatched.push(a);
+    state = sketchReducer(state, a);
+  };
+  const mapHandlers = new Map<string, (e: never) => void>();
+  const canvas = { style: { cursor: '' } };
+  const container = Object.assign(new FakeTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
+  const source = { setData: vi.fn() };
+  const dragPan = { enable: vi.fn(), disable: vi.fn() };
+  const map = {
+    on: (t: string, f: (e: never) => void) => mapHandlers.set(t, f),
+    off: (t: string) => mapHandlers.delete(t),
+    project: (p: [number, number]) => toScreen(p),
+    unproject: (p: [number, number]) => fromScreen(p),
+    getCanvas: () => canvas,
+    getCanvasContainer: () => container,
+    getSource: () => source,
+    dragPan,
+  } as unknown as PullMap & { dragRotate: { disable(): void } };
+  const win = new FakeTarget();
+  const handle = attachPullEdge({ map, getState: () => state, getParcel: () => parcel, dispatch, win });
+  const mouse = (x: number, y: number, extra: Record<string, unknown> = {}) => ({ point: { x, y }, lngLat: fromScreen([x, y]), originalEvent: { button: 0, ...extra } });
+  const down = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousedown') as (e: unknown) => void)(mouse(x, y, extra));
+  const hover = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousemove') as (e: unknown) => void)(mouse(x, y, extra));
+  const winMove = (x: number, y: number) => win.fire('mousemove', { clientX: x, clientY: y });
+  return { get state() { return state as Closed; }, dispatched, canvas, container, source, dragPan, win, handle, map, mapHandlers, down, hover, winMove };
+}
+const rightEdgeScreen = toScreen(at(20, 5));
+const pulls = (h: ReturnType<typeof setup>) => h.dispatched.filter((a) => a.type.startsWith('pull'));
+
+describe('startsPull', () => {
+  it('needs the primary button with no modifier', () => {
+    expect(startsPull({ button: 0 })).toBe(true);
+    expect(startsPull({})).toBe(true);
+    for (const m of ['ctrlKey', 'shiftKey', 'metaKey', 'altKey']) expect(startsPull({ button: 0, [m]: true })).toBe(false);
+    expect(startsPull({ button: 2 })).toBe(false);
+    expect(startsPull({ button: 1 })).toBe(false);
+    expect(startsPull(undefined)).toBe(true);
+  });
+});
+
+describe('attachPullEdge: starting a pull', () => {
+  it('left mousedown on an edge starts the pull and disables drag pan', () => {
+    const h = setup();
+    h.down(rightEdgeScreen.x + 3, rightEdgeScreen.y);
+    expect(h.dragPan.disable).toHaveBeenCalledTimes(1);
+    expect(h.state.pull?.edge).toBe(1);
+    expect(h.canvas.style.cursor).toBe('grabbing');
+  });
+
+  it('a left mousedown away from every edge keeps today’s behaviour: no pull, drag pan left alone', () => {
+    const h = setup();
+    h.down(400 + 100, 300 - 50);
+    expect(pulls(h)).toEqual([]);
+    expect(h.dragPan.disable).not.toHaveBeenCalled();
+  });
+
+  it('never starts for the right or middle button, or with ctrl, shift, meta or alt', () => {
+    const h = setup();
+    for (const extra of [{ button: 2 }, { button: 1 }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { altKey: true }]) {
+      h.down(rightEdgeScreen.x, rightEdgeScreen.y, extra);
+    }
+    expect(pulls(h)).toEqual([]);
+    expect(h.dragPan.disable).not.toHaveBeenCalled();
+    expect(h.state.pull).toBeUndefined();
+  });
+
+  it('does not start before Confirm', () => {
+    const h = setup([...drawn].reduce(sketchReducer, initialSketch));
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    expect(pulls(h)).toEqual([]);
+    expect(h.dragPan.disable).not.toHaveBeenCalled();
+  });
+});
+
+describe('attachPullEdge: during and after a pull', () => {
+  it('window mousemove updates the ring live, mouseup commits and re-enables drag pan', () => {
+    const h = setup();
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.winMove(rightEdgeScreen.x + 40, rightEdgeScreen.y + 7);
+    expect(h.state.pull!.offsetM).toBeCloseTo(4, 3);
+    h.winMove(rightEdgeScreen.x + 50, rightEdgeScreen.y);
+    expect(h.state.pull!.offsetM).toBeCloseTo(5, 3);
+    h.win.fire('mouseup', { button: 0 });
+    expect(h.state.pull).toBeUndefined();
+    expect(h.state.selectedEdge).toBe(1);
+    expect(h.dragPan.enable).toHaveBeenCalledTimes(1);
+    expect(h.canvas.style.cursor).toBe('');
+    const ringAfter = h.state.ring;
+    h.winMove(rightEdgeScreen.x + 200, rightEdgeScreen.y);
+    expect(h.state.ring).toEqual(ringAfter);
+  });
+
+  it('Escape cancels back to the start ring and re-enables drag pan', () => {
+    const h = setup();
+    const start = h.state.ring;
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.winMove(rightEdgeScreen.x + 40, rightEdgeScreen.y);
+    h.win.fire('keydown', { key: 'Escape' });
+    expect(h.state.ring).toEqual(start);
+    expect(h.state.pull).toBeUndefined();
+    expect(h.dragPan.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it('window blur cancels and re-enables drag pan', () => {
+    const h = setup();
+    const start = h.state.ring;
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.winMove(rightEdgeScreen.x + 40, rightEdgeScreen.y);
+    h.win.fire('blur');
+    expect(h.state.ring).toEqual(start);
+    expect(h.dragPan.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape without a pull deselects the edge', () => {
+    const h = setup();
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.win.fire('mouseup', { button: 0 });
+    expect(h.state.selectedEdge).toBe(1);
+    h.win.fire('keydown', { key: 'Escape' });
+    expect(h.state.selectedEdge).toBeUndefined();
+    h.win.fire('keydown', { key: 'a' });
+  });
+
+  it('a right-button mouseup does not end a pull and a right button held mid-pull freezes it', () => {
+    const h = setup();
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.winMove(rightEdgeScreen.x + 20, rightEdgeScreen.y);
+    h.win.fire('mousedown', { button: 2 });
+    h.winMove(rightEdgeScreen.x + 90, rightEdgeScreen.y);
+    expect(h.state.pull!.offsetM).toBeCloseTo(2, 3);
+    h.win.fire('mouseup', { button: 2 });
+    expect(h.state.pull).toBeDefined();
+    expect(h.dragPan.enable).not.toHaveBeenCalled();
+    h.winMove(rightEdgeScreen.x + 30, rightEdgeScreen.y);
+    expect(h.state.pull!.offsetM).toBeCloseTo(3, 3);
+    h.win.fire('mouseup', { button: 0 });
+    expect(h.state.pull).toBeUndefined();
+  });
+
+  it('clamps at the parcel boundary and reports it', () => {
+    const h = setup();
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.winMove(rightEdgeScreen.x + 5000, rightEdgeScreen.y);
+    expect(h.state.pull).toMatchObject({ clamped: 'boundary' });
+    expect(h.state.pull!.offsetM).toBeCloseTo(20, 2);
+  });
+
+  it('detach removes every listener and releases drag pan mid-pull', () => {
+    const h = setup();
+    expect(h.win.count()).toBeGreaterThan(0);
+    h.down(rightEdgeScreen.x, rightEdgeScreen.y);
+    h.handle.detach();
+    expect(h.win.count()).toBe(0);
+    expect(h.mapHandlers.size).toBe(0);
+    expect(h.dragPan.enable).toHaveBeenCalledTimes(1);
+    expect(h.state.pull).toBeUndefined();
+  });
+});
+
+describe('attachPullEdge: hover', () => {
+  it('shows a grab cursor and a hover highlight over an edge, and restores both on leave', () => {
+    const h = setup();
+    h.hover(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(h.canvas.style.cursor).toBe('grab');
+    const last = () => h.source.setData.mock.calls.at(-1)![0] as ReturnType<typeof edgeHighlightCollection>;
+    expect(last().features).toHaveLength(1);
+    expect(last().features[0].properties).toMatchObject({ tone: 'hover', edge: 1 });
+    h.hover(rightEdgeScreen.x + 100, rightEdgeScreen.y);
+    expect(h.canvas.style.cursor).toBe('');
+    expect(last().features).toHaveLength(0);
+  });
+
+  it('does not hover with a modifier held, before Confirm, or touch the cursor when not editable', () => {
+    const h = setup();
+    h.hover(rightEdgeScreen.x, rightEdgeScreen.y, { shiftKey: true });
+    expect(h.canvas.style.cursor).toBe('');
+    const draft = setup([...drawn].reduce(sketchReducer, initialSketch));
+    draft.canvas.style.cursor = 'crosshair';
+    draft.hover(rightEdgeScreen.x, rightEdgeScreen.y);
+    draft.handle.sync();
+    expect(draft.canvas.style.cursor).toBe('crosshair');
+  });
+
+  it('hover never dispatches', () => {
+    const h = setup();
+    h.hover(rightEdgeScreen.x, rightEdgeScreen.y);
+    expect(h.dispatched).toEqual([]);
+  });
+});
+
+describe('Rhino navigation is unaffected', () => {
+  it('attach and detach of both coexist, and a right-drag orbits without touching the pull', () => {
+    const win = new FakeTarget();
+    const canvas = Object.assign(new FakeTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
+    let rotateDisabled = 0;
+    const cam = { bearing: 0, pitch: 30 };
+    const nav = {
+      getCenter: () => ({ lng: ORIGIN[0], lat: ORIGIN[1] }),
+      getZoom: () => 17,
+      getBearing: () => cam.bearing,
+      getPitch: () => cam.pitch,
+      getMinZoom: () => 2,
+      getMaxZoom: () => 20,
+      getMinPitch: () => 0,
+      getMaxPitch: () => 70,
+      project: toScreen as never,
+      unproject: (p: [number, number]) => fromScreen(p),
+      jumpTo: (o: { bearing?: number; pitch?: number }) => Object.assign(cam, o),
+      dragRotate: { disable: () => rotateDisabled++ },
+      getCanvasContainer: () => canvas,
+    } as unknown as NavMapHost;
+    const detachNav = attachRhinoNav(nav, win);
+    const h = setup();
+    expect(rotateDisabled).toBe(1);
+    const before = canvas.count();
+    canvas.fire('mousedown', { button: 2, clientX: 100, clientY: 100 });
+    win.fire('mousemove', { clientX: 150, clientY: 100 });
+    expect(cam.bearing).not.toBe(0);
+    expect(h.dispatched).toEqual([]);
+    detachNav();
+    expect(canvas.count()).toBe(0);
+    expect(before).toBeGreaterThan(0);
+    h.handle.detach();
+  });
+
+  it('only rhinoNav owns right-drag: the pull module never touches dragRotate, the context menu or rhinoNav', () => {
+    const pull = readFileSync(join(__dirname, 'pullEdge.ts'), 'utf8');
+    const nav = readFileSync(join(__dirname, 'rhinoNav.ts'), 'utf8');
+    for (const word of ['dragRotate', 'contextmenu', 'rhinoNav', 'jumpTo']) expect(pull).not.toContain(word);
+    expect(nav).not.toContain('pullEdge');
+    expect(nav).toContain('map.dragRotate.disable()');
+  });
+
+  it('every pull handler is guarded by isPrimaryButton or startsPull', () => {
+    const pull = readFileSync(join(__dirname, 'pullEdge.ts'), 'utf8');
+    expect(pull).toContain('isPrimaryButton');
+    expect(pull).toContain('startsPull(e.originalEvent)');
+    expect(pull.match(/isPrimaryButton\(/g)!.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('edge highlight data', () => {
+  const selected = () => sketchReducer(confirmedState(), { type: 'selectEdge', edge: 2 });
+
+  it('has a feature for the selected edge only once confirmed', () => {
+    const c = edgeHighlightCollection(selected(), null);
+    expect(c.features).toHaveLength(1);
+    expect(c.features[0]).toMatchObject({ properties: { tone: 'selected', edge: 2 }, geometry: { type: 'LineString', coordinates: [at(20, 10), at(0, 10)] } });
+    expect(edgeHighlightCollection(confirmedState(), null).features).toEqual([]);
+    expect(edgeHighlightCollection(initialSketch, 1).features).toEqual([]);
+    const draft = [...drawn].reduce(sketchReducer, initialSketch);
+    expect(edgeHighlightCollection(draft, 1).features).toEqual([]);
+  });
+
+  it('shows hover on another edge, not on the selected one and not during a pull', () => {
+    expect(edgeHighlightCollection(selected(), 0).features.map((f) => f.properties.tone)).toEqual(['selected', 'hover']);
+    expect(edgeHighlightCollection(selected(), 2).features).toHaveLength(1);
+    const pulling = sketchReducer(selected(), { type: 'pullStart', edge: 2, point: at(10, 10) });
+    expect(edgeHighlightCollection(pulling, 0).features).toHaveLength(1);
+  });
+
+  it('the clamped flag switches the tone and follows the dragged ring', () => {
+    const start = sketchReducer(confirmedState(), { type: 'pullStart', edge: 1, point: at(20, 5) });
+    const free = sketchReducer(start, { type: 'pullMove', point: at(23, 5), parcel });
+    const clamped = sketchReducer(start, { type: 'pullMove', point: at(300, 5), parcel });
+    expect(edgeHighlightCollection(free, null).features[0].properties.tone).toBe('selected');
+    expect(edgeHighlightCollection(clamped, null).features[0].properties.tone).toBe('clamped');
+    expect(edgeHighlightCollection(free, null).features[0].geometry.coordinates[0][0]).toBeCloseTo(at(23, 0)[0], 9);
+    const minSize = sketchReducer(start, { type: 'pullMove', point: at(-300, 5), parcel });
+    expect(edgeHighlightCollection(minSize, null).features[0].properties.tone).toBe('clamped');
+  });
+
+  it('the colour expression maps each tone to its own theme colour', () => {
+    expect(toneColourExpression).toEqual(['match', ['get', 'tone'], 'clamped', EDGE_HIGHLIGHT_COLOURS.clamped, 'hover', EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected]);
+    expect(new Set([EDGE_HIGHLIGHT_COLOURS.clamped, EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected]).size).toBe(3);
+  });
+});
+
+describe('addPullEdgeLayers', () => {
+  function layered() {
+    const sources = new Set<string>();
+    const layers: { id: string; paint: Record<string, unknown>; type: string }[] = [];
+    return {
+      layers,
+      getSource: (id: string) => (sources.has(id) ? {} : undefined),
+      getLayer: (id: string) => layers.find((l) => l.id === id),
+      addSource: vi.fn((id: string) => sources.add(id)),
+      addLayer: vi.fn((l: { id: string; paint: Record<string, unknown>; type: string }) => layers.push(l)),
+    };
+  }
+
+  it('adds a white casing under a 3px line, both on top, idempotently', () => {
+    const map = layered();
+    addPullEdgeLayers(map);
+    addPullEdgeLayers(map);
+    expect(map.addSource).toHaveBeenCalledTimes(1);
+    expect(map.layers.map((l) => l.id)).toEqual([EDGE_HIGHLIGHT_CASING_LAYER, EDGE_HIGHLIGHT_LAYER]);
+    expect(map.addLayer.mock.calls.every((c) => c.length === 1)).toBe(true);
+    const [casing, line] = map.layers;
+    expect(casing.paint['line-color']).toBe('#FFFFFF');
+    expect(casing.paint['line-width']).toBe(EDGE_HIGHLIGHT_STYLE.casingWidth);
+    expect(line.paint['line-width']).toBe(3);
+    expect(line.paint['line-color']).toBe(toneColourExpression);
+    expect(EDGE_HIGHLIGHT_SOURCE).toBe('edge-highlight');
+  });
+});
+
+describe('labels and mass follow the dragged ring', () => {
+  it('edge labels and mass blocks are derived from state.ring, live during the pull', () => {
+    const start = sketchReducer(confirmedState(), { type: 'pullStart', edge: 1, point: at(20, 5) });
+    const moved = sketchReducer(start, { type: 'pullMove', point: at(26, 5), parcel });
+    const texts = (s: SketchState) => sketchCollection(s, null).features.filter((f) => f.properties.role === 'edgelabel').map((f) => f.properties.text);
+    expect(texts(start)).toEqual(['20.0 m', '10.0 m', '20.0 m', '10.0 m']);
+    expect(texts(moved)).toEqual(['26.0 m', '10.0 m', '26.0 m', '10.0 m']);
+    const ring = (moved as Closed).ring;
+    const mass = massCollection([ring], 4, 3);
+    expect(mass.features).toHaveLength(4);
+    expect(mass.features[0].geometry.coordinates[0][1]).toEqual(ring[1]);
+    expect(mass.features[0].geometry.coordinates[0][1][0]).toBeCloseTo(at(26, 0)[0], 9);
+  });
+
+  it('a short edge still hides its label', async () => {
+    const { visibleEdgeLabels, edgeLabels } = await import('../lib/sketch/edgeLabels');
+    const labels = edgeLabels([at(0, 0), at(20, 0), at(20, 1), at(0, 1)], null, true);
+    const visible = visibleEdgeLabels(labels, toScreen as never);
+    expect(visible.map((l) => l.text)).toEqual(['20.0 m', '20.0 m']);
+  });
+});

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { blendOver, contrastRatio, WCAG_AA_TEXT } from './lib/contrast';
-import { CLOSE_BUTTON, MASS_COLOURS, MASS_STYLE, PARCEL_COLOURS, PARCEL_STYLE, SKETCH_COLOURS, SKETCH_STYLE } from './theme';
+import { CLOSE_BUTTON, EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE, MASS_COLOURS, MASS_STYLE, PARCEL_COLOURS, PARCEL_STYLE, SKETCH_COLOURS, SKETCH_STYLE } from './theme';
 
 const WHITE = '#FFFFFF';
 
@@ -148,5 +148,33 @@ describe('colour literals live in theme.ts only', () => {
       (readFileSync(f, 'utf8').match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g) ?? []).map((m) => `${f}: ${m}`),
     );
     expect(hits).toEqual([]);
+  });
+});
+
+describe('edge highlight tokens', () => {
+  const tones = [EDGE_HIGHLIGHT_COLOURS.hover, EDGE_HIGHLIGHT_COLOURS.selected, EDGE_HIGHLIGHT_COLOURS.clamped];
+  const NON_TEXT = 3;
+
+  it('every tone reads against the white casing and both mass tones (WCAG non-text 3:1)', () => {
+    for (const c of tones) {
+      expect(contrastRatio(c, EDGE_HIGHLIGHT_COLOURS.casing)).toBeGreaterThanOrEqual(NON_TEXT);
+      expect(contrastRatio(c, MASS_COLOURS.toneA)).toBeGreaterThanOrEqual(NON_TEXT);
+      expect(contrastRatio(c, MASS_COLOURS.toneB)).toBeGreaterThanOrEqual(NON_TEXT);
+    }
+  });
+
+  it('the three tones are distinct and none reuses the outline or guide colour', () => {
+    expect(new Set(tones).size).toBe(3);
+    for (const c of tones) {
+      expect(c).not.toBe(SKETCH_COLOURS.line);
+      expect(c).not.toBe(SKETCH_COLOURS.guide);
+    }
+  });
+
+  it('is a thin 3px line over a wider white casing', () => {
+    expect(EDGE_HIGHLIGHT_COLOURS.casing.toLowerCase()).toBe('#ffffff');
+    expect(EDGE_HIGHLIGHT_STYLE.lineWidth).toBe(3);
+    expect(EDGE_HIGHLIGHT_STYLE.casingWidth).toBeGreaterThan(EDGE_HIGHLIGHT_STYLE.lineWidth);
+    expect(EDGE_HIGHLIGHT_STYLE.casingOpacity).toBe(1);
   });
 });

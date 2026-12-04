@@ -10,6 +10,7 @@ import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import { SNAP_ORTHO_TOLERANCE_DEG } from './lib/sketch/tolerances';
 import { addDrawingLayers } from './map/drawingLayers';
 import { setMassData } from './map/mass';
+import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeSnapPill } from './map/snapPill';
 
@@ -32,6 +33,7 @@ export function useSketch(
   const stateRef = useRef(state);
   stateRef.current = state;
   const liveRef = useRef<OrthoSnap | null>(null);
+  const pullRef = useRef<PullEdgeHandle | null>(null);
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
@@ -90,12 +92,17 @@ export function useSketch(
       }
     };
 
+    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, dispatch });
+    pullRef.current = pull;
+
     map.on('click', onClick);
     map.on('mousedown', onMouseDown);
     map.on('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('keydown', onKey);
     return () => {
+      pull.detach();
+      pullRef.current = null;
       map.off('click', onClick);
       map.off('mousedown', onMouseDown);
       map.off('mousemove', onMouseMove);
@@ -109,11 +116,12 @@ export function useSketch(
     if (!map || !mapReady) return;
     const sketching = isSketching(state);
     const freehand = sketching && state.mode === 'freehand';
-    if (freehand) map.dragPan.disable();
+    if (freehand || (state.kind === 'closed' && state.pull)) map.dragPan.disable();
     else map.dragPan.enable();
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
     map.getCanvas().style.cursor = sketching ? 'crosshair' : '';
+    pullRef.current?.sync();
     if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
     liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current);

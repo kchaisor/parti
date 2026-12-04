@@ -62,6 +62,19 @@ export const MASS_STYLE = {
   verticalGradient: true,
 };
 
+export const EDGE_HIGHLIGHT_COLOURS = {
+  hover: '#7C3AED',
+  selected: '#0B57D0',
+  clamped: '#9A3412',
+  casing: '#FFFFFF',
+};
+
+export const EDGE_HIGHLIGHT_STYLE = {
+  lineWidth: 3,
+  casingWidth: 6,
+  casingOpacity: 1,
+};
+
 export const CLOSE_BUTTON = {
   enabledBackground: '#1A73E8',
   enabledText: '#FFFFFF',

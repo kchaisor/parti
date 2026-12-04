@@ -12,6 +12,7 @@ const sketchFiles = [
   join(SRC, 'map', 'mass.ts'),
   join(SRC, 'map', 'drawingLayers.ts'),
   join(SRC, 'map', 'snapPill.ts'),
+  join(SRC, 'map', 'pullEdge.ts'),
   join(SRC, 'map', 'rhinoNav.ts'),
   join(SRC, 'CodesNote.tsx'),
   join(SRC, 'lib', 'contrast.ts'),
@@ -34,7 +35,7 @@ describe('sketching never touches the network', () => {
   it('covers the clip, mass, state, map-mass, street-edge, key and copy modules', () => {
     const names = sketchFiles.map((f) => f.split(/[\\/]/).slice(-2).join('/'));
     expect(names).toEqual(
-      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts', 'sketch/orthoSnap.ts', 'map/drawingLayers.ts', 'map/snapPill.ts']),
+      expect.arrayContaining(['sketch/clip.ts', 'sketch/mass.ts', 'sketch/state.ts', 'map/mass.ts', 'sketch/streetEdge.ts', 'sketch/keys.ts', 'sketch/panelCopy.ts', 'sketch/stacked.ts', 'sketch/edgeLabels.ts', 'sketch/rationalise.ts', 'sketch/tolerances.ts', 'sketch/orthoSnap.ts', 'map/drawingLayers.ts', 'map/snapPill.ts', 'map/pullEdge.ts', 'sketch/pushPull.ts']),
     );
   });
 
@@ -111,6 +112,18 @@ describe('sketching never touches the network', () => {
     const nav = readFileSync(join(SRC, 'map', 'rhinoNav.ts'), 'utf8');
     expect(networkUsesOf(nav, join(SRC, 'map', 'rhinoNav.ts'))).toEqual([]);
     expect(nav).not.toMatch(/\b(setTimeout|setInterval)\b/);
+  });
+
+  it('push/pull edges are pure geometry and map wiring with no network, timers or extra React state on the pointer path', () => {
+    const geometry = readFileSync(join(SRC, 'lib', 'sketch', 'pushPull.ts'), 'utf8');
+    const pull = readFileSync(join(SRC, 'map', 'pullEdge.ts'), 'utf8');
+    const hook = readFileSync(join(SRC, 'useSketch.ts'), 'utf8');
+    expect(networkUsesOf(geometry, join(SRC, 'lib', 'sketch', 'pushPull.ts'))).toEqual([]);
+    expect(networkUsesOf(pull, join(SRC, 'map', 'pullEdge.ts'))).toEqual([]);
+    expect(geometry).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame|map\.)/);
+    expect(pull).not.toMatch(/\b(setTimeout|setInterval)\b/);
+    expect(hook).toContain('attachPullEdge');
+    expect(hook.match(/useState[<(]/g)).toHaveLength(1);
   });
 
   it('the detector flags a network call', () => {
