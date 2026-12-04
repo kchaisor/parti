@@ -166,6 +166,12 @@ describe('edge highlight tokens', () => {
     expect(S.casingWidth - S.selectedWidth).toBe(2 * 2);
   });
 
+  it('pins the hinge cue, at-boundary and dim-corner tokens', () => {
+    expect(E).toMatchObject({ hingePivotFill: '#1A73E8', hingeArcStroke: '#1A73E8' });
+    expect(S).toMatchObject({ atBoundaryOffsetPx: 12, hingePivotDiameterPx: 8, hingeArcWidthPx: 1, hingeArcOpacity: 0.5, vertexHandleDimOpacity: 0.6 });
+    expect(S.hingeArcMinRadiusPx).toBeGreaterThan(S.vertexHandleSizePx);
+  });
+
   it('the selected and clamped strokes read against the white casing; clamped also against both mass tones', () => {
     for (const c of [E.selected, E.clamped]) expect(contrastRatio(c, E.casing)).toBeGreaterThanOrEqual(NON_TEXT);
     for (const bg of [MASS_COLOURS.toneA, MASS_COLOURS.toneB]) expect(contrastRatio(E.clamped, bg)).toBeGreaterThanOrEqual(NON_TEXT);

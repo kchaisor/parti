@@ -78,7 +78,11 @@ export const EDGE_HIGHLIGHT_COLOURS = {
   deltaPillBackground: '#1A73E8',
   boundaryPillBackground: '#B3261E',
   pillText: '#FFFFFF',
+  hingePivotFill: '#1A73E8',
+  hingeArcStroke: '#1A73E8',
 };
+
+export const AT_BOUNDARY_OFFSET_PX = 12;
 
 export const EDGE_HIGHLIGHT_STYLE = {
   hoverWidth: 3,
@@ -97,7 +101,13 @@ export const EDGE_HIGHLIGHT_STYLE = {
   pillTextPx: 11,
   pillWeight: 600,
   deltaPillOffsetPx: { x: 12, y: -8 },
-  boundaryPillGapPx: 8,
+  atBoundaryOffsetPx: AT_BOUNDARY_OFFSET_PX,
+  hingePivotDiameterPx: 8,
+  hingeArcWidthPx: 1,
+  hingeArcOpacity: 0.5,
+  hingeArcDash: '4 3',
+  hingeArcMinRadiusPx: 24,
+  vertexHandleDimOpacity: 0.6,
 };
 
 export const CLOSE_BUTTON = {

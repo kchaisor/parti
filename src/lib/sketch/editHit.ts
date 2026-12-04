@@ -1,4 +1,4 @@
-import { EDGE_HINGE_ZONE_PX, EDGE_HIT_MIN_LENGTH_PX, EDGE_HIT_RADIUS_PX, EDGE_PARALLEL_MIN_PX, VERTEX_HIT_RADIUS_PX } from './tolerances';
+import { EDGE_HINGE_ZONE_FRACTION, EDGE_HINGE_ZONE_PX, EDGE_HIT_MIN_LENGTH_PX, EDGE_HIT_RADIUS_PX, EDGE_PARALLEL_MIN_PX, HANDLE_HIT_MIN_PX, VERTEX_HIT_RADIUS_PX } from './tolerances';
 
 interface Px {
   x: number;
@@ -15,7 +15,7 @@ const ZONE_EPSILON_PX = 1e-9;
 export const editHitKey = (hit: EditHit | null): string => (hit === null ? '' : JSON.stringify(hit));
 
 export function hingeZonePx(lengthPx: number): number {
-  return Math.max(0, Math.min(EDGE_HINGE_ZONE_PX, (lengthPx - EDGE_PARALLEL_MIN_PX) / 2));
+  return Math.max(0, Math.min(EDGE_HINGE_ZONE_PX, EDGE_HINGE_ZONE_FRACTION * lengthPx));
 }
 
 export function hitTestEdit(ringScreen: Px[], pointer: Px): EditHit | null {
@@ -58,7 +58,8 @@ export function hitTestEdit(ringScreen: Px[], pointer: Px): EditHit | null {
   const j = (edge + 1) % n;
   const nearStart = along <= edgeLen - along;
   const toEnd = Math.min(along, edgeLen - along);
-  if (edgeLen < EDGE_PARALLEL_MIN_PX || toEnd <= hingeZonePx(edgeLen) + ZONE_EPSILON_PX) {
+  const midHalf = Math.max(edgeLen / 2 - hingeZonePx(edgeLen), HANDLE_HIT_MIN_PX / 2);
+  if (edgeLen < EDGE_PARALLEL_MIN_PX || toEnd <= edgeLen / 2 - midHalf + ZONE_EPSILON_PX) {
     return nearStart ? { kind: 'hinge', edge, vertex: edge, pivot: j } : { kind: 'hinge', edge, vertex: j, pivot: edge };
   }
   return { kind: 'parallel', edge };

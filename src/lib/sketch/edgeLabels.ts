@@ -33,6 +33,11 @@ export function formatDeltaM(m: number): string {
   return `${m < 0 && tenths > 0 ? '\u2212' : '+'}${tenths.toFixed(1)} m`;
 }
 
+export function formatHingeAngle(deg: number): string {
+  const whole = Math.round(Math.abs(deg));
+  return `${deg < 0 && whole > 0 ? '\u2212' : ''}${whole}\u00B0`;
+}
+
 export function uprightBearingDeg(dxEast: number, dyNorth: number): number {
   let deg = (Math.atan2(-dyNorth, dxEast) * 180) / Math.PI;
   if (deg > 90) deg -= 180;

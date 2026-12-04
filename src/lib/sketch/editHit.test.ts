@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { editCursor } from './edgeScreen';
 import { hingeZonePx, hitTestEdit } from './editHit';
-import { EDGE_HINGE_ZONE_PX, EDGE_HIT_RADIUS_PX, EDGE_PARALLEL_MIN_PX, VERTEX_HIT_RADIUS_PX } from './tolerances';
+import { EDGE_HINGE_ZONE_PX, EDGE_HIT_RADIUS_PX, EDGE_PARALLEL_MIN_PX, HANDLE_HIT_MIN_PX, VERTEX_HIT_RADIUS_PX } from './tolerances';
 
 const rect = (w: number, h: number) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
 const square = rect(200, 200);
@@ -54,30 +54,32 @@ describe('hitTestEdit priority', () => {
   });
 });
 
-describe('end-zone shrink rule', () => {
-  it('keeps 28 px end-zones when the edge is at least 2 * 28 + 16 long', () => {
-    expect(hingeZonePx(2 * EDGE_HINGE_ZONE_PX + EDGE_PARALLEL_MIN_PX)).toBe(EDGE_HINGE_ZONE_PX);
+describe('hinge zone: min(28, 25% of the edge)', () => {
+  it('is 28 px once the edge is at least 112 px, 25% of the length below that', () => {
+    expect(hingeZonePx(112)).toBe(EDGE_HINGE_ZONE_PX);
     expect(hingeZonePx(500)).toBe(EDGE_HINGE_ZONE_PX);
+    expect(hingeZonePx(60)).toBe(15);
+    expect(hingeZonePx(40)).toBe(10);
+    expect(hingeZonePx(10)).toBe(2.5);
+    expect(hingeZonePx(0)).toBe(0);
   });
 
-  it('shrinks both end-zones equally so the mid-zone is exactly 16 px on shorter edges', () => {
-    for (const len of [71, 60, 40, 20]) {
-      const z = hingeZonePx(len);
-      expect(z).toBeLessThan(EDGE_HINGE_ZONE_PX);
-      expect(len - 2 * z).toBeCloseTo(EDGE_PARALLEL_MIN_PX, 9);
+  it('on a 60 px edge the zones are 15 px: hinge up to 15, parallel from 15.5 to 44.5', () => {
+    const long = rect(60, 300);
+    expect(hitTestEdit(long, { x: 15, y: 0 })).toMatchObject({ kind: 'hinge', vertex: 0 });
+    expect(hitTestEdit(long, { x: 15.5, y: 0 })).toEqual({ kind: 'parallel', edge: 0 });
+    expect(hitTestEdit(long, { x: 44.5, y: 0 })).toEqual({ kind: 'parallel', edge: 0 });
+    expect(hitTestEdit(long, { x: 45, y: 0 })).toMatchObject({ kind: 'hinge', vertex: 1 });
+  });
+
+  it('a mid-body parallel hit exists on every edge long enough to leave the corner discs', () => {
+    for (const len of [30, 60, 112, 300]) {
+      const r = rect(len, 300);
+      expect(hitTestEdit(r, { x: len / 2, y: 6 })).toEqual({ kind: 'parallel', edge: 0 });
     }
   });
 
-  it('on a 60 px edge the zones are 22 px: hinge up to 22, parallel from 22.5 to 37.5', () => {
-    const long = rect(60, 300);
-    expect(hitTestEdit(long, { x: 22, y: 0 })).toMatchObject({ kind: 'hinge', vertex: 0 });
-    expect(hitTestEdit(long, { x: 22.5, y: 0 })).toEqual({ kind: 'parallel', edge: 0 });
-    expect(hitTestEdit(long, { x: 37.5, y: 0 })).toEqual({ kind: 'parallel', edge: 0 });
-    expect(hitTestEdit(long, { x: 38, y: 0 })).toMatchObject({ kind: 'hinge', vertex: 1 });
-  });
-
-  it('with no mid-zone left (edge under 16 px) there is only vertex or hinge', () => {
-    expect(hingeZonePx(10)).toBe(0);
+  it('with no body (edge under 16 px) there is only vertex or hinge', () => {
     const thin = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 300 }, { x: 0, y: 300 }];
     for (const x of [0, 3, 5, 7, 10]) expect(hitTestEdit(thin, { x, y: 0 })?.kind).toBe('vertex');
     const tiny = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 300 }];
@@ -87,6 +89,32 @@ describe('end-zone shrink rule', () => {
   it('a short edge reachable only outside both corner radii is still never parallel', () => {
     const edge = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 200, y: 200 }];
     expect(hitTestEdit(edge, { x: 5, y: 0 })?.kind).not.toBe('parallel');
+  });
+
+  it('corner priority is unchanged by the new formula', () => {
+    const r = rect(60, 300);
+    expect(hitTestEdit(r, { x: 10, y: 0 })).toEqual({ kind: 'vertex', vertex: 0 });
+    expect(hitTestEdit(r, { x: 50, y: 5 })).toEqual({ kind: 'vertex', vertex: 1 });
+  });
+});
+
+describe('hit size', () => {
+  it('every handle hit is at least 24 px across', () => {
+    expect(HANDLE_HIT_MIN_PX).toBe(24);
+    expect(VERTEX_HIT_RADIUS_PX * 2).toBeGreaterThanOrEqual(HANDLE_HIT_MIN_PX);
+    expect(EDGE_HIT_RADIUS_PX * 2).toBeGreaterThanOrEqual(HANDLE_HIT_MIN_PX);
+    expect(VERTEX_HIT_RADIUS_PX).toBeGreaterThanOrEqual(12);
+  });
+
+  it('the mid-handle hit stays 24 px along a short edge', () => {
+    const r = rect(44, 300);
+    expect(hitTestEdit(r, { x: 11, y: 10 })).toEqual({ kind: 'parallel', edge: 0 });
+    expect(hitTestEdit(r, { x: 33, y: 10 })).toEqual({ kind: 'parallel', edge: 0 });
+  });
+
+  it('the corner hit is a 24 px-wide target', () => {
+    expect(hitTestEdit(square, { x: 12, y: 0 })).toEqual({ kind: 'vertex', vertex: 0 });
+    expect(hitTestEdit(square, { x: -8, y: -8 })).toEqual({ kind: 'vertex', vertex: 0 });
   });
 });
 

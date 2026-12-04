@@ -239,6 +239,16 @@ describe('sketch layer styling', () => {
     expect(label?.layout?.['text-offset']).toEqual([0, 0]);
   });
 
+  it('the edge label paint is a constant ink and halo, so a clamped (red) edge never recolours its label', () => {
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    const label = map.addedLayers.find((l) => l.id === EDGE_LABEL_LAYER);
+    expect(label?.paint?.['text-color']).toBe('#1B2430');
+    expect(label?.paint?.['text-halo-color']).toBe('#FFFFFF');
+    expect(label?.layout?.['text-size']).toBe(12);
+    expect(JSON.stringify(label?.paint)).not.toMatch(/tone|clamped|highlight|#B3261E/i);
+  });
+
   it('adds every sketch layer before the mass layer when it already exists', () => {
     const map = fakeMap();
     map.layers.push(MASS_LAYER);

@@ -17,6 +17,24 @@ export function signedAreaPx(p: ScreenPx[]): number {
   return sum / 2;
 }
 
+export function screenCentroid(p: ScreenPx[]): ScreenPx {
+  const area = signedAreaPx(p);
+  if (Math.abs(area) > 1e-9) {
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i];
+      const b = p[(i + 1) % p.length];
+      const cross = a.x * b.y - b.x * a.y;
+      cx += (a.x + b.x) * cross;
+      cy += (a.y + b.y) * cross;
+    }
+    return { x: cx / (6 * area), y: cy / (6 * area) };
+  }
+  const n = Math.max(1, p.length);
+  return { x: p.reduce((s, q) => s + q.x, 0) / n, y: p.reduce((s, q) => s + q.y, 0) / n };
+}
+
 export function screenOutwardNormal(ringScreen: ScreenPx[], edge: number): ScreenPx | null {
   const a = ringScreen[edge];
   const b = ringScreen[(edge + 1) % ringScreen.length];

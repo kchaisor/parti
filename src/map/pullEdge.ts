@@ -4,6 +4,8 @@ import { editCursor } from '../lib/sketch/edgeScreen';
 import { editHitKey, hitTestEdit, type EditHit } from '../lib/sketch/editHit';
 import { canPushPullEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
+import { setParcelHoverLocked } from './hover';
+import { setOverlayHoverVertex } from './edgeOverlay';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
 
 export const EDGE_HIGHLIGHT_SOURCE = 'edge-highlight';
@@ -135,6 +137,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
       hover = null;
       map.getCanvas().style.cursor = '';
     }
+    setOverlayHoverVertex(map as never, !pulling && hover?.kind === 'vertex' ? hover.vertex : null);
     setEdgeHighlight(map, getState(), pulling ? null : hoverEdge());
     applyCursor();
   };
@@ -154,6 +157,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
   };
   const finish = (action: 'pullEnd' | 'pullCancel') => {
     pulling = false;
+    setParcelHoverLocked(map, false);
     map.dragPan.enable();
     dispatch({ type: action });
     sync();
@@ -167,6 +171,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
     if (!hit || (hit.kind === 'parallel' && !canPushPullEdge(s.ring, hit.edge))) return;
     pulling = true;
     hover = null;
+    setParcelHoverLocked(map, true);
     map.dragPan.disable();
     const point: Position = [e.lngLat.lng, e.lngLat.lat];
     if (hit.kind === 'vertex') dispatch({ type: 'pullStart', kind: 'vertex', vertex: hit.vertex, point });
@@ -227,6 +232,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
     win.removeEventListener('keydown', onKey);
     if (pulling) {
       pulling = false;
+      setParcelHoverLocked(map, false);
       map.dragPan.enable();
       dispatch({ type: 'pullCancel' });
     }

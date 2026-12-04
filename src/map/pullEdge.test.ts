@@ -9,6 +9,7 @@ import { initialSketch, sketchReducer, type SketchAction, type SketchState } fro
 import { at, parcelRect } from '../lib/sketch/testGeo';
 import { localProjector } from '../lib/sketch/projection';
 import { ORIGIN } from '../lib/sketch/testGeo';
+import { attachParcelHover, type HoverMap } from './hover';
 import { massCollection } from './mass';
 import { attachRhinoNav, type NavMapHost } from './rhinoNav';
 import { sketchCollection } from './sketch';
@@ -60,12 +61,15 @@ function setup(initial: SketchState = confirmedState()) {
     state = sketchReducer(state, a);
   };
   const mapHandlers = new Map<string, (e: never) => void>();
+  const layerHandlers = new Map<string, (e: never) => void>();
+  const featureState = vi.fn();
   const canvas = { style: { cursor: '' } };
   const container = Object.assign(new FakeTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
   const source = { setData: vi.fn() };
   const dragPan = { enable: vi.fn(), disable: vi.fn() };
   const map = {
-    on: (t: string, f: (e: never) => void) => mapHandlers.set(t, f),
+    on: (t: string, a: string | ((e: never) => void), b?: (e: never) => void) => (typeof a === 'string' ? layerHandlers.set(t, b!) : mapHandlers.set(t, a)),
+    setFeatureState: featureState,
     off: (t: string) => mapHandlers.delete(t),
     project: (p: [number, number]) => toScreen(p),
     unproject: (p: [number, number]) => fromScreen(p),
@@ -80,7 +84,7 @@ function setup(initial: SketchState = confirmedState()) {
   const down = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousedown') as (e: unknown) => void)(mouse(x, y, extra));
   const hover = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousemove') as (e: unknown) => void)(mouse(x, y, extra));
   const winMove = (x: number, y: number) => win.fire('mousemove', { clientX: x, clientY: y });
-  return { get state() { return state as Closed; }, dispatched, canvas, container, source, dragPan, win, handle, map, mapHandlers, down, hover, winMove, dispatch };
+  return { get state() { return state as Closed; }, layerHandlers, featureState, dispatched, canvas, container, source, dragPan, win, handle, map, mapHandlers, down, hover, winMove, dispatch };
 }
 const rightEdgeScreen = toScreen(at(20, 5));
 const pulls = (h: ReturnType<typeof setup>) => h.dispatched.filter((a) => a.type.startsWith('pull'));
@@ -581,5 +585,61 @@ describe('attachPullEdge: corner, hinge and parallel gestures', () => {
     h.down(corner(2).x, corner(2).y + 25);
     const starts = h.dispatched.filter((a) => a.type === 'pullStart');
     expect(starts.map((a) => (a as { kind: string }).kind)).toEqual(['vertex', 'parallel', 'hinge']);
+  });
+});
+
+describe('parcel hover is locked for the whole edit gesture', () => {
+  const corner = (i: number) => toScreen(rectPts[i]);
+  const attachHover = (h: ReturnType<typeof setup>) => attachParcelHover(h.map as unknown as HoverMap, 'parcels', 'parcels-fill');
+  const overParcel = (h: ReturnType<typeof setup>, id: string) => (h.layerHandlers.get('mousemove') as (e: unknown) => void)({ features: [{ id }] });
+  const hoverStates = (h: ReturnType<typeof setup>) => h.featureState.mock.calls.map(([t, s]) => `${t.id}:${s.hover}`);
+
+  const starts: [string, (h: ReturnType<typeof setup>) => void][] = [
+    ['corner', (h) => h.down(corner(1).x + 2, corner(1).y)],
+    ['hinge', (h) => h.down(corner(1).x, corner(1).y - 25)],
+    ['parallel', (h) => h.down(rightEdgeScreen.x, rightEdgeScreen.y)],
+  ];
+
+  for (const [name, press] of starts) {
+    it(`a ${name} press locks, clears the current hover, and neighbour moves set nothing until the release`, () => {
+      const h = setup();
+      attachHover(h);
+      overParcel(h, 'a');
+      expect(hoverStates(h)).toEqual(['a:true']);
+      press(h);
+      expect(h.state.pull?.kind).toBe(name === 'corner' ? 'vertex' : name);
+      expect(hoverStates(h)).toEqual(['a:true', 'a:false']);
+      h.canvas.style.cursor = 'grabbing';
+      overParcel(h, 'b');
+      expect(hoverStates(h)).toEqual(['a:true', 'a:false']);
+      expect(h.canvas.style.cursor).toBe('grabbing');
+      h.win.fire('mouseup', { button: 0 });
+      overParcel(h, 'b');
+      expect(hoverStates(h)).toEqual(['a:true', 'a:false', 'b:true']);
+    });
+  }
+
+  it('Escape, blur and detach each unlock', () => {
+    for (const end of [(h: ReturnType<typeof setup>) => h.win.fire('keydown', { key: 'Escape' }), (h: ReturnType<typeof setup>) => h.win.fire('blur'), (h: ReturnType<typeof setup>) => h.handle.detach()]) {
+      const h = setup();
+      attachHover(h);
+      starts[0][1](h);
+      overParcel(h, 'b');
+      expect(hoverStates(h)).toEqual([]);
+      end(h);
+      overParcel(h, 'b');
+      expect(hoverStates(h)).toEqual(['b:true']);
+    }
+  });
+
+  it('a right-button, modified or off-geometry press does not lock', () => {
+    const h = setup();
+    attachHover(h);
+    h.down(corner(1).x, corner(1).y, { button: 2 });
+    h.down(corner(1).x, corner(1).y, { shiftKey: true });
+    h.down(400 + 100, 300 - 50);
+    expect(pulls(h)).toEqual([]);
+    overParcel(h, 'b');
+    expect(hoverStates(h)).toEqual(['b:true']);
   });
 });
