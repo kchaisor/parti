@@ -4,7 +4,7 @@ Parti is a web app for early massing on Victorian lots. An architect picks a par
 
 ## Status
 
-Slice 1 is built: full-screen map, Vicmap Address search, hoverable Vicmap Property parcels, click to zoom and tilt, and Vicmap Planning zone and overlay codes on click. Drawing, setbacks, massing and Rhino export are later slices. See SPEC.md.
+Slices 1–3, App polish 1 and Drafts A and B (sketch, confirm and mass, edge push/pull) are merged. Rhino export is parked. See SPEC.md for the current checklist.
 
 ## Run
 
