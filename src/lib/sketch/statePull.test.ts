@@ -232,14 +232,28 @@ describe('vertex and hinge pulls', () => {
     for (const k of [0, 1, 3]) same(c.ring[k], base()[k]);
   });
 
+  it('preserves the grab offset: the vertex follows the pointer without jumping to it', () => {
+    const vertex = move(start({ type: 'pullStart', kind: 'vertex', vertex: 2, point: at(21, 11) }), 24, 14);
+    const v = closed(vertex);
+    expect(v.ring[2][0]).toBeCloseTo(at(23, 13)[0], 8);
+    expect(v.ring[2][1]).toBeCloseTo(at(23, 13)[1], 8);
+    expect(v.pull?.offsetM).toBeCloseTo(Math.hypot(3, 3), 3);
+    for (const k of [0, 1, 3]) same(v.ring[k], base()[k]);
+    const hinge = closed(move(start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 8) }), 25, 14));
+    expect(hinge.ring[2][0]).toBeCloseTo(at(25, 16)[0], 8);
+    expect(hinge.ring[2][1]).toBeCloseTo(at(25, 16)[1], 8);
+    same(hinge.ring[1], base()[1]);
+  });
+
   it('a hinge pull records the pivot, keeps it fixed, moves the near end off the original line and selects the edge', () => {
-    const s = move(start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 8) }), 25, 14);
+    const s = move(start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 10) }), 25, 14);
     const c = closed(s);
     expect(c.pull).toMatchObject({ kind: 'hinge', edge: 1, vertex: 2, pivot: 1 });
     expect(c.selectedEdge).toBe(1);
     expect(c.selectedVertex).toBeUndefined();
     same(c.ring[1], base()[1]);
     expect(c.ring[2][0]).toBeCloseTo(at(25, 14)[0], 8);
+    expect(c.ring[2][1]).toBeCloseTo(at(25, 14)[1], 8);
     same(c.ring[0], base()[0]);
     same(c.ring[3], base()[3]);
     const hingeStart = start({ type: 'pullStart', kind: 'hinge', edge: 1, vertex: 1, point: at(20, 2) });

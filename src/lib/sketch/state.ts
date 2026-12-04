@@ -2,7 +2,7 @@ import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
 import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
-import { canPushPullEdge, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
+import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 
@@ -216,7 +216,8 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
         const next: EdgePull = moved ? { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } : { ...pull, offsetM: 0, clamped: 'min-size' };
         return { ...state, ring: moved ? moved.ring : startRing, pull: next };
       }
-      const moved = pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, action.point, action.parcel) : moveVertex(startRing, pull.vertex, action.point, action.parcel);
+      const target = dragVertexTarget(startRing, pull.vertex, pull.startPoint, action.point);
+      const moved = pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, target, action.parcel) : moveVertex(startRing, pull.vertex, target, action.parcel);
       return moved ? { ...state, ring: moved.ring, pull: { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } } : state;
     }
     case 'pullEnd': {

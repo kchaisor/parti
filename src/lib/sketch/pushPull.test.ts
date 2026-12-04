@@ -3,7 +3,7 @@ import type { PolygonGeometry, Position } from '../geo';
 import { selfIntersects, signedAreaM } from './clip';
 import { localProjector, type Metres } from './projection';
 import { measureSketch } from './measure';
-import { canPushPullEdge, edgeNormalOutward, hingeEdge, moveVertex, pushPullEdge, ringInsideParcel, signedOffsetAlongNormalM } from './pushPull';
+import { canPushPullEdge, dragVertexTarget, edgeNormalOutward, hingeEdge, moveVertex, pushPullEdge, ringInsideParcel, signedOffsetAlongNormalM } from './pushPull';
 import { at, ORIGIN, parcelRect, ringAt } from './testGeo';
 import { rng } from './testShapes';
 import { MIN_OUTLINE_AREA_M2, MIN_PUSH_PULL_EDGE_M, PUSH_PULL_BOUNDARY_CLEARANCE_M } from './tolerances';
@@ -317,6 +317,20 @@ describe('vertex and hinge moves', () => {
   const same = (a: Position, b: Position) => dist(a, b) < 1e-6;
   const unshifted = (before: Position[], after: Position[], moved: number[]) => before.every((p, k) => moved.includes(k) || same(p, after[k]));
   const target = (v: Position, dx: number, dy: number) => at(project(v)[0] + dx, project(v)[1] + dy);
+
+  describe('dragVertexTarget', () => {
+    it('keeps the grab offset so a hit beside the vertex does not jump it onto the pointer', () => {
+      const ring = rect;
+      const goal = dragVertexTarget(ring, 2, at(21, 11), at(24, 14));
+      expect(project(goal)[0]).toBeCloseTo(23, 6);
+      expect(project(goal)[1]).toBeCloseTo(13, 6);
+    });
+    it('is the pointer itself when the grab started on the vertex', () => {
+      const goal = dragVertexTarget(rect, 2, at(20, 10), at(24, 14));
+      expect(project(goal)[0]).toBeCloseTo(24, 6);
+      expect(project(goal)[1]).toBeCloseTo(14, 6);
+    });
+  });
 
   describe('moveVertex', () => {
     it.each([['counter-clockwise', rect], ['clockwise', rectCw]])('moves only vertex i, freely off both axes (%s)', (_n, ring) => {

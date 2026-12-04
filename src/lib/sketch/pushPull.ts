@@ -224,3 +224,11 @@ export function signedOffsetAlongNormalM(ring: Position[], i: number, startPoint
   const { project } = localProjector(ring[0]);
   return dot(minus(project(currentPoint), project(startPoint)), normal);
 }
+
+export function dragVertexTarget(ring: Position[], vertex: number, startPoint: Position, currentPoint: Position): Position {
+  const { project, unproject } = localProjector(ring[0]);
+  const v = project(ring[vertex]);
+  const s = project(startPoint);
+  const c = project(currentPoint);
+  return unproject([v[0] + c[0] - s[0], v[1] + c[1] - s[1]]);
+}

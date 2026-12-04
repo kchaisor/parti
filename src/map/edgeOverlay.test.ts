@@ -170,7 +170,7 @@ describe('At boundary pill', () => {
 describe('vertex handles', () => {
   const handles = (m: ReturnType<typeof fakeMap>) => [...m.container.querySelectorAll(`[data-testid="${VERTEX_HANDLE_TESTID}"]`)] as HTMLElement[];
   const vertexPull = (x: number, y: number, vertex = 2) => apply(confirmed, { type: 'pullStart', kind: 'vertex', vertex, point: at(20, 10) }, { type: 'pullMove', point: at(x, y), parcel });
-  const hingePull = (x: number, y: number) => apply(confirmed, { type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 8) }, { type: 'pullMove', point: at(x, y), parcel });
+  const hingePull = (x: number, y: number) => apply(confirmed, { type: 'pullStart', kind: 'hinge', edge: 1, vertex: 2, point: at(20, 10) }, { type: 'pullMove', point: at(x, y), parcel });
 
   it('every vertex has a 10px white square with a 2px #1A73E8 border, click-through and indexed, once confirmed', () => {
     const m = fakeMap();
