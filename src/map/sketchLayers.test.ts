@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { SketchState } from '../lib/sketch/state';
 import { localProjector } from '../lib/sketch/projection';
@@ -55,7 +56,7 @@ describe('addSketchLayers', () => {
       'text-allow-overlap': true,
       'text-ignore-placement': true,
     });
-    expect(labels[0].paint).toMatchObject({ 'text-halo-color': SKETCH_COLOURS.labelHalo, 'text-halo-width': SKETCH_STYLE.labelHaloWidth, 'text-halo-blur': SKETCH_STYLE.labelHaloBlur });
+    expect(labels[0].paint).toMatchObject({ 'text-halo-color': SKETCH_COLOURS.labelHalo, 'text-halo-width': ['case', ['==', ['get', 'flipped'], true], SKETCH_STYLE.flippedLabelHaloWidth, SKETCH_STYLE.labelHaloWidth], 'text-halo-blur': SKETCH_STYLE.labelHaloBlur });
     expect(SKETCH_STYLE.labelHaloWidth).toBeGreaterThanOrEqual(2);
     expect(labels[0].layout).toMatchObject({ 'text-size': 12, 'text-keep-upright': true });
     expect(JSON.stringify(labels[0].paint)).toContain(SKETCH_COLOURS.labelText);
@@ -205,7 +206,7 @@ describe('sketch layer styling', () => {
   });
 
   it('draws the outline as one 2px red line, and the live preview as a 2px red dashed line over a 4px white casing at 0.9', () => {
-    expect(paintOf('sketch-line')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2 });
+    expect(paintOf('sketch-line')).toMatchObject({ 'line-color': ['case', ['==', ['get', 'confirmed'], true], '#5B6573', '#C62828'], 'line-width': 2 });
     expect(paintOf('sketch-live')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2, 'line-dasharray': [2, 1.5] });
     expect(paintOf('sketch-live-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': 4, 'line-opacity': 0.9 });
   });
@@ -238,6 +239,16 @@ describe('sketch layer styling', () => {
     expect(label?.layout?.['text-offset']).toEqual([0, 0]);
   });
 
+  it('the edge label paint is a constant ink and halo, so a clamped (red) edge never recolours its label', () => {
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    const label = map.addedLayers.find((l) => l.id === EDGE_LABEL_LAYER);
+    expect(label?.paint?.['text-color']).toBe('#1B2430');
+    expect(label?.paint?.['text-halo-color']).toBe('#FFFFFF');
+    expect(label?.layout?.['text-size']).toBe(12);
+    expect(JSON.stringify(label?.paint)).not.toMatch(/tone|clamped|highlight|#B3261E/i);
+  });
+
   it('adds every sketch layer before the mass layer when it already exists', () => {
     const map = fakeMap();
     map.layers.push(MASS_LAYER);
@@ -249,6 +260,7 @@ describe('sketch layer styling', () => {
   it('sets the fill layer opacity to 0 once confirmed, so a leftover fill cannot show', () => {
     const map = fakeMap() as ReturnType<typeof fakeMap> & { setPaintProperty: ReturnType<typeof vi.fn> };
     map.setPaintProperty = vi.fn();
+    Object.assign(map, { project: (p: [number, number]) => ({ x: p[0], y: p[1] }), getCanvasContainer: () => document.createElement('div') });
     map.layers.push(FILL_LAYER);
     const closed = (confirmed: boolean) => ({ kind: 'closed', buildingType: 't', mode: 'polyline', ring: tri, suggestions: {}, confirmed }) as unknown as SketchState;
     const tri = ringAt([[0, 0], [3, 0], [3, 4]]);

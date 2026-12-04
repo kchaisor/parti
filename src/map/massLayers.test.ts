@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { addMassLayers, massCollection, MASS_LAYER, MASS_SOURCE } from './mass';
+import { addMassLayers, attachMassView, isPlanPitch, massCollection, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
-import { MASS_COLOURS, MASS_STYLE } from '../theme';
+import { MASS_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
 import { MASS_STOREY_GAP_M } from '../lib/sketch/mass';
 
 function fakeMap() {
@@ -27,21 +29,21 @@ describe('addMassLayers', () => {
     const map = fakeMap();
     addMassLayers(map as never);
     expect(() => addMassLayers(map as never)).not.toThrow();
-    expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(1);
+    expect(map.addSource).toHaveBeenCalledTimes(2);
+    expect(map.addLayer).toHaveBeenCalledTimes(2);
   });
 
   it('recovers when the source exists but the layer does not', () => {
     const map = fakeMap();
     map.addSource(MASS_SOURCE, {});
     expect(() => addMassLayers(map as never)).not.toThrow();
-    expect(map.addLayer).toHaveBeenCalledTimes(1);
+    expect(map.addLayer).toHaveBeenCalledTimes(2);
   });
 
   it('uses its own ids, extrudes each block from its base to its height property', () => {
     const map = fakeMap();
     addMassLayers(map as never);
-    const layer = map.addLayer.mock.calls[0][0] as { id: string; type: string; source: string; paint: Record<string, unknown> };
+    const layer = map.addLayer.mock.calls.map((c) => c[0]).find((l: { id: string }) => l.id === MASS_LAYER) as { id: string; type: string; source: string; paint: Record<string, unknown> };
     expect(MASS_SOURCE).not.toBe(SKETCH_SOURCE);
     expect(MASS_LAYER).not.toMatch(/^sketch/);
     expect(layer).toMatchObject({ id: MASS_LAYER, type: 'fill-extrusion', source: MASS_SOURCE });
@@ -68,7 +70,9 @@ describe('massCollection', () => {
     expect(c.features[0].geometry.coordinates[0][3]).toEqual(ring[0]);
     const first = c.features.slice(0, 4).map((f) => f.properties);
     expect(first.map((p) => p.base)).toEqual([0, 3, 6, 9]);
-    expect(first.map((p) => p.height)).toEqual([3, 6, 9, 12].map((h) => h - MASS_STOREY_GAP_M));
+    expect(MASS_STOREY_GAP_M).toBe(0);
+    expect(first.map((p) => p.height)).toEqual([3, 6, 9, 12]);
+    first.forEach((p, i) => i > 0 && expect(p.base).toBe(first[i - 1].height));
     expect(first.map((p) => p.tone)).toEqual([0, 1, 0, 1]);
     expect(c.features.slice(4).map((f) => f.properties)).toEqual(first);
   });
@@ -89,5 +93,85 @@ describe('sketchCollection once confirmed', () => {
   it('omits the flat fill and the white casing once confirmed but keeps the outline', () => {
     expect(roles(false)).toEqual(['fill', 'casing', 'line']);
     expect(roles(true)).toEqual(['line']);
+  });
+
+  it('marks the confirmed outline so it takes the single confirmed colour, and leaves the drawn outline alone', () => {
+    const line = (confirmed: boolean) => sketchCollection(closed(confirmed), null).features.find((f) => f.properties.role === 'line')!.properties;
+    expect(line(true)).toEqual({ role: 'line', confirmed: true });
+    expect(line(false)).toEqual({ role: 'line' });
+    expect(SKETCH_COLOURS.confirmedLine).toBe('#5B6573');
+    expect(SKETCH_COLOURS.line).toBe('#C62828');
+  });
+});
+
+describe('plan view: flat fill of the exact ring instead of the extrusion', () => {
+  const ring: [number, number][] = [[144.98, -37.8], [144.9801, -37.8], [144.9801, -37.8001], [144.98, -37.8001]];
+
+  it('the fill polygon is the footprint ring, closed, with no buffer or offset', () => {
+    const c = massPlanCollection([ring], 4, 3);
+    expect(c.features).toHaveLength(1);
+    expect(c.features[0].geometry.coordinates).toEqual([[...ring, ring[0]]]);
+    expect(c.features[0].geometry.coordinates).toEqual(massCollection([ring], 4, 3).features[0].geometry.coordinates);
+  });
+
+  it('takes the top storey tone and is empty without a valid mass', () => {
+    expect(massPlanCollection([ring], 4, 3).features[0].properties.tone).toBe(1);
+    expect(massPlanCollection([ring], 3, 3).features[0].properties.tone).toBe(0);
+    expect(massPlanCollection(null, 4, 3).features).toEqual([]);
+    expect(massPlanCollection([ring], 0, 3).features).toEqual([]);
+  });
+
+  it('the fill layer is opaque, unshifted, hidden until plan, and sits under the sketch layers', () => {
+    const map = fakeMap();
+    addMassLayers(map as never, 'sketch-fill');
+    const fill = map.addLayer.mock.calls.map((c) => c[0]).find((l: { id: string }) => l.id === MASS_PLAN_LAYER) as unknown as { type: string; source: string; layout: Record<string, unknown>; paint: Record<string, unknown> };
+    expect(fill).toMatchObject({ type: 'fill', source: MASS_PLAN_SOURCE, layout: { visibility: 'none' } });
+    expect(fill.paint['fill-opacity']).toBe(1);
+    expect(fill.paint['fill-color']).toEqual(['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
+    for (const key of Object.keys(fill.paint)) expect(key).not.toMatch(/translate|outline|pattern/);
+  });
+
+  const pitchMap = (pitch: number) => {
+    const handlers = new Set<() => void>();
+    const vis: Record<string, unknown> = {};
+    return {
+      pitch,
+      handlers,
+      vis,
+      getPitch() { return this.pitch; },
+      getLayer: () => ({}),
+      setLayoutProperty: (id: string, _n: string, v: unknown) => (vis[id] = v),
+      on: (_t: 'pitch', fn: () => void) => handlers.add(fn),
+      off: (_t: 'pitch', fn: () => void) => handlers.delete(fn),
+    };
+  };
+
+  it('the extrusion is hidden in plan and the fill is shown; pitched, the reverse', () => {
+    expect(MASS_STYLE.planPitchDeg).toBe(1);
+    expect(isPlanPitch(0)).toBe(true);
+    expect(isPlanPitch(0.99)).toBe(true);
+    expect(isPlanPitch(1)).toBe(false);
+    const m = pitchMap(0);
+    syncMassView(m);
+    expect(m.vis).toEqual({ [MASS_LAYER]: 'none', [MASS_PLAN_LAYER]: 'visible' });
+    m.pitch = 45;
+    syncMassView(m);
+    expect(m.vis).toEqual({ [MASS_LAYER]: 'visible', [MASS_PLAN_LAYER]: 'none' });
+  });
+
+  it('follows pitch events until detached', () => {
+    const m = pitchMap(60);
+    const detach = attachMassView(m);
+    expect(m.vis[MASS_LAYER]).toBe('visible');
+    m.pitch = 0;
+    m.handlers.forEach((f) => f());
+    expect(m.vis[MASS_LAYER]).toBe('none');
+    detach();
+    expect(m.handlers.size).toBe(0);
+  });
+
+  it('the plan fill is drawn only, never a hit area: the pull module reads neither the layer nor the source', () => {
+    const pull = readFileSync(join(__dirname, 'pullEdge.ts'), 'utf8');
+    expect(pull).not.toMatch(/MASS_PLAN|mass-plan|queryRenderedFeatures/);
   });
 });

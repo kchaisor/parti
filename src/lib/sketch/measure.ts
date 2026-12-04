@@ -46,7 +46,7 @@ function ringSegments(ring: Metres[], closed: boolean): Segment[] {
   return out;
 }
 
-function pointSegmentDistance(p: Metres, [a, b]: Segment): number {
+export function pointSegmentDistance(p: Metres, [a, b]: Segment): number {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const len2 = dx * dx + dy * dy;

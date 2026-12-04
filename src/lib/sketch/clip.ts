@@ -120,7 +120,7 @@ function segmentsTouch(a: Metres, b: Metres, c: Metres, d: Metres): boolean {
   return near(c, d, a) || near(c, d, b) || near(a, b, c) || near(a, b, d);
 }
 
-function insideRing(p: Metres, ring: Metres[]): boolean {
+export function insideRing(p: Metres, ring: Metres[]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];
@@ -142,7 +142,7 @@ function strictlyInside(outline: Metres[], parcel: Metres[]): boolean {
   return true;
 }
 
-function selfIntersects(ring: Metres[]): boolean {
+export function selfIntersects(ring: Metres[]): boolean {
   const n = ring.length;
   for (let i = 0; i < n; i++) {
     for (let j = i + 2; j < n; j++) {

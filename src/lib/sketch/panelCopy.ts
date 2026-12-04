@@ -5,6 +5,8 @@ import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
 import type { SketchState } from './state';
 
+export const MEASURE_BASIS_COPY = 'Measured along the street edge';
+
 export interface DimsView {
   alongLabel: string;
   depthLabel: string;

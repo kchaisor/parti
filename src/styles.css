@@ -112,9 +112,11 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .panel .sketch .row button.primary:disabled { background: var(--close-disabled-bg); border: 0; color: var(--close-disabled-text); cursor: not-allowed; }
 .sketch .type-row + h3, .sketch .type-row + .outline-head { margin-top: 16px; }
 .panel .modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.sketch .type-row { display: flex; align-items: center; justify-content: space-between; margin: 0; min-height: 24px; }
+.sketch .type-row { margin: 0; }
+.sketch .type-row .type-caption { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
 .sketch .type-row .type-actions { display: flex; align-items: center; }
 .sketch .type-row button.link { margin: -10px -4px -10px 0; }
+.sketch .type-row .type-value { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .panel button.link {
   border: 0;
   background: none;
@@ -179,6 +181,8 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 }
 .panel dl[data-testid='mass'] { grid-template-columns: repeat(3, 1fr); gap: 0 12px; }
 .panel dl[data-testid='mass'] dt { font-size: 12px; line-height: 16px; color: var(--muted); }
+/* GFA numbers sit 16px above the footer divider: 14px here plus the 2px panel-body padding, when no note follows. */
+.sketch .suggest dl[data-testid='mass']:last-child { margin-bottom: 14px; }
 .panel dl[data-testid='mass'] dd { font-size: 15px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .sketch .outside-ok {

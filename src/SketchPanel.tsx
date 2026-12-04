@@ -6,7 +6,7 @@ import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -62,19 +62,20 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
         </fieldset>
       )}
       {state.kind !== 'needType' && !state.changingType && (
-        <p className="type-row" data-testid="building-type">
-          <span>
-            <span className="muted">Building type</span> <strong>{type?.label}</strong>
-          </span>
-          <span className="type-actions">
-            <button type="button" className="link" data-testid="change-type" onClick={() => dispatch({ type: 'openTypePicker' })}>
-              change
-            </button>
-            <button type="button" className="link" data-testid="notes-toggle" aria-expanded={notesOpen} onClick={onToggleNotes}>
-              {notesOpen ? 'less' : 'details'}
-            </button>
-          </span>
-        </p>
+        <div className="type-row" data-testid="building-type">
+          <div className="type-caption">
+            <span className="muted">Building type</span>
+            <span className="type-actions">
+              <button type="button" className="link" data-testid="change-type" onClick={() => dispatch({ type: 'openTypePicker' })}>
+                change
+              </button>
+              <button type="button" className="link" data-testid="notes-toggle" aria-expanded={notesOpen} onClick={onToggleNotes}>
+                {notesOpen ? 'less' : 'details'}
+              </button>
+            </span>
+          </div>
+          <strong className="type-value">{type?.label}</strong>
+        </div>
       )}
 
       {state.kind === 'idle' && (
@@ -181,6 +182,9 @@ function OutlineMeasure({
         <dt>To boundary</dt>
         <dd data-testid="boundary">{measure.within ? m1(measure.minBoundaryM) : 'outside parcel'}</dd>
       </dl>
+      <p className="muted" data-testid="measure-basis">
+        {MEASURE_BASIS_COPY}
+      </p>
       {!notesCollapsed(state, notesOpen) && (
         <p className="muted" data-testid="dims-note">
           {dims.note}

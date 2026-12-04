@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attachParcelHover, type HoverEvent, type HoverMap } from './hover';
+import { attachParcelHover, setParcelHoverLocked, type HoverEvent, type HoverMap } from './hover';
 
 function fakeMap() {
   const listeners = new Map<string, (e: HoverEvent) => void>();
@@ -37,5 +37,56 @@ describe('parcel hover', () => {
     attachParcelHover(map, 'parcels', 'parcels-fill');
     for (let i = 0; i < 50; i++) listeners.get('mousemove')!({ features: [{ id: 'a' }] });
     expect(states).toEqual([{ hover: true }]);
+  });
+});
+
+describe('parcel hover lock', () => {
+  const move = (l: Map<string, (e: HoverEvent) => void>, id: string) => l.get('mousemove')!({ features: [{ id }] });
+
+  it('while locked a mousemove over another parcel sets nothing and the cursor is not pointer', () => {
+    const { map, listeners, states, canvas } = fakeMap();
+    attachParcelHover(map, 'parcels', 'parcels-fill');
+    setParcelHoverLocked(map, true);
+    move(listeners, 'b');
+    expect(states).toEqual([]);
+    expect(canvas.style.cursor).toBe('');
+  });
+
+  it('locking clears a current hover at once, without touching the cursor', () => {
+    const { map, listeners, states, canvas } = fakeMap();
+    attachParcelHover(map, 'parcels', 'parcels-fill');
+    move(listeners, 'a');
+    expect(states).toEqual([{ hover: true }]);
+    canvas.style.cursor = 'grabbing';
+    setParcelHoverLocked(map, true);
+    expect(states).toEqual([{ hover: true }, { hover: false }]);
+    listeners.get('mouseleave')!({});
+    expect(canvas.style.cursor).toBe('grabbing');
+    expect(states).toHaveLength(2);
+  });
+
+  it('after unlock hover works again, including on the parcel it was cleared from', () => {
+    const { map, listeners, states, canvas } = fakeMap();
+    attachParcelHover(map, 'parcels', 'parcels-fill');
+    move(listeners, 'a');
+    setParcelHoverLocked(map, true);
+    setParcelHoverLocked(map, false);
+    move(listeners, 'a');
+    expect(states).toEqual([{ hover: true }, { hover: false }, { hover: true }]);
+    expect(canvas.style.cursor).toBe('pointer');
+  });
+
+  it('the detach function unlocks and stops the hover', () => {
+    const { map, listeners, states } = fakeMap();
+    const detach = attachParcelHover(map, 'parcels', 'parcels-fill');
+    setParcelHoverLocked(map, true);
+    detach();
+    setParcelHoverLocked(map, true);
+    move(listeners, 'a');
+    expect(states).toEqual([]);
+  });
+
+  it('locking a map with no hover attached is a no-op', () => {
+    expect(() => setParcelHoverLocked({}, true)).not.toThrow();
   });
 });

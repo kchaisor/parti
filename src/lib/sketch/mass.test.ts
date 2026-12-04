@@ -35,9 +35,9 @@ describe('mass numbers', () => {
 });
 
 describe('storeyBlocks', () => {
-  it('the default gap is at most 0.1 m', () => {
-    expect(MASS_STOREY_GAP_M).toBeLessThanOrEqual(0.1);
-    expect(storeyBlocks(2, 3).map((x) => x.height)).toEqual([3 - MASS_STOREY_GAP_M, 6 - MASS_STOREY_GAP_M]);
+  it('the default gap is zero, so blocks abut', () => {
+    expect(MASS_STOREY_GAP_M).toBe(0);
+    expect(storeyBlocks(2, 3).map((x) => x.height)).toEqual([3, 6]);
   });
 
   it('stacks one block per storey with a gap under each top', () => {
@@ -50,6 +50,13 @@ describe('storeyBlocks', () => {
   it('each block starts above the previous block top by exactly the gap', () => {
     const b = storeyBlocks(5, 2.7, 0.15);
     for (let i = 1; i < b.length; i++) expect(b[i].base - b[i - 1].height).toBeCloseTo(0.15, 9);
+  });
+
+  it('has no gap between storeys by default: every block starts exactly at the previous height', () => {
+    expect(MASS_STOREY_GAP_M).toBe(0);
+    const b = storeyBlocks(5, 3.3);
+    for (let i = 1; i < b.length; i++) expect(b[i].base).toBe(b[i - 1].height);
+    expect(b[b.length - 1].height).toBeCloseTo(totalHeightM(5, 3.3), 9);
   });
 
   it('alternates tone starting at 0', () => {

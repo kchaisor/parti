@@ -15,6 +15,7 @@ export const PARCEL_STYLE = {
 
 export const SKETCH_COLOURS = {
   line: '#C62828',
+  confirmedLine: '#5B6573',
   casing: '#FFFFFF',
   fill: '#C62828',
   live: '#C62828',
@@ -44,6 +45,7 @@ export const SKETCH_STYLE = {
   guideCasingWidth: 3.5,
   guideCasingOpacity: 0.8,
   labelHaloWidth: 2,
+  flippedLabelHaloWidth: 1.5,
   labelHaloBlur: 0.5,
   snapPillPadding: '2px 6px',
   snapPillRadius: '999px',
@@ -60,6 +62,52 @@ export const MASS_COLOURS = {
 export const MASS_STYLE = {
   opacity: 0.9,
   verticalGradient: true,
+  planPitchDeg: 1,
+  planFillOpacity: 1,
+};
+
+export const EDGE_HIGHLIGHT_COLOURS = {
+  hover: '#1A73E8',
+  selected: '#1A73E8',
+  clamped: '#B3261E',
+  casing: '#FFFFFF',
+  handleFill: '#FFFFFF',
+  handleBorder: '#1A73E8',
+  vertexHandleFill: '#FFFFFF',
+  vertexHandleBorder: '#1A73E8',
+  deltaPillBackground: '#1A73E8',
+  boundaryPillBackground: '#B3261E',
+  pillText: '#FFFFFF',
+  hingePivotFill: '#1A73E8',
+  hingeArcStroke: '#1A73E8',
+};
+
+export const AT_BOUNDARY_OFFSET_PX = 12;
+
+export const EDGE_HIGHLIGHT_STYLE = {
+  hoverWidth: 3,
+  hoverOpacity: 0.5,
+  selectedWidth: 4,
+  clampedWidth: 4,
+  lineOpacity: 1,
+  casingWidth: 8,
+  casingOpacity: 1,
+  handleDiameterPx: 10,
+  handleBorderPx: 2,
+  vertexHandleSizePx: 10,
+  vertexHandleBorderPx: 2,
+  pillPadding: '2px 6px',
+  pillRadius: '999px',
+  pillTextPx: 11,
+  pillWeight: 600,
+  deltaPillOffsetPx: { x: 12, y: -8 },
+  atBoundaryOffsetPx: AT_BOUNDARY_OFFSET_PX,
+  hingePivotDiameterPx: 8,
+  hingeArcWidthPx: 1,
+  hingeArcOpacity: 0.5,
+  hingeArcDash: '4 3',
+  hingeArcMinRadiusPx: 24,
+  vertexHandleDimOpacity: 0.6,
 };
 
 export const CLOSE_BUTTON = {

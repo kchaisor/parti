@@ -61,6 +61,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     });
     mapRef.current = map;
     const detachNav = attachRhinoNav(map);
+    let detachHover: (() => void) | null = null;
     map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
 
     const store = new ParcelStore(fetchParcelTile);
@@ -145,7 +146,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       const kept = new Set(withoutPoi(withoutExtrusions(map.getStyle().layers)).map((l) => l.id));
       for (const layer of map.getStyle().layers) if (!kept.has(layer.id)) map.removeLayer(layer.id);
       addParcelLayers(map);
-      attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
+      detachHover = attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
       map.on('click', PARCEL_FILL, (e) => {
         if (selectionLocked.current) return;
         const pfi = e.features?.[0]?.id;
@@ -200,6 +201,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       tileAbort.abort();
       lookupAbort.abort();
       detachNav();
+      detachHover?.();
       map.remove();
       mapRef.current = null;
       setMapReady(false);
