@@ -40,7 +40,7 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(() => addSketchLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(9);
+    expect(map.addLayer).toHaveBeenCalledTimes(10);
     expect(map.getSource(SKETCH_SOURCE)).toBeTruthy();
   });
 
@@ -72,7 +72,7 @@ describe('addSketchLayers', () => {
     const map = fakeMap([{ id: 'bg', type: 'background' }]);
     addSketchLayers(map as never);
     expect(map.layers).not.toContain(EDGE_LABEL_LAYER);
-    expect(map.layers).toHaveLength(8);
+    expect(map.layers).toHaveLength(9);
   });
 });
 
@@ -209,6 +209,16 @@ describe('sketch layer styling', () => {
     expect(paintOf('sketch-line')).toMatchObject({ 'line-color': ['case', ['==', ['get', 'confirmed'], true], '#5B6573', '#C62828'], 'line-width': 2 });
     expect(paintOf('sketch-live')).toMatchObject({ 'line-color': '#C62828', 'line-width': 2, 'line-dasharray': [2, 1.5] });
     expect(paintOf('sketch-live-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': 4, 'line-opacity': 0.9 });
+  });
+
+  it('draws the waiting box footprint as a 2px #C62828 line dashed [2, 1.5] over the white casing, and the upright stroke solid 2px #C62828 over it', () => {
+    expect(paintOf('sketch-waiting')).toEqual({ 'line-color': '#C62828', 'line-width': 2, 'line-dasharray': [2, 1.5] });
+    expect(paintOf('sketch-line')).toMatchObject({ 'line-width': 2 });
+    expect(paintOf('sketch-line-casing')).toMatchObject({ 'line-color': '#FFFFFF' });
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    const ids = map.addedLayers.map((l) => l.id);
+    expect(ids.indexOf('sketch-line-casing')).toBeLessThan(ids.indexOf('sketch-waiting'));
   });
 
   it('fills with a light tint, white vertices with a strong stroke, a dashed red live line', () => {

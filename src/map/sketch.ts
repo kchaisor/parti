@@ -16,7 +16,7 @@ export const SELECTED_EDGE_LABEL_LAYER = 'sketch-edge-label-selected';
 export const FILL_LAYER = 'sketch-fill';
 const CLOSE_RADIUS_PX = 12;
 
-type Role = 'fill' | 'casing' | 'line' | 'live' | 'vertex' | 'edgelabel' | 'guide';
+type Role = 'fill' | 'casing' | 'line' | 'live' | 'waiting' | 'vertex' | 'edgelabel' | 'guide';
 export type SnapView = Pick<OrthoSnap, 'kind' | 'edge'>;
 interface SketchFeature {
   type: 'Feature';
@@ -78,7 +78,7 @@ export function sketchCollection(state: SketchState, cursor: Position | null, pr
     if (state.box) {
       const outline: SketchFeature['geometry'] = { type: 'LineString', coordinates: [...state.box.footprint, state.box.footprint[0]] };
       features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: outline });
-      features.push({ type: 'Feature', properties: { role: 'line' }, geometry: outline });
+      features.push({ type: 'Feature', properties: { role: 'waiting' }, geometry: outline });
     }
     if (state.points.length > 1) {
       const path: SketchFeature['geometry'] = { type: 'LineString', coordinates: state.points };
@@ -145,6 +145,14 @@ export function addSketchLayers(map: MapLibreMap): void {
     filter: role('line'),
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['case', ['==', ['get', 'confirmed'], true], SKETCH_COLOURS.confirmedLine, SKETCH_COLOURS.line], 'line-width': SKETCH_STYLE.lineWidth },
+  });
+  add({
+    id: 'sketch-waiting',
+    type: 'line',
+    source: SKETCH_SOURCE,
+    filter: role('waiting'),
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': SKETCH_COLOURS.waiting, 'line-width': SKETCH_STYLE.waitingWidth, 'line-dasharray': SKETCH_STYLE.waitingDash },
   });
   add({
     id: 'sketch-live-casing',
