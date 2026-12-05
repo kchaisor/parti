@@ -46,6 +46,7 @@ export const SKETCH_STYLE = {
   guideCasingOpacity: 0.8,
   labelHaloWidth: 2,
   flippedLabelHaloWidth: 1.5,
+  selectedLabelHaloWidth: 1.5,
   labelHaloBlur: 0.5,
   snapPillPadding: '2px 6px',
   snapPillRadius: '999px',

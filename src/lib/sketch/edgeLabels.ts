@@ -14,6 +14,7 @@ export const EDGE_LABEL_GAP_PX = 6;
 export const EDGE_LABEL_HALO_PX = 2;
 export const EDGE_LABEL_SCREEN_OFFSET_PX = EDGE_LABEL_STROKE_PX / 2 + EDGE_LABEL_GAP_PX + EDGE_LABEL_HALO_PX + EDGE_LABEL_TEXT_PX / 2;
 export const EDGE_LABEL_INWARD_OFFSET_PX = 0.9 * EDGE_LABEL_TEXT_PX;
+export const EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX = 0.9 * EDGE_LABEL_TEXT_PX;
 
 export interface EdgeLabel {
   position: Position;
@@ -24,6 +25,8 @@ export interface EdgeLabel {
   live: boolean;
   text: string;
   flipped?: boolean;
+  edge?: number;
+  selected?: boolean;
 }
 
 export const formatEdgeM = (m: number) => `${m.toFixed(1)} m`;
@@ -81,6 +84,7 @@ export function placeEdgeLabels(
   project: ScreenProjector,
   unproject: ScreenUnprojector,
   parcel: PolygonGeometry | null = null,
+  selectedEdge: number | null = null,
 ): EdgeLabel[] {
   const closed = ring !== null && ring.length >= 3;
   const ringScreen = closed ? ring.map(project) : null;
@@ -95,10 +99,12 @@ export function placeEdgeLabels(
     const ny = (-(b.x - a.x) / len) * sign;
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
-    const outside = unproject({ x: mx + nx * EDGE_LABEL_SCREEN_OFFSET_PX, y: my + ny * EDGE_LABEL_SCREEN_OFFSET_PX });
+    const selected = selectedEdge !== null && l.edge === selectedEdge;
+    const offset = EDGE_LABEL_SCREEN_OFFSET_PX + (selected ? EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX : 0);
+    const outside = unproject({ x: mx + nx * offset, y: my + ny * offset });
     const flip = parcel !== null && local !== null && !clearOfBoundary(outside, parcel, local);
     const position = flip ? unproject({ x: mx - nx * EDGE_LABEL_INWARD_OFFSET_PX, y: my - ny * EDGE_LABEL_INWARD_OFFSET_PX }) : outside;
-    out.push(flip ? { ...l, position, flipped: true } : { ...l, position });
+    out.push({ ...l, position, ...(flip ? { flipped: true } : {}), ...(selected ? { selected: true } : {}) });
   }
   return out;
 }
@@ -107,7 +113,7 @@ export function edgeLabels(points: Position[], cursor: Position | null, closed: 
   if (points.length === 0) return [];
   const { project } = localProjector(points[0]);
   const out: EdgeLabel[] = [];
-  const add = (a: Position, b: Position, live: boolean) => {
+  const add = (a: Position, b: Position, live: boolean, edge: number) => {
     const [ax, ay] = project(a);
     const [bx, by] = project(b);
     const lengthM = Math.hypot(bx - ax, by - ay);
@@ -122,14 +128,15 @@ export function edgeLabels(points: Position[], cursor: Position | null, closed: 
       lengthM,
       bearingDeg,
       live,
+      edge,
       text: formatEdgeM(lengthM),
     });
   };
-  for (let i = 0; i + 1 < points.length; i++) add(points[i], points[i + 1], false);
+  for (let i = 0; i + 1 < points.length; i++) add(points[i], points[i + 1], false, i);
   if (closed) {
-    if (points.length > 2) add(points[points.length - 1], points[0], false);
+    if (points.length > 2) add(points[points.length - 1], points[0], false, points.length - 1);
   } else if (cursor) {
-    add(points[points.length - 1], cursor, true);
+    add(points[points.length - 1], cursor, true, points.length - 1);
   }
   return out;
 }

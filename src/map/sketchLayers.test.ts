@@ -271,6 +271,27 @@ describe('sketch layer styling', () => {
   });
 });
 
+describe('selected edge label feature', () => {
+  const ring = ringAt([[0, 0], [20, 0], [20, 10], [0, 10]]);
+  const project = (p: [number, number]) => ({ x: p[0] * 1e7, y: -p[1] * 1e7 });
+  const unproject = (p: { x: number; y: number }): [number, number] => [p.x / 1e7, -p.y / 1e7];
+  const closed = (over: object) => ({ kind: 'closed', buildingType: 't', mode: 'polyline', ring, suggestions: {}, confirmed: true, ...over }) as unknown as SketchState;
+  const selectedTexts = (state: SketchState, hidden: Parameters<typeof sketchCollection>[6] = null) =>
+    sketchCollection(state, null, project, unproject, null, null, hidden).features.filter((f) => f.properties.role === 'edgelabel' && f.properties.selected).length;
+
+  it('marks only the selected edge label of a confirmed ring, so it draws from the layer above the mass', () => {
+    expect(selectedTexts(closed({}))).toBe(0);
+    expect(selectedTexts(closed({ selectedEdge: 1 }))).toBe(1);
+    expect(selectedTexts(closed({ selectedEdge: 1, confirmed: false }))).toBe(0);
+  });
+
+  it('leaves a hidden selected edge on the ordinary label layer', () => {
+    const hidden = { edges: [false, true, false, false], vertices: [false, false, false, false] };
+    expect(selectedTexts(closed({ selectedEdge: 1 }), hidden)).toBe(0);
+    expect(selectedTexts(closed({ selectedEdge: 0 }), hidden)).toBe(1);
+  });
+});
+
 describe('sketchCollection snap guide', () => {
   const open = { kind: 'drawing', buildingType: 't', mode: 'polyline', points: ringAt([[0, 0], [5, 0]]) } as unknown as SketchState;
   const edge: [[number, number], [number, number]] = [at(-10, 8), at(30, 8)];

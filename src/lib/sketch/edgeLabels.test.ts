@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EDGE_LABEL_INWARD_OFFSET_PX,
+  EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX,
   EDGE_LABEL_SCREEN_OFFSET_PX,
   EDGE_LABEL_TEXT_PX,
   edgeLabels,
@@ -164,6 +165,25 @@ describe('edge label placement in screen space', () => {
   it('builds the 15.5px offset from stroke, gap, halo and text parts', () => {
     expect(EDGE_LABEL_SCREEN_OFFSET_PX).toBe(1.5 + 6 + 2 + 6);
     expect(EDGE_LABEL_SCREEN_OFFSET_PX).toBe(15.5);
+  });
+
+  it('puts the selected edge label a further 0.9em out along the same outward normal and marks it selected', () => {
+    expect(EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX).toBeCloseTo(0.9 * EDGE_LABEL_TEXT_PX, 10);
+    for (const m of [square, [...square].reverse()]) {
+      const ring = pts(m);
+      const labels = edgeLabels(ring, null, true);
+      expect(labels.map((l) => l.edge)).toEqual([0, 1, 2, 3]);
+      const plain = placeEdgeLabels(labels, ring, project, unproject);
+      const chosen = placeEdgeLabels(labels, ring, project, unproject, null, 2);
+      expect(chosen.map((l) => !!l.selected)).toEqual([false, false, true, false]);
+      chosen.forEach((p, i) => {
+        const base = offsetOf(plain[i], labels[i]);
+        const off = offsetOf(p, labels[i]);
+        const grown = i === 2 ? EDGE_LABEL_SCREEN_OFFSET_PX + EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX : EDGE_LABEL_SCREEN_OFFSET_PX;
+        expect(Math.hypot(...off)).toBeCloseTo(grown, 6);
+        expect(dot(off, base) / Math.hypot(...base)).toBeCloseTo(grown, 6);
+      });
+    }
   });
 
   it('puts every closed-ring anchor 15.5px out, away from the interior, either winding', () => {
