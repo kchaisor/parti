@@ -236,7 +236,7 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
-      setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM);
+      setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM, !!state.box);
     } else {
       setMassData(map, null, 0, 0);
     }

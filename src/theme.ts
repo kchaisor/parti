@@ -65,6 +65,7 @@ export const MASS_COLOURS = {
 
 export const MASS_STYLE = {
   opacity: 0.9,
+  boxOpacity: 1,
   verticalGradient: true,
   planPitchDeg: 1,
   planFillOpacity: 1,
