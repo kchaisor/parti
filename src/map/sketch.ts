@@ -2,7 +2,7 @@ import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Layer
 import type { PolygonGeometry, Position } from '../lib/geo';
 import { EDGE_LABEL_TEXT_PX, edgeLabels, placeEdgeLabels, visibleEdgeLabels, type ScreenProjector, type ScreenUnprojector } from '../lib/sketch/edgeLabels';
 import type { RingHidden } from '../lib/sketch/facing';
-import type { SketchState } from '../lib/sketch/state';
+import type { EdgePull, SketchState } from '../lib/sketch/state';
 import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { MASS_LAYER } from './mass';
@@ -26,6 +26,11 @@ interface SketchFeature {
 interface SketchCollection {
   type: 'FeatureCollection';
   features: SketchFeature[];
+}
+
+function pulledEdges(pull: EdgePull | undefined, n: number): number[] {
+  if (!pull) return [];
+  return pull.kind === 'vertex' ? [(pull.vertex + n - 1) % n, pull.vertex] : [pull.edge];
 }
 
 function pushEdgeLabels(
@@ -72,7 +77,8 @@ export function sketchCollection(state: SketchState, cursor: Position | null, pr
     if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: outline });
     features.push({ type: 'Feature', properties: state.confirmed ? { role: 'line', confirmed: true } : { role: 'line' }, geometry: outline });
     const selected = state.confirmed && state.selectedEdge !== undefined && !hidden?.edges[state.selectedEdge] ? state.selectedEdge : null;
-    pushEdgeLabels(features, edgeLabels(state.ring, null, true), state.ring, project, unproject, parcel, selected);
+    const pulled = pulledEdges(state.pull, state.ring.length);
+    pushEdgeLabels(features, edgeLabels(state.ring, null, true).filter((l) => l.edge === undefined || !pulled.includes(l.edge)), state.ring, project, unproject, parcel, selected);
   }
   if (state.kind === 'drawing') {
     if (state.box) {

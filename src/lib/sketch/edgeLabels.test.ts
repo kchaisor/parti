@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EDGE_LABEL_CLEARANCE_PX,
+  EDGE_LABEL_HALO_PX,
   EDGE_LABEL_INWARD_OFFSET_PX,
   EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX,
   EDGE_LABEL_SCREEN_OFFSET_PX,
@@ -14,6 +16,7 @@ import {
   type ScreenProjector,
   type ScreenUnprojector,
 } from './edgeLabels';
+import { EDGE_HIGHLIGHT_STYLE } from '../../theme';
 import { at, ORIGIN, parcelRect, ringAt } from './testGeo';
 import { localProjector, type Metres } from './projection';
 
@@ -366,5 +369,27 @@ describe('edge label flip near the parcel boundary', () => {
     expect(labels.filter((f) => f.properties.flipped)).toHaveLength(1);
     expect(SKETCH_STYLE.flippedLabelHaloWidth).toBe(1.5);
     expect(SKETCH_STYLE.labelHaloWidth).toBe(2);
+  });
+});
+
+describe('rest-state selected label clearance', () => {
+  it('sits 0.9em further out and clears the edge casing and the mid handle by at least 4px, text and halo included', () => {
+    expect(EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX).toBeCloseTo(0.9 * EDGE_LABEL_TEXT_PX, 9);
+    expect(EDGE_LABEL_CLEARANCE_PX).toBe(4);
+    const centre = EDGE_LABEL_SCREEN_OFFSET_PX + EDGE_LABEL_SELECTED_EXTRA_OFFSET_PX;
+    const innerFace = centre - EDGE_LABEL_TEXT_PX / 2 - EDGE_LABEL_HALO_PX;
+    expect(innerFace - EDGE_HIGHLIGHT_STYLE.casingWidth / 2).toBeGreaterThanOrEqual(EDGE_LABEL_CLEARANCE_PX);
+    expect(innerFace - EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2).toBeGreaterThanOrEqual(EDGE_LABEL_CLEARANCE_PX);
+  });
+
+  it('places the selected label of a placed ring at that distance from the edge in screen space', () => {
+    const ring = pts([[0, 0], [20, 0], [20, 10], [0, 10]]);
+    const { project, unproject } = localProjector(ORIGIN);
+    const toScreen: ScreenProjector = (p) => ({ x: project(p)[0] * 10, y: -project(p)[1] * 10 });
+    const fromScreen: ScreenUnprojector = (p) => unproject([p.x / 10, -p.y / 10]);
+    const placed = placeEdgeLabels(edgeLabels(ring, null, true), ring, toScreen, fromScreen, null, 0).find((l) => l.selected)!;
+    const px = toScreen(placed.position);
+    const dist = Math.abs(px.y - toScreen(ring[0]).y);
+    expect(dist - EDGE_LABEL_TEXT_PX / 2 - EDGE_LABEL_HALO_PX - EDGE_HIGHLIGHT_STYLE.casingWidth / 2).toBeGreaterThanOrEqual(EDGE_LABEL_CLEARANCE_PX);
   });
 });

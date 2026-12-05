@@ -397,13 +397,33 @@ describe('labels and mass follow the dragged ring', () => {
     const start = sketchReducer(confirmedState(), { type: 'pullStart', edge: 1, point: at(20, 5) });
     const moved = sketchReducer(start, { type: 'pullMove', point: at(26, 5), parcel });
     const texts = (s: SketchState) => sketchCollection(s, null).features.filter((f) => f.properties.role === 'edgelabel').map((f) => f.properties.text);
-    expect(texts(start)).toEqual(['20.0 m', '10.0 m', '20.0 m', '10.0 m']);
-    expect(texts(moved)).toEqual(['26.0 m', '10.0 m', '26.0 m', '10.0 m']);
+    expect(texts(start)).toEqual(['20.0 m', '20.0 m', '10.0 m']);
+    expect(texts(moved)).toEqual(['26.0 m', '26.0 m', '10.0 m']);
     const ring = (moved as Closed).ring;
     const mass = massCollection([ring], 4, 3);
     expect(mass.features).toHaveLength(4);
     expect(mass.features[0].geometry.coordinates[0][1]).toEqual(ring[1]);
     expect(mass.features[0].geometry.coordinates[0][1][0]).toBeCloseTo(at(26, 0)[0], 9);
+  });
+
+  const labelEdges = (s: SketchState) => sketchCollection(s, null).features.filter((f) => f.properties.role === 'edgelabel').map((f) => f.properties.text);
+  const selectedEdge1 = () => sketchReducer(confirmedState(), { type: 'selectEdge', edge: 1 });
+
+  it('a normal confirmed ring hides the pulled edge label during a parallel pull and brings it back, selected, on pullEnd', () => {
+    const start = sketchReducer(selectedEdge1(), { type: 'pullStart', edge: 1, point: at(20, 5) });
+    const moved = sketchReducer(start, { type: 'pullMove', point: at(26, 5), parcel });
+    expect(labelEdges(moved)).toEqual(['26.0 m', '26.0 m', '10.0 m']);
+    const ended = sketchReducer(moved, { type: 'pullEnd' });
+    expect(labelEdges(ended)).toEqual(['26.0 m', '10.0 m', '26.0 m', '10.0 m']);
+    expect(sketchReducer(moved, { type: 'pullCancel' })).toMatchObject({ kind: 'closed' });
+    expect(labelEdges(sketchReducer(moved, { type: 'pullCancel' }))).toHaveLength(4);
+  });
+
+  it('a hinge hides the hinged edge label and a corner drag hides both incident labels', () => {
+    const hinge = sketchReducer(selectedEdge1(), { type: 'pullStart', kind: 'hinge', edge: 1, vertex: 1, point: at(20, 0) });
+    expect(labelEdges(hinge)).toHaveLength(3);
+    const corner = sketchReducer(confirmedState(), { type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) });
+    expect(labelEdges(corner)).toEqual(['10.0 m', '20.0 m']);
   });
 
   it('a short edge still hides its label', async () => {

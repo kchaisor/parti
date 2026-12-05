@@ -106,6 +106,7 @@ export const EDGE_HIGHLIGHT_STYLE = {
   pillTextPx: 11,
   pillWeight: 600,
   deltaPillOffsetPx: { x: 12, y: -8 },
+  deltaPillOutwardPx: 12,
   atBoundaryOffsetPx: AT_BOUNDARY_OFFSET_PX,
   hingePivotDiameterPx: 8,
   hingeArcWidthPx: 1,

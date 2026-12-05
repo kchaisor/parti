@@ -108,11 +108,29 @@ describe('pull delta pill', () => {
     expect(d.style.color).toBe('rgb(255, 255, 255)');
     expect(d.style.background).toBe('rgb(26, 115, 232)');
     const mid = toScreen(at(21.2, 5));
-    const { x, y } = EDGE_HIGHLIGHT_STYLE.deltaPillOffsetPx;
-    expect(shift(d)[0]).toBeCloseTo(mid.x + x, 3);
-    expect(shift(d)[1]).toBeCloseTo(mid.y + y, 3);
-    expect(d.style.transform).toContain('translateY(-100%)');
-    expect(Math.abs(x)).toBeGreaterThan(EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2);
+    expect(EDGE_HIGHLIGHT_STYLE.deltaPillOutwardPx).toBe(12);
+    expect(shift(d)[0]).toBeCloseTo(mid.x + 12, 3);
+    expect(shift(d)[1]).toBeCloseTo(mid.y, 3);
+    expect(d.style.transform).toContain('translate(0%, -50%)');
+    expect(EDGE_HIGHLIGHT_STYLE.deltaPillOutwardPx).toBeGreaterThan(EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2);
+  });
+
+  it('sits 12px outward of the mid handle along the screen outward normal for every edge of a normal polyline ring', () => {
+    const outward = [{ x: 0, y: 1 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: -1, y: 0 }];
+    const mids = [at(10, 0), at(20, 5), at(10, 10), at(0, 5)];
+    const starts = [at(10, 0), at(20, 5), at(10, 10), at(0, 5)];
+    const moves = [at(10, -1), at(21, 5), at(10, 11), at(-1, 5)];
+    outward.forEach((n, edge) => {
+      const m = fakeMap();
+      const s = apply(confirmed, { type: 'selectEdge', edge }, { type: 'pullStart', edge, point: starts[edge] }, { type: 'pullMove', point: moves[edge], parcel });
+      syncEdgeOverlay(m as never, s);
+      const d = find(m, PULL_DELTA_TESTID)!;
+      const handle = shift(find(m, EDGE_HANDLE_TESTID)!);
+      const centre = { x: handle[0] + 5, y: handle[1] + 5 };
+      expect(shift(d)[0]).toBeCloseTo(centre.x + n.x * 12, 3);
+      expect(shift(d)[1]).toBeCloseTo(centre.y + n.y * 12, 3);
+      expect(mids[edge]).toBeDefined();
+    });
   });
 
   it('updates live with the offset and a negative pull reads with a minus', () => {

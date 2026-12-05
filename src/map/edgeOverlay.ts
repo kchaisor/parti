@@ -2,7 +2,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { formatDeltaM, formatHingeAngle } from '../lib/sketch/edgeLabels';
 import type { RingHidden } from '../lib/sketch/facing';
 import { localProjector } from '../lib/sketch/projection';
-import { screenCentroid, type ScreenPx as Px } from '../lib/sketch/edgeScreen';
+import { screenCentroid, screenOutwardNormal, type ScreenPx as Px } from '../lib/sketch/edgeScreen';
 import type { SketchState } from '../lib/sketch/state';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
 
@@ -186,6 +186,9 @@ function towardCentroid(screen: Px[], from: Px): Px {
   return len > 0 ? { x: (c.x - from.x) / len, y: (c.y - from.y) / len } : { x: 0, y: 0 };
 }
 
+const beside = (spot: Px, dir: Px, gap: number) =>
+  `translate(${spot.x + dir.x * gap}px, ${spot.y + dir.y * gap}px) translate(${-50 + dir.x * 50}%, ${-50 + dir.y * 50}%)`;
+
 export function syncEdgeOverlay(map: MapLibreMap, state: SketchState, hidden: RingHidden | null = null): void {
   const editable = state.kind === 'closed' && state.confirmed ? state : null;
   const screen = editable ? editable.ring.map((p) => map.project(p)) : null;
@@ -217,10 +220,9 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState, hidden: Ri
   }
 
   const delta = place(map, 'delta', pull?.kind === 'parallel' && !boundary && show);
-  if (delta && pull) {
-    const { x, y } = EDGE_HIGHLIGHT_STYLE.deltaPillOffsetPx;
+  if (delta && pull && screen && edge !== undefined) {
     delta.textContent = formatDeltaM(pull.offsetM);
-    delta.style.transform = `translate(${mid.x + x}px, ${mid.y + y}px) translateY(-100%)`;
+    delta.style.transform = beside(mid, screenOutwardNormal(screen, edge) ?? { x: 0, y: -1 }, EDGE_HIGHLIGHT_STYLE.deltaPillOutwardPx);
   }
 
   const pivotPx = hinge ? screen?.[hinge.pivot] : undefined;
@@ -248,7 +250,7 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState, hidden: Ri
   if (pillEl && spot && screen) {
     const dir = towardCentroid(screen, spot);
     const gap = EDGE_HIGHLIGHT_STYLE.atBoundaryOffsetPx;
-    pillEl.style.transform = `translate(${spot.x + dir.x * gap}px, ${spot.y + dir.y * gap}px) translate(${-50 + dir.x * 50}%, ${-50 + dir.y * 50}%)`;
+    pillEl.style.transform = beside(spot, dir, gap);
   }
 }
 
