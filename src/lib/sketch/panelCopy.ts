@@ -109,6 +109,8 @@ export const notesCollapsed = (state: SketchState, open: boolean) => typeChosen(
 export const BOX_TILT_HINT = 'Tilt the map to draw a box';
 export const BOX_GROUND_HINT = 'Draw round the ground corners';
 export const BOX_UPRIGHT_HINT = 'Now one upright stroke from a corner for the height';
+export const BOX_STEP_1 = `Step 1 of 2 \u00B7 ${BOX_GROUND_HINT}`;
+export const BOX_STEP_2 = `Step 2 of 2 \u00B7 ${BOX_UPRIGHT_HINT}`;
 export const BOX_HEIGHT_NOTE = 'Height read from your upright stroke';
 
 export function boxHeightStillDrawn(box: Pick<BoxMass, 'heightM'>, storeys: number, floorHeightM: number): boolean {

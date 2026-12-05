@@ -6,7 +6,7 @@ import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_TILT_HINT, BOX_UPRIGHT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_STEP_1, BOX_STEP_2, BOX_TILT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import { boxDimensions, formatBoxPrompt } from './lib/sketch/boxSketch';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
@@ -120,6 +120,11 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
       {state.kind === 'drawing' && (
         <>
           <h3>Drawing ({state.mode})</h3>
+          {state.mode === 'box' && (
+            <p className="box-step" data-testid="box-hint">
+              {state.box ? BOX_STEP_2 : BOX_STEP_1}
+            </p>
+          )}
           <div className="row">
             {state.mode === 'polyline' && (
               <>
@@ -140,11 +145,6 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
               Cancel sketch
             </button>
           </div>
-          {state.mode === 'box' && (
-            <p className="muted" data-testid="box-hint">
-              {state.box ? BOX_UPRIGHT_HINT : BOX_GROUND_HINT}
-            </p>
-          )}
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
         </>
       )}

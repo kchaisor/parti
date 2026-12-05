@@ -528,6 +528,15 @@ describe('3D box mode panel', () => {
     expect(two).toContain('Cancel sketch');
   });
 
+  it('puts the step instruction above the buttons, prefixed with the step', () => {
+    const one = boxPanel({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [] } as SketchState, true);
+    expect(one).toContain('Step 1 of 2 \u00B7 Draw round the ground corners');
+    const two = boxPanel({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [], box: { footprint: ring } } as SketchState, true);
+    expect(two).toContain('Step 2 of 2 \u00B7 Now one upright stroke from a corner for the height');
+    for (const html of [one, two]) expect(html.indexOf('data-testid="box-hint"')).toBeLessThan(html.indexOf('Cancel sketch'));
+    expect(two.indexOf('data-testid="box-hint"')).toBeLessThan(two.indexOf('data-testid="skip-height"'));
+  });
+
   it('an ask shows the prompt with Build box and Outline only, before the measures', () => {
     const html = boxPanel(closedBox(box({ pending: true }), false), true, fp);
     expect(html).toMatch(/data-testid="box-prompt"[^>]*><strong>Box, 20\.0 × 30\.0 × 9\.0 m\?<\/strong>/);

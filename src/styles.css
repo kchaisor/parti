@@ -110,6 +110,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sketch { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 2px; }
 .sketch h3 { margin: 4px 0 2px; font-size: 13px; }
 .sketch p.muted { margin: 1px 0; }
+.sketch p.box-step { margin: 2px 0 6px; font-size: 13px; color: var(--ink); }
 .sketch fieldset { border: 0; margin: 0; padding: 0; }
 .sketch label { display: block; padding: 2px 0; }
 .sketch .modes { display: flex; gap: 6px; }
