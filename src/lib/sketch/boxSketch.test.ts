@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from '../geo';
 import {
+  boxDimensions,
   boxRejectNotice,
   boxStoreys,
   boxVerdict,
   formatBoxPrompt,
+  formatUprightPill,
   heightFromUpright,
   liveBoxHeight,
   recogniseBox,
@@ -16,7 +18,11 @@ import {
 } from './boxSketch';
 import { cameraOf } from './boxCamera';
 import { localProjector, type Metres } from './projection';
-import { ORIGIN } from './testGeo';
+import { edgeLabels } from './edgeLabels';
+import { BUILDING_TYPES } from './buildingTypes';
+import { totalHeightM } from './mass';
+import { sketchReducer, type SketchState } from './state';
+import { ORIGIN, ringAt } from './testGeo';
 import { jitter, rng } from './testShapes';
 import { BOX_MIN_CONFIDENCE_FRACTION, BOX_AUTO_CONFIDENCE_FRACTION, BOX_MAX_HEIGHT_M, BOX_MIN_HEIGHT_M } from './tolerances';
 
@@ -406,5 +412,64 @@ describe('copy', () => {
     for (const reason of ['footprint-not-four-corners', 'upright-too-short', 'upright-not-vertical', 'upright-not-straight', 'above-horizon', 'height-out-of-range', 'no-camera'] as const) {
       expect(boxRejectNotice(reason).length).toBeGreaterThan(10);
     }
+  });
+});
+
+
+describe('one number per dimension', () => {
+  const sc = scene({});
+  const centre: Metres = [sc.lookAtM[0], sc.lookAtM[1]];
+  const TYPE = BUILDING_TYPES[0].id;
+  const cases: { w: number; l: number; h: number }[] = [
+    { w: 8, l: 12, h: 12 },
+    { w: 9.84, l: 9.85, h: 9.6 },
+    { w: 9.85, l: 9.84, h: 10.4 },
+    { w: 14.26, l: 7.05, h: 5.2 },
+    { w: 20, l: 31.45, h: 5.9 },
+  ];
+
+  it('the ask text, the built box panel values and the edge labels agree exactly', () => {
+    for (const c of cases) {
+      const rect = rectAt(centre, c.w, c.l);
+      const r = recogniseBox(loopStroke(sc, rect), uprightStroke(sc, sc.screenOf(rect[0]), sc.screenOf(rect[0], c.h)), sc.view);
+      expect(r).toMatchObject({ kind: 'box' });
+      const drawing: SketchState = { kind: 'drawing', buildingType: TYPE, mode: 'box', points: [], box: { footprint: (r as BoxRead).ring } };
+      const s = sketchReducer(drawing, { type: 'boxRead', recognition: r, fallback: [] });
+      if (s.kind !== 'closed' || !s.box) throw new Error('not a box');
+      const dims = boxDimensions(s.ring, s.box.heightM, 3);
+      const texts = edgeLabels(s.ring, null, true).map((l) => l.text);
+      expect(formatBoxPrompt(dims)).toBe(`Box, ${texts[0].replace(' m', '')} \u00d7 ${texts[1].replace(' m', '')} \u00d7 ${totalHeightM(s.suggestions.storeys, s.suggestions.floorHeightM).toFixed(1)} m?`);
+      expect(s.box.widthM.toFixed(1) + ' m').toBe(texts[0]);
+      expect(s.box.lengthM.toFixed(1) + ' m').toBe(texts[1]);
+      expect(dims.storeys).toBe(s.suggestions.storeys);
+      expect(dims.floorHeightM).toBe(s.suggestions.floorHeightM);
+      expect(dims.heightM.toFixed(1)).toBe(totalHeightM(s.suggestions.storeys, s.suggestions.floorHeightM).toFixed(1));
+    }
+  });
+
+  it('the live upright pill equals the built total height and storeys for the same stroke', () => {
+    for (const c of cases) {
+      const rect = rectAt(centre, c.w, c.l);
+      const upright = uprightStroke(sc, sc.screenOf(rect[0]), sc.screenOf(rect[0], c.h));
+      const r = recogniseBox(loopStroke(sc, rect), upright, sc.view) as BoxRead;
+      const live = liveBoxHeight(r.ring, upright, sc.view)!;
+      const dims = boxDimensions(r.ring, r.heightM, 3);
+      expect(formatUprightPill(live)).toBe(`${dims.heightM.toFixed(1)} m \u00b7 ${dims.storeys} ${dims.storeys === 1 ? 'storey' : 'storeys'}`);
+    }
+  });
+
+  it('snaps the height like boxStoreys and says 1 storey in the singular', () => {
+    expect(formatUprightPill(9.7)).toBe('9.6 m \u00b7 3 storeys');
+    expect(formatUprightPill(9.55)).toBe('9.6 m \u00b7 3 storeys');
+    expect(formatUprightPill(2.4)).toBe('2.4 m \u00b7 1 storey');
+    expect(formatUprightPill(1.2)).toBe('1.2 m \u00b7 1 storey');
+  });
+
+  it('rounds edge lengths with the edge-label rounding', () => {
+    const ring = ringAt([[0, 0], [9.85, 0], [9.85, 9.84], [0, 9.84]]);
+    const dims = boxDimensions(ring, 9, 3);
+    const texts = edgeLabels(ring, null, true).map((l) => l.text);
+    expect(`${dims.widthM.toFixed(1)} m`).toBe(texts[0]);
+    expect(`${dims.lengthM.toFixed(1)} m`).toBe(texts[1]);
   });
 });

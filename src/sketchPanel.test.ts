@@ -530,7 +530,7 @@ describe('3D box mode panel', () => {
 
   it('an ask shows the prompt with Build box and Outline only, before the measures', () => {
     const html = boxPanel(closedBox(box({ pending: true }), false), true, fp);
-    expect(html).toMatch(/data-testid="box-prompt"[^>]*><strong>Box, 20\.0 × 10\.0 × 9\.0 m\?<\/strong>/);
+    expect(html).toMatch(/data-testid="box-prompt"[^>]*><strong>Box, 20\.0 × 30\.0 × 9\.0 m\?<\/strong>/);
     expect(html).toMatch(/data-testid="box-accept"[^>]*>Build box</);
     expect(html).toMatch(/data-testid="box-decline"[^>]*>Outline only</);
     expect(html.indexOf('box-ask')).toBeLessThan(html.indexOf('data-testid="measure"'));

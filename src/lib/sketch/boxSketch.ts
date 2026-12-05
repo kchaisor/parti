@@ -1,4 +1,6 @@
 import type { Position } from '../geo';
+import { ringEdgeLengthM } from './edgeLabels';
+import { DEFAULT_FLOOR_HEIGHT_M, totalHeightM } from './mass';
 import { localProjector, type Metres } from './projection';
 import { rationalise, type SnapKind } from './rationalise';
 import { simplifyStroke } from './simplify';
@@ -214,8 +216,33 @@ export function boxStoreys(heightM: number, floorHeightM: number): { storeys: nu
   return { storeys, floorHeightM: Math.round((heightM / storeys) * 10) / 10 };
 }
 
-export function formatBoxPrompt(r: Pick<BoxRead, 'widthM' | 'lengthM' | 'heightM'>): string {
+export interface BoxDimensions {
+  widthM: number;
+  lengthM: number;
+  storeys: number;
+  floorHeightM: number;
+  heightM: number;
+}
+
+const tenth = (m: number) => Number(m.toFixed(1));
+
+export function boxDimensions(ring: Position[], heightM: number, floorHeightM: number): BoxDimensions {
+  const snapped = boxStoreys(heightM, floorHeightM);
+  return {
+    widthM: tenth(ringEdgeLengthM(ring, 0)),
+    lengthM: tenth(ringEdgeLengthM(ring, 1)),
+    ...snapped,
+    heightM: tenth(totalHeightM(snapped.storeys, snapped.floorHeightM)),
+  };
+}
+
+export function formatBoxPrompt(r: Pick<BoxDimensions, 'widthM' | 'lengthM' | 'heightM'>): string {
   return `Box, ${r.widthM.toFixed(1)} \u00d7 ${r.lengthM.toFixed(1)} \u00d7 ${r.heightM.toFixed(1)} m?`;
+}
+
+export function formatUprightPill(heightM: number, floorHeightM: number = DEFAULT_FLOOR_HEIGHT_M): string {
+  const { storeys, floorHeightM: floor } = boxStoreys(heightM, floorHeightM);
+  return `${tenth(totalHeightM(storeys, floor)).toFixed(1)} m \u00b7 ${storeys} ${storeys === 1 ? 'storey' : 'storeys'}`;
 }
 
 const REJECT_NOTICE: Record<BoxRejectReason, string> = {

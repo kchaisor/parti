@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import type { ScreenPx } from '../lib/sketch/boxSketch';
+import { formatUprightPill, type ScreenPx } from '../lib/sketch/boxSketch';
 import { BOX_COLOURS, BOX_STYLE, EDGE_HIGHLIGHT_COLOURS } from '../theme';
 import { pill } from './edgeOverlay';
 
@@ -57,7 +57,7 @@ export function showUpright(map: MapLibreMap, stroke: ScreenPx[], heightM: numbe
     return;
   }
   const { x, y } = BOX_STYLE.heightPillOffsetPx;
-  parts.pill.textContent = `${heightM.toFixed(1)} m`;
+  parts.pill.textContent = formatUprightPill(heightM);
   parts.pill.style.display = '';
   parts.pill.style.transform = `translate(${top.x + x}px, ${top.y + y}px) translateY(-100%)`;
 }

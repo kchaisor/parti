@@ -29,7 +29,7 @@ describe('upright stroke overlay', () => {
     const map = fakeMap();
     showUpright(map as never, stroke, 12);
     const pill = pillOf(map)!;
-    expect(pill.textContent).toBe('12.0 m');
+    expect(pill.textContent).toBe('12.0 m · 4 storeys');
     expect(pill.style.pointerEvents).toBe('none');
     expect(pill.style.padding).toBe('2px 6px');
     expect(pill.style.borderRadius).toBe('999px');
@@ -44,7 +44,7 @@ describe('upright stroke overlay', () => {
     showUpright(map as never, [...stroke, { x: 106, y: 150 }], 15.25);
     expect(map.container.querySelectorAll(`[data-testid="${UPRIGHT_STROKE_TESTID}"]`)).toHaveLength(1);
     expect(map.container.querySelectorAll(`[data-testid="${UPRIGHT_HEIGHT_TESTID}"]`)).toHaveLength(1);
-    expect(pillOf(map)!.textContent).toBe('15.3 m');
+    expect(pillOf(map)!.textContent).toBe('15.5 m · 5 storeys');
   });
 
   it('hides the pill while the height cannot be read, and the stroke stays', () => {

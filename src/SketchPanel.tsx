@@ -1,13 +1,13 @@
 import { useEffect, useState, type Dispatch } from 'react';
 import type { Footprint } from './lib/sketch/clip';
-import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
+import { DEFAULT_FLOOR_HEIGHT_M, gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
 import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_TILT_HINT, BOX_UPRIGHT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
-import { formatBoxPrompt } from './lib/sketch/boxSketch';
+import { boxDimensions, formatBoxPrompt } from './lib/sketch/boxSketch';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -168,7 +168,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
           {state.box?.pending && (
             <div className="box-ask" data-testid="box-ask" role="group" aria-label="Box check">
               <p data-testid="box-prompt">
-                <strong>{formatBoxPrompt(state.box)}</strong>
+                <strong>{formatBoxPrompt(boxDimensions(state.ring, state.box.heightM, DEFAULT_FLOOR_HEIGHT_M))}</strong>
               </p>
               <div className="row">
                 <button type="button" className="primary" data-testid="box-accept" onClick={() => dispatch({ type: 'boxAccept' })}>

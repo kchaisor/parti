@@ -28,6 +28,13 @@ export interface EdgeLabel {
 
 export const formatEdgeM = (m: number) => `${m.toFixed(1)} m`;
 
+export function ringEdgeLengthM(ring: Position[], i: number): number {
+  const { project } = localProjector(ring[0]);
+  const [ax, ay] = project(ring[i]);
+  const [bx, by] = project(ring[(i + 1) % ring.length]);
+  return Math.hypot(bx - ax, by - ay);
+}
+
 export function formatDeltaM(m: number): string {
   const tenths = Math.round(Math.abs(m) * 10) / 10;
   return `${m < 0 && tenths > 0 ? '\u2212' : '+'}${tenths.toFixed(1)} m`;

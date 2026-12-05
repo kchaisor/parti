@@ -1,5 +1,5 @@
 import type { PolygonGeometry, Position } from '../geo';
-import { boxRejectNotice, boxStoreys, boxVerdict, type BoxRecognition } from './boxSketch';
+import { boxDimensions, boxRejectNotice, boxVerdict, type BoxRecognition } from './boxSketch';
 import { findBuildingType } from './buildingTypes';
 import { DEFAULT_FLOOR_HEIGHT_M, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
@@ -127,7 +127,7 @@ function outlineOf(stroke: Position[]): { ring: Position[]; snap?: Snap } | null
 type Drawing = Extract<SketchState, { kind: 'drawing' }>;
 
 function closedBox(s: Drawing, box: Extract<BoxRecognition, { kind: 'box' }>, pending: boolean): SketchState {
-  const { storeys, floorHeightM } = boxStoreys(box.heightM, DEFAULT_FLOOR_HEIGHT_M);
+  const { storeys, floorHeightM, widthM, lengthM } = boxDimensions(box.ring, box.heightM, DEFAULT_FLOOR_HEIGHT_M);
   return {
     kind: 'closed',
     buildingType: s.buildingType,
@@ -135,7 +135,7 @@ function closedBox(s: Drawing, box: Extract<BoxRecognition, { kind: 'box' }>, pe
     ring: box.ring,
     suggestions: { ...defaultSuggestions(), storeys, floorHeightM, edited: { storeys: true, floorHeightM: true } },
     confirmed: !pending,
-    box: { heightM: box.heightM, widthM: box.widthM, lengthM: box.lengthM, confidence: box.confidence, pending },
+    box: { heightM: box.heightM, widthM, lengthM, confidence: box.confidence, pending },
     ...pickerOf(s),
   };
 }
