@@ -25,6 +25,7 @@ export interface BoxMass {
   lengthM: number;
   confidence: number;
   pending: boolean;
+  edited?: { storeys?: boolean; floorHeightM?: boolean };
 }
 
 export type SketchState =
@@ -245,11 +246,11 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
     case 'setStoreys':
       return state.kind === 'closed' && validStoreys(action.value)
-        ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } } }
+        ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } }, ...(state.box ? { box: { ...state.box, edited: { ...state.box.edited, storeys: true } } } : {}) }
         : state;
     case 'setFloorHeight':
       return state.kind === 'closed' && validFloorHeight(action.value)
-        ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } } }
+        ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } }, ...(state.box ? { box: { ...state.box, edited: { ...state.box.edited, floorHeightM: true } } } : {}) }
         : state;
     case 'setTrim':
       return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;

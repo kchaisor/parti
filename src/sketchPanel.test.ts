@@ -569,6 +569,17 @@ describe('3D box mode panel', () => {
     expect(html).toMatch(/data-testid="box-height-note"[^>]*>Height read from your upright stroke</);
   });
 
+  it('reads from your stroke on a box, your value once the user edits it, and guess, edit me on a plain outline', () => {
+    const html = boxPanel(closedBox(box(), true), true, fp);
+    expect(html).toContain('from your stroke');
+    expect(html).not.toContain('your value');
+    const edited = boxPanel(closedBox(box({ edited: { storeys: true } }), true), true, fp);
+    expect(edited.match(/from your stroke/g)).toHaveLength(1);
+    expect(edited.match(/your value/g)).toHaveLength(1);
+    const plain = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
+    expect(boxPanel(plain, true, fp)).toContain('guess, edit me');
+  });
+
   it('drops the source line once the storeys no longer match the drawn height, and for a plain outline', () => {
     const edited = closedBox(box(), true) as Extract<SketchState, { kind: 'closed' }>;
     const moved = { ...edited, suggestions: { ...edited.suggestions, storeys: 5 } } as SketchState;

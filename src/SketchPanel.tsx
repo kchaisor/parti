@@ -365,7 +365,7 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
 function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
   const showNotes = !notesCollapsed(state, notesOpen);
   const { storeys, floorHeightM, trim, edited } = state.suggestions;
-  const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : 'guess, edit me');
+  const sourceHint = (isEdited: boolean, userEdited: boolean | undefined) => (state.box && !userEdited ? 'from your stroke' : isEdited ? 'your value' : 'guess, edit me');
   return (
     <div className="suggest" data-testid="suggestions">
       <h3>Suggestions</h3>
@@ -377,7 +377,7 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         valid={validStoreys}
         step="1"
         hint="Whole number, 1 or more."
-        sourceHint={sourceHint(edited.storeys)}
+        sourceHint={sourceHint(edited.storeys, state.box?.edited?.storeys)}
         onValid={(value) => dispatch({ type: 'setStoreys', value })}
       />
       <NumberField
@@ -387,7 +387,7 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         valid={validFloorHeight}
         step="0.1"
         hint="A number above 0."
-        sourceHint={sourceHint(edited.floorHeightM)}
+        sourceHint={sourceHint(edited.floorHeightM, state.box?.edited?.floorHeightM)}
         onValid={(value) => dispatch({ type: 'setFloorHeight', value })}
         decimals={1}
       />
