@@ -194,6 +194,8 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .panel dl[data-testid='mass'] dt { font-size: 12px; line-height: 16px; color: var(--muted); }
 /* GFA numbers sit 16px above the footer divider: 14px here plus the 2px panel-body padding, when no note follows. */
 .sketch .suggest dl[data-testid='mass']:last-child { margin-bottom: 14px; }
+.sketch .suggest p[data-testid='box-height-note'] { margin: 8px 0 1px; }
+.sketch .suggest p[data-testid='box-height-note']:last-child { margin-bottom: 14px; }
 .panel dl[data-testid='mass'] dd { font-size: 15px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .sketch .outside-ok {

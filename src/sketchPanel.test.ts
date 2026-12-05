@@ -477,6 +477,12 @@ describe('GFA row spacing', () => {
     expect(css).toMatch(/\.panel-actions\s*\{[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid #E3E6EA;/s);
   });
 
+  it('puts 8px above the box height note and keeps 16px from it to the footer divider', () => {
+    expect(css).toMatch(/p\[data-testid='box-height-note'\]\s*\{[^}]*margin:\s*8px 0 1px;/s);
+    expect(css).toMatch(/p\[data-testid='box-height-note'\]:last-child\s*\{[^}]*margin-bottom:\s*14px;/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*4px 14px 2px;/s);
+  });
+
   it('puts the mass block last in the suggestions when the notes paragraph is hidden', () => {
     const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
     const fp: Footprint = { kind: 'ok', rings: [ring], areaM2: 600, untrimmedAreaM2: 600, trimmed: false };
