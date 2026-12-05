@@ -9,12 +9,12 @@ import type { Footprint } from './lib/sketch/clip';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { MEASURE_BASIS_COPY, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, confirmVisible, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
 import type { SetbackRule } from './lib/sketch/rules';
-import type { SketchState } from './lib/sketch/state';
+import { sketchReducer, type SketchState } from './lib/sketch/state';
 
 const TYPE = BUILDING_TYPES[0].id;
 const parcel = parcelRect(0, 0, 40, 60);
@@ -309,8 +309,8 @@ describe('panel spacing and drawing buttons', () => {
     expect(css).toMatch(/\.sketch \.row button\.primary\s*\{[^}]*background:\s*var\(--close-enabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-enabled-text\);/s);
   });
 
-  it('gives a disabled Close outline a #EEF1F4 background, #8A939E text and no border, and leaves Confirm as it was', () => {
-    expect(css).toMatch(/\.sketch \.row button\.primary:disabled\s*\{[^}]*background:\s*var\(--close-disabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-disabled-text\);/s);
+  it('gives a disabled Close outline a #EEF1F4 background, #8A939E text and no border, and the footer Confirm shares it', () => {
+    expect(css).toMatch(/\.panel-actions button\.primary:disabled,\s*\.panel \.sketch \.row button\.primary:disabled\s*\{[^}]*background:\s*var\(--close-disabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-disabled-text\);/s);
     expect(css).toMatch(/\.panel-actions button\.primary\s*\{[^}]*background:\s*var\(--accent\);/s);
     expect(drawingHtml).toMatch(/data-testid="close-outline"[^>]*>/);
     expect(drawingHtml).not.toMatch(/data-testid="close-outline"[^>]*disabled/);
@@ -572,9 +572,26 @@ describe('3D box mode panel', () => {
     expect(boxPanel(rejected, true, fp)).toMatch(/data-testid="outline-notice"[^>]*>Not read as a box: the upright stroke must start at a corner\.</);
   });
 
-  it('App keeps Confirm off while the box question is pending', () => {
+  it('the footer Confirm is not rendered while the box question is open, and is back after Outline only', () => {
+    const asked = closedBox(box({ pending: true }), false);
+    expect(confirmVisible(asked)).toBe(false);
+    const declined = sketchReducer(asked, { type: 'boxDecline' });
+    expect(confirmVisible(declined)).toBe(true);
+    const built = sketchReducer(asked, { type: 'boxAccept' });
+    expect(confirmVisible(built)).toBe(false);
+    expect(confirmVisible(closedBox(box(), true))).toBe(false);
+    expect(confirmVisible(closedBox(undefined, false))).toBe(true);
+    expect(confirmVisible(idle('box'))).toBe(false);
+  });
+
+  it('App renders Confirm through confirmVisible, with Build box the only primary in the ask', () => {
     const app = readFileSync(join(__dirname, 'App.tsx'), 'utf8');
-    expect(app).toContain('sketch.state.box?.pending');
+    expect(app).toContain('{confirmVisible(sketch.state) && (');
+    expect(app).not.toContain('box?.pending');
     expect(app).toContain('tilted={tilted}');
+    const html = boxPanel(closedBox(box({ pending: true }), false), true, fp);
+    expect(html.match(/class="primary"/g)).toHaveLength(1);
+    expect(html).toMatch(/class="primary"[^>]*data-testid="box-accept"/);
+    expect(html).not.toMatch(/data-testid="box-decline"[^>]*class="primary"|class="primary"[^>]*data-testid="box-decline"/);
   });
 });

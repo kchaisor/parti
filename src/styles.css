@@ -98,7 +98,6 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   border-color: var(--accent);
   color: #fff;
 }
-.panel-actions button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .nav-hint { white-space: nowrap; text-decoration: underline dotted; cursor: help; }
 .credit { left: 12px; bottom: 12px; max-width: 520px; padding: 6px 10px; font-size: 11px; color: var(--muted); }
 .sketch { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 2px; }
@@ -108,10 +107,11 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sketch label { display: block; padding: 2px 0; }
 .sketch .modes { display: flex; gap: 6px; }
 .sketch .row { display: flex; gap: 8px; }
-.sketch .modes button:disabled { opacity: 0.5; cursor: not-allowed; }
 .sketch .box-ask { margin: 6px 0; }
 .sketch .box-ask p { margin: 0 0 4px; }
 .panel .sketch .row button.primary { background: var(--close-enabled-bg); border: 0; color: var(--close-enabled-text); }
+.panel button:disabled,
+.panel-actions button.primary:disabled,
 .panel .sketch .row button.primary:disabled { background: var(--close-disabled-bg); border: 0; color: var(--close-disabled-text); cursor: not-allowed; }
 .sketch .type-row + h3, .sketch .type-row + .outline-head { margin-top: 16px; }
 .panel .modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }

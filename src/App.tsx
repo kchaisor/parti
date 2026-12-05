@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { CodesNote } from './CodesNote';
-import { notesCollapsed } from './lib/sketch/panelCopy';
+import { confirmVisible, notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
 import { useParcelMap } from './useParcelMap';
 import { useMapTilted } from './useMapTilted';
@@ -99,12 +99,12 @@ export function App() {
             />
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
-            {sketch.state.kind === 'closed' && !sketch.state.confirmed && (
+            {confirmVisible(sketch.state) && (
               <button
                 type="button"
                 className="primary"
                 data-testid="confirm"
-                disabled={sketch.footprint === null || sketch.footprint.kind !== 'ok' || !!sketch.state.box?.pending}
+                disabled={sketch.footprint === null || sketch.footprint.kind !== 'ok'}
                 onClick={() => sketch.dispatch({ type: 'confirm' })}
               >
                 Confirm

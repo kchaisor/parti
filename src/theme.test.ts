@@ -135,6 +135,26 @@ describe('Close outline button tokens', () => {
   });
 });
 
+describe('disabled buttons share one style', () => {
+  const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }));
+
+  it('every :disabled rule sets the disabled tokens and no opacity', () => {
+    const disabled = rules.filter((r) => r.selector.includes(':disabled'));
+    expect(disabled.length).toBeGreaterThan(0);
+    for (const r of disabled) {
+      expect(r.body).toContain('background: var(--close-disabled-bg)');
+      expect(r.body).toContain('color: var(--close-disabled-text)');
+      expect(r.body).not.toContain('opacity');
+    }
+  });
+
+  it('covers the plain, footer primary and in-panel primary buttons', () => {
+    const selectors = rules.filter((r) => r.selector.includes(':disabled')).map((r) => r.selector).join(',');
+    for (const s of ['.panel button:disabled', '.panel-actions button.primary:disabled', '.panel .sketch .row button.primary:disabled']) expect(selectors).toContain(s);
+  });
+});
+
 describe('colour literals live in theme.ts only', () => {
   const dir = join(__dirname, 'map');
   const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.includes('.test.')).map((f) => join(dir, f));

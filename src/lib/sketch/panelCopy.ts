@@ -113,3 +113,5 @@ export const BOX_HEIGHT_NOTE = 'Height read from your upright stroke';
 export function boxHeightStillDrawn(box: Pick<BoxMass, 'heightM'>, storeys: number, floorHeightM: number): boolean {
   return Math.abs(storeys * floorHeightM - box.heightM) <= 0.05 * storeys + 1e-9;
 }
+
+export const confirmVisible = (state: SketchState): boolean => state.kind === 'closed' && !state.confirmed && !state.box?.pending;
