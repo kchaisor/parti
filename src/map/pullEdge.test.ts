@@ -9,6 +9,7 @@ import { initialSketch, sketchReducer, type SketchAction, type SketchState } fro
 import { at, parcelRect } from '../lib/sketch/testGeo';
 import { localProjector } from '../lib/sketch/projection';
 import { ORIGIN } from '../lib/sketch/testGeo';
+import type { RingHidden } from '../lib/sketch/facing';
 import { attachParcelHover, type HoverMap } from './hover';
 import { massCollection } from './mass';
 import { attachRhinoNav, type NavMapHost } from './rhinoNav';
@@ -53,7 +54,7 @@ class FakeTarget {
   }
 }
 
-function setup(initial: SketchState = confirmedState()) {
+function setup(initial: SketchState = confirmedState(), getHidden?: () => RingHidden | null) {
   let state = initial;
   const dispatched: SketchAction[] = [];
   const dispatch = (a: SketchAction) => {
@@ -79,7 +80,7 @@ function setup(initial: SketchState = confirmedState()) {
     dragPan,
   } as unknown as PullMap & { dragRotate: { disable(): void } };
   const win = new FakeTarget();
-  const handle = attachPullEdge({ map, getState: () => state, getParcel: () => parcel, dispatch, win });
+  const handle = attachPullEdge({ map, getState: () => state, getParcel: () => parcel, getHidden, dispatch, win });
   const mouse = (x: number, y: number, extra: Record<string, unknown> = {}) => ({ point: { x, y }, lngLat: fromScreen([x, y]), originalEvent: { button: 0, ...extra } });
   const down = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousedown') as (e: unknown) => void)(mouse(x, y, extra));
   const hover = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousemove') as (e: unknown) => void)(mouse(x, y, extra));
@@ -641,5 +642,33 @@ describe('parcel hover is locked for the whole edit gesture', () => {
     expect(pulls(h)).toEqual([]);
     overParcel(h, 'b');
     expect(hoverStates(h)).toEqual(['b:true']);
+  });
+});
+
+describe('hidden edges and corners behind the mass', () => {
+  const hiddenRight: RingHidden = { edges: [false, true, false, false], vertices: [false, false, false, false] };
+
+  it('a hidden edge takes no hover, no cursor and no pull, while a visible one still does', () => {
+    const h = setup(confirmedState(), () => hiddenRight);
+    h.hover(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(h.canvas.style.cursor).toBe('');
+    const last = () => h.source.setData.mock.calls.at(-1)?.[0] as ReturnType<typeof edgeHighlightCollection> | undefined;
+    expect(last()?.features ?? []).toEqual([]);
+    h.down(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(pulls(h)).toEqual([]);
+    const free = setup();
+    free.hover(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(free.canvas.style.cursor).not.toBe('');
+  });
+
+  it('the highlight leaves out a hidden selected edge, a hidden hover edge and the hidden sides of a selected corner', () => {
+    const state = sketchReducer(confirmedState(), { type: 'selectEdge', edge: 1 });
+    expect(edgeHighlightCollection(state, null, null).features).toHaveLength(1);
+    expect(edgeHighlightCollection(state, null, hiddenRight).features).toHaveLength(0);
+    expect(edgeHighlightCollection(state, 1, hiddenRight).features).toHaveLength(0);
+    expect(edgeHighlightCollection(confirmedState(), 1, hiddenRight).features).toHaveLength(0);
+    expect(edgeHighlightCollection(confirmedState(), 0, hiddenRight).features).toHaveLength(1);
+    const corner = { ...(confirmedState() as object), selectedVertex: 2 } as SketchState;
+    expect(edgeHighlightCollection(corner, null, hiddenRight).features.map((f) => f.properties.edge)).toEqual([2]);
   });
 });

@@ -16,6 +16,7 @@ import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
 import { hideUpright, showUpright } from './map/boxOverlay';
+import { hiddenFor } from './map/hidden';
 import { boxView, emptyPen, isTilted, penForRetry, penSample, type PenState } from './map/boxPen';
 
 const MIN_STROKE_STEP_PX = 2;
@@ -147,7 +148,7 @@ export function useSketch(
       }
     };
 
-    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, dispatch });
+    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, getHidden: () => hiddenFor(map, stateRef.current), dispatch });
     pullRef.current = pull;
     const detachMassView = attachMassView(map);
 
@@ -191,7 +192,10 @@ export function useSketch(
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const relabel = () => setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
+    const relabel = () => {
+      setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
+      pullRef.current?.sync();
+    };
     const resync = () => syncDragPan(map, stateRef.current);
     map.on('move', relabel);
     map.on('pitch', resync);

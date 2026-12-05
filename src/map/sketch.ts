@@ -6,6 +6,7 @@ import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { MASS_LAYER } from './mass';
 import { syncEdgeOverlay } from './edgeOverlay';
+import { hiddenFor } from './hidden';
 import { removeSnapPill, showSnapPill } from './snapPill';
 
 export const SKETCH_SOURCE = 'sketch';
@@ -215,7 +216,7 @@ export function setSketchData(map: MapLibreMap, state: SketchState, cursor: Posi
     ),
   );
   syncSnapPill(map, state, cursor, snap);
-  syncEdgeOverlay(map, state);
+  syncEdgeOverlay(map, state, hiddenFor(map, state));
 }
 
 export function syncSnapPill(map: MapLibreMap, state: SketchState, cursor: Position | null, snap: SnapView | null): void {

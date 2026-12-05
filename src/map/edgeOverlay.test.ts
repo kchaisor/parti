@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TYPES } from '../lib/sketch/buildingTypes';
+import type { RingHidden } from '../lib/sketch/facing';
 import { formatDeltaM, formatHingeAngle } from '../lib/sketch/edgeLabels';
 import { screenCentroid } from '../lib/sketch/edgeScreen';
 import { localProjector } from '../lib/sketch/projection';
@@ -448,5 +449,34 @@ describe('corner squares dim until selected or hovered', () => {
     expect(squares(m)[2].style.opacity).toBe('1');
     setOverlayHoverVertex(m as never, null);
     expect(squares(m).map((h) => h.style.opacity)).toEqual([dim, dim, dim, dim]);
+  });
+});
+
+describe('hidden corners and edges behind the mass', () => {
+  const hidden: RingHidden = { edges: [false, true, true, false], vertices: [false, false, true, false] };
+  const handles = (m: ReturnType<typeof fakeMap>) => [...m.container.querySelectorAll(`[data-testid="${VERTEX_HANDLE_TESTID}"]`)].map((el) => (el as HTMLElement).dataset.vertex);
+
+  it('removes the hidden corner square and brings it back when it is no longer hidden', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, confirmed, hidden);
+    expect(handles(m)).toEqual(['0', '1', '3']);
+    syncEdgeOverlay(m as never, confirmed, null);
+    expect(handles(m).sort()).toEqual(['0', '1', '2', '3']);
+    syncEdgeOverlay(m as never, confirmed, hidden);
+    expect(handles(m).sort()).toEqual(['0', '1', '3']);
+  });
+
+  it('draws no mid handle on a hidden selected edge', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, selected, hidden);
+    expect(find(m, EDGE_HANDLE_TESTID)).toBeNull();
+    syncEdgeOverlay(m as never, selected, null);
+    expect(find(m, EDGE_HANDLE_TESTID)).not.toBeNull();
+  });
+
+  it('shows everything when nothing is hidden, as in plan', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, confirmed);
+    expect(handles(m)).toHaveLength(4);
   });
 });

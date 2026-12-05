@@ -1,6 +1,7 @@
 import type { PolygonGeometry, Position } from '../lib/geo';
 import { hasModifier, isPrimaryButton, startsPull } from '../lib/sketch/keys';
 import { editCursor } from '../lib/sketch/edgeScreen';
+import type { RingHidden } from '../lib/sketch/facing';
 import { editHitKey, hitTestEdit, type EditHit } from '../lib/sketch/editHit';
 import { canPushPullEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
@@ -32,13 +33,13 @@ export const toneOpacityExpression = byTone(EDGE_HIGHLIGHT_STYLE.hoverOpacity, E
 export const casingWidthExpression = byTone(0, EDGE_HIGHLIGHT_STYLE.casingWidth, EDGE_HIGHLIGHT_STYLE.casingWidth);
 export const casingOpacityExpression = byTone(0, EDGE_HIGHLIGHT_STYLE.casingOpacity, EDGE_HIGHLIGHT_STYLE.casingOpacity);
 
-export function edgeHighlightCollection(state: SketchState, hover: number | null): HighlightCollection {
+export function edgeHighlightCollection(state: SketchState, hover: number | null, hidden: RingHidden | null = null): HighlightCollection {
   const features: HighlightFeature[] = [];
   if (state.kind === 'closed' && state.confirmed) {
     const line = (edge: number, tone: HighlightTone) => {
       const a = state.ring[edge];
       const b = state.ring[(edge + 1) % state.ring.length];
-      if (a && b) features.push({ type: 'Feature', properties: { tone, edge }, geometry: { type: 'LineString', coordinates: [a, b] } });
+      if (a && b && !hidden?.edges[edge]) features.push({ type: 'Feature', properties: { tone, edge }, geometry: { type: 'LineString', coordinates: [a, b] } });
     };
     const tone = state.pull && state.pull.clamped !== 'none' ? 'clamped' : 'selected';
     const n = state.ring.length;
@@ -98,8 +99,8 @@ export function addPullEdgeLayers(map: Layered): void {
   }
 }
 
-export function setEdgeHighlight(map: Pick<PullMap, 'getSource'>, state: SketchState, hover: number | null): void {
-  (map.getSource(EDGE_HIGHLIGHT_SOURCE) as { setData(d: unknown): void } | undefined)?.setData(edgeHighlightCollection(state, hover));
+export function setEdgeHighlight(map: Pick<PullMap, 'getSource'>, state: SketchState, hover: number | null, hidden: RingHidden | null = null): void {
+  (map.getSource(EDGE_HIGHLIGHT_SOURCE) as { setData(d: unknown): void } | undefined)?.setData(edgeHighlightCollection(state, hover, hidden));
 }
 
 type Target = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
@@ -108,6 +109,7 @@ export interface PullEdgeOptions {
   map: PullMap;
   getState: () => SketchState;
   getParcel: () => PolygonGeometry | null;
+  getHidden?: () => RingHidden | null;
   dispatch: (action: SketchAction) => void;
   win?: Target;
 }
@@ -117,7 +119,7 @@ export interface PullEdgeHandle {
   sync: () => void;
 }
 
-export function attachPullEdge({ map, getState, getParcel, dispatch, win = window }: PullEdgeOptions): PullEdgeHandle {
+export function attachPullEdge({ map, getState, getParcel, getHidden = () => null, dispatch, win = window }: PullEdgeOptions): PullEdgeHandle {
   let hover: EditHit | null = null;
   let pulling = false;
   let secondaryDown = 0;
@@ -128,7 +130,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
   };
   const hitAt = (point: { x: number; y: number }): EditHit | null => {
     const s = editable();
-    return s ? hitTestEdit(s.ring.map((p) => map.project(p)), point) : null;
+    return s ? hitTestEdit(s.ring.map((p) => map.project(p)), point, getHidden()) : null;
   };
   const hoverEdge = () => (hover && hover.kind !== 'vertex' ? hover.edge : null);
   const sync = () => {
@@ -138,7 +140,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
       map.getCanvas().style.cursor = '';
     }
     setOverlayHoverVertex(map as never, !pulling && hover?.kind === 'vertex' ? hover.vertex : null);
-    setEdgeHighlight(map, getState(), pulling ? null : hoverEdge());
+    setEdgeHighlight(map, getState(), pulling ? null : hoverEdge(), getHidden());
     applyCursor();
   };
   const applyCursor = () => {
