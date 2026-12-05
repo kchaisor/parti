@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { CONFIRM_BUILDS } from './theme';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -626,15 +627,26 @@ describe('3D box mode panel', () => {
   });
 
   it('says what Confirm builds from the guesses, live, only in the reject outline state', () => {
-    expect(formatConfirmBuilds(4, 3)).toBe('Confirm builds 12.0 m from the guesses below.');
-    expect(formatConfirmBuilds(3, 3.25)).toBe('Confirm builds 9.8 m from the guesses below.');
+    expect(formatConfirmBuilds(4, 3)).toBe('Confirm builds a 12.0 m box (4 \u00d7 3.0 m).');
+    expect(formatConfirmBuilds(3, 3.25)).toBe('Confirm builds a 9.8 m box (3 \u00d7 3.3 m).');
     const html = boxPanel(rejectedState(true, { suggestions: defaultSuggestions() }), true, fp);
-    expect(html).toMatch(/data-testid="confirm-builds"[^>]*>Confirm builds 12\.0 m from the guesses below\.</);
+    expect(html).toMatch(/data-testid="confirm-builds"[^>]*>Confirm builds a 12\.0 m box \(4 × 3\.0 m\)\.</);
     const edited = rejectedState(true, { suggestions: { ...defaultSuggestions(), storeys: 5, floorHeightM: 3.2 } });
-    expect(boxPanel(edited, true, fp)).toContain('Confirm builds 16.0 m from the guesses below.');
+    expect(boxPanel(edited, true, fp)).toContain('Confirm builds a 16.0 m box (5 \u00d7 3.2 m).');
     for (const s of [closedBox(box(), true), closedBox(box({ pending: true }), false), closedBox(undefined, false), closedBox(undefined, true)]) {
       expect(boxPanel(s, true, fp)).not.toContain('confirm-builds');
     }
+  });
+
+  it('sets the Confirm builds line 12px #5B6672 with 8px clear of the footer divider, as the last thing in the suggestions', () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    expect(CONFIRM_BUILDS).toEqual({ text: '#5B6672', textPx: 12, clearanceAbovePx: 8 });
+    for (const [name, value] of [['--confirm-builds-text', CONFIRM_BUILDS.text], ['--confirm-builds-size', `${CONFIRM_BUILDS.textPx}px`], ['--confirm-builds-clearance', `${CONFIRM_BUILDS.clearanceAbovePx}px`]]) expect(css).toContain(`${name}: ${value};`);
+    expect(css).toMatch(/p\[data-testid='confirm-builds'\]\s*\{[^}]*font-size:\s*var\(--confirm-builds-size\);[^}]*color:\s*var\(--confirm-builds-text\);/s);
+    expect(css).toMatch(/p\[data-testid='confirm-builds'\]:last-child\s*\{[^}]*margin-bottom:\s*calc\(var\(--confirm-builds-clearance\) - 2px\);/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*4px 14px 2px;/s);
+    const html = boxPanel(rejectedState(true, { suggestions: defaultSuggestions() }), true, fp);
+    expect(html).toMatch(/data-testid="confirm-builds"[^>]*>[^<]*<\/p><\/div>/);
   });
 
   it('the footer Confirm is not rendered while the box question is open, and is back after Outline only', () => {

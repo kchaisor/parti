@@ -120,6 +120,6 @@ export function boxHeightStillDrawn(box: Pick<BoxMass, 'heightM'>, storeys: numb
 export const confirmVisible = (state: SketchState): boolean => state.kind === 'closed' && !state.confirmed && !state.box?.pending;
 
 export const formatConfirmBuilds = (storeys: number, floorHeightM: number): string =>
-  `Confirm builds ${totalHeightM(storeys, floorHeightM).toFixed(1)} m from the guesses below.`;
+  `Confirm builds a ${totalHeightM(storeys, floorHeightM).toFixed(1)} m box (${storeys} \u00d7 ${floorHeightM.toFixed(1)} m).`;
 
 export const showConfirmBuilds = (state: Extract<SketchState, { kind: 'closed' }>): boolean => !state.confirmed && !state.box && state.notice !== undefined;

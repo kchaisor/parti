@@ -391,11 +391,6 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         onValid={(value) => dispatch({ type: 'setFloorHeight', value })}
         decimals={1}
       />
-      {showConfirmBuilds(state) && (
-        <p className="muted" data-testid="confirm-builds">
-          {formatConfirmBuilds(storeys, floorHeightM)}
-        </p>
-      )}
       <label className="check">
         <input type="checkbox" data-testid="trim" checked={trim} onChange={(e) => dispatch({ type: 'setTrim', trim: e.target.checked })} />
         Trim to boundary
@@ -416,6 +411,11 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
       )}
       {showNotes && trim && footprint?.kind === 'ok' && footprint.trimmed && (
         <p className="muted">Trimmed with the parcel split into triangles, so the 3D mass may show internal walls on a non-rectangular lot. The area is exact.</p>
+      )}
+      {showConfirmBuilds(state) && (
+        <p className="muted" data-testid="confirm-builds">
+          {formatConfirmBuilds(storeys, floorHeightM)}
+        </p>
       )}
       {state.confirmed && footprint?.kind === 'ok' && (
         <>

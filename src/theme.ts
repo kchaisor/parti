@@ -141,6 +141,12 @@ export const NOTICE_COLOURS = {
   bar: '#B26A00',
 };
 
+export const CONFIRM_BUILDS = {
+  text: '#5B6672',
+  textPx: 12,
+  clearanceAbovePx: 8,
+};
+
 export const NOTICE_STYLE = {
   textPx: 13,
   barWidthPx: 3,
