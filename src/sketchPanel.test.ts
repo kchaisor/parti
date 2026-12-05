@@ -127,8 +127,8 @@ describe('dimsView and the panel rows', () => {
   it('a rectangle 7 degrees off the street keeps the labels and the disclaimer, and its extents differ from the edge lengths', () => {
     const r = rect(7);
     const { html, view } = render(r);
-    expect(html).toContain('Along street');
-    expect(html).toContain('Depth from street');
+    expect(html).toContain('Street extent');
+    expect(html).toContain('Depth extent');
     expect(view.edgeLengths).toBe(false);
     expect(html).toContain('not edge lengths');
     const edges = edgeLabels(r, null, true).map((l) => l.text);

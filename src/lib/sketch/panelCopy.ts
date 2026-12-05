@@ -45,8 +45,8 @@ export function dimsView(
 ): DimsView {
   const edgeLengths = ring !== null && isAlignedRectangle(ring, frame?.angleRad ?? 0);
   return {
-    alongLabel: 'Along street',
-    depthLabel: 'Depth from street',
+    alongLabel: 'Street extent',
+    depthLabel: 'Depth extent',
     alongM: measure.widthM,
     depthM: measure.lengthM,
     note: dimsNote(frame?.method ?? null, edgeLengths),
