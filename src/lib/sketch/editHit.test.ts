@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { RingHidden } from './facing';
 import { editCursor } from './edgeScreen';
 import { hingeZonePx, hitTestEdit } from './editHit';
 import { EDGE_HINGE_ZONE_PX, EDGE_HIT_RADIUS_PX, EDGE_PARALLEL_MIN_PX, HANDLE_HIT_MIN_PX, VERTEX_HIT_RADIUS_PX } from './tolerances';
@@ -124,5 +125,27 @@ describe('hover cursors', () => {
     expect(editCursor(square, { kind: 'hinge', edge: 0, vertex: 0, pivot: 1 })).toBe('crosshair');
     expect(editCursor(square, { kind: 'parallel', edge: 1 })).toBe('ew-resize');
     expect(editCursor(square, { kind: 'parallel', edge: 0 })).toBe('ns-resize');
+  });
+});
+
+describe('hitTestEdit with hidden parts', () => {
+  const hidden: RingHidden = { edges: [false, true, true, true], vertices: [false, false, true, true] };
+
+  it('a hidden corner cannot be hit and the visible edge underneath takes the hit instead', () => {
+    expect(hitTestEdit(square, { x: 197, y: 200 }, null)).toEqual({ kind: 'vertex', vertex: 2 });
+    expect(hitTestEdit(square, { x: 197, y: 200 }, hidden)).toBeNull();
+    expect(hitTestEdit(square, { x: 3, y: 197 }, hidden)).toBeNull();
+    expect(hitTestEdit(square, { x: 3, y: 3 }, hidden)).toEqual({ kind: 'vertex', vertex: 0 });
+  });
+
+  it('a hidden edge takes no hit and does not highlight, but the visible edge still does', () => {
+    expect(hitTestEdit(square, { x: 100, y: 200 }, null)).toEqual({ kind: 'parallel', edge: 2 });
+    expect(hitTestEdit(square, { x: 100, y: 200 }, hidden)).toBeNull();
+    expect(hitTestEdit(square, { x: 200, y: 100 }, hidden)).toBeNull();
+    expect(hitTestEdit(square, { x: 100, y: 0 }, hidden)).toEqual({ kind: 'parallel', edge: 0 });
+  });
+
+  it('no hidden set hits everything as before', () => {
+    expect(hitTestEdit(square, { x: 100, y: 200 })).toEqual(hitTestEdit(square, { x: 100, y: 200 }, null));
   });
 });

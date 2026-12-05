@@ -40,7 +40,7 @@ describe('addSketchLayers', () => {
     addSketchLayers(map as never);
     expect(() => addSketchLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(1);
-    expect(map.addLayer).toHaveBeenCalledTimes(9);
+    expect(map.addLayer).toHaveBeenCalledTimes(10);
     expect(map.getSource(SKETCH_SOURCE)).toBeTruthy();
   });
 
@@ -72,7 +72,7 @@ describe('addSketchLayers', () => {
     const map = fakeMap([{ id: 'bg', type: 'background' }]);
     addSketchLayers(map as never);
     expect(map.layers).not.toContain(EDGE_LABEL_LAYER);
-    expect(map.layers).toHaveLength(8);
+    expect(map.layers).toHaveLength(9);
   });
 });
 
@@ -211,6 +211,16 @@ describe('sketch layer styling', () => {
     expect(paintOf('sketch-live-casing')).toMatchObject({ 'line-color': SKETCH_COLOURS.casing, 'line-width': 4, 'line-opacity': 0.9 });
   });
 
+  it('draws the waiting box footprint as a 2px #C62828 line dashed [2, 1.5] over the white casing, and the upright stroke solid 2px #C62828 over it', () => {
+    expect(paintOf('sketch-waiting')).toEqual({ 'line-color': '#C62828', 'line-width': 2, 'line-dasharray': [2, 1.5] });
+    expect(paintOf('sketch-line')).toMatchObject({ 'line-width': 2 });
+    expect(paintOf('sketch-line-casing')).toMatchObject({ 'line-color': '#FFFFFF' });
+    const map = fakeMap();
+    addSketchLayers(map as never);
+    const ids = map.addedLayers.map((l) => l.id);
+    expect(ids.indexOf('sketch-line-casing')).toBeLessThan(ids.indexOf('sketch-waiting'));
+  });
+
   it('fills with a light tint, white vertices with a strong stroke, a dashed red live line', () => {
     expect(paintOf('sketch-fill')).toMatchObject({ 'fill-color': SKETCH_COLOURS.fill, 'fill-opacity': SKETCH_STYLE.fillOpacity });
     expect(SKETCH_STYLE.fillOpacity).toBeGreaterThanOrEqual(0.12);
@@ -260,7 +270,7 @@ describe('sketch layer styling', () => {
   it('sets the fill layer opacity to 0 once confirmed, so a leftover fill cannot show', () => {
     const map = fakeMap() as ReturnType<typeof fakeMap> & { setPaintProperty: ReturnType<typeof vi.fn> };
     map.setPaintProperty = vi.fn();
-    Object.assign(map, { project: (p: [number, number]) => ({ x: p[0], y: p[1] }), getCanvasContainer: () => document.createElement('div') });
+    Object.assign(map, { project: (p: [number, number]) => ({ x: p[0], y: p[1] }), getPitch: () => 0, getCanvasContainer: () => document.createElement('div') });
     map.layers.push(FILL_LAYER);
     const closed = (confirmed: boolean) => ({ kind: 'closed', buildingType: 't', mode: 'polyline', ring: tri, suggestions: {}, confirmed }) as unknown as SketchState;
     const tri = ringAt([[0, 0], [3, 0], [3, 4]]);
@@ -268,6 +278,27 @@ describe('sketch layer styling', () => {
     expect(sketchFillOpacity(closed(false))).toBe(SKETCH_STYLE.fillOpacity);
     setSketchData(map as never, closed(true), null);
     expect(map.setPaintProperty).toHaveBeenLastCalledWith(FILL_LAYER, 'fill-opacity', 0);
+  });
+});
+
+describe('selected edge label feature', () => {
+  const ring = ringAt([[0, 0], [20, 0], [20, 10], [0, 10]]);
+  const project = (p: [number, number]) => ({ x: p[0] * 1e7, y: -p[1] * 1e7 });
+  const unproject = (p: { x: number; y: number }): [number, number] => [p.x / 1e7, -p.y / 1e7];
+  const closed = (over: object) => ({ kind: 'closed', buildingType: 't', mode: 'polyline', ring, suggestions: {}, confirmed: true, ...over }) as unknown as SketchState;
+  const selectedTexts = (state: SketchState, hidden: Parameters<typeof sketchCollection>[6] = null) =>
+    sketchCollection(state, null, project, unproject, null, null, hidden).features.filter((f) => f.properties.role === 'edgelabel' && f.properties.selected).length;
+
+  it('marks only the selected edge label of a confirmed ring, so it draws from the layer above the mass', () => {
+    expect(selectedTexts(closed({}))).toBe(0);
+    expect(selectedTexts(closed({ selectedEdge: 1 }))).toBe(1);
+    expect(selectedTexts(closed({ selectedEdge: 1, confirmed: false }))).toBe(0);
+  });
+
+  it('leaves a hidden selected edge on the ordinary label layer', () => {
+    const hidden = { edges: [false, true, false, false], vertices: [false, false, false, false] };
+    expect(selectedTexts(closed({ selectedEdge: 1 }), hidden)).toBe(0);
+    expect(selectedTexts(closed({ selectedEdge: 0 }), hidden)).toBe(1);
   });
 });
 

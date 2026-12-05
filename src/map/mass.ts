@@ -100,7 +100,8 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   });
 }
 
-export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number): void {
+export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number, solid = false): void {
+  if (map.getLayer(MASS_LAYER)) map.setPaintProperty(MASS_LAYER, 'fill-extrusion-opacity', solid ? MASS_STYLE.boxOpacity : MASS_STYLE.opacity);
   (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, storeys, floorHeightM));
   (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanCollection(rings, storeys, floorHeightM));
 }

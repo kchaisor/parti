@@ -1,3 +1,4 @@
+import type { RingHidden } from './facing';
 import { EDGE_HINGE_ZONE_FRACTION, EDGE_HINGE_ZONE_PX, EDGE_HIT_MIN_LENGTH_PX, EDGE_HIT_RADIUS_PX, EDGE_PARALLEL_MIN_PX, HANDLE_HIT_MIN_PX, VERTEX_HIT_RADIUS_PX } from './tolerances';
 
 interface Px {
@@ -18,13 +19,14 @@ export function hingeZonePx(lengthPx: number): number {
   return Math.max(0, Math.min(EDGE_HINGE_ZONE_PX, EDGE_HINGE_ZONE_FRACTION * lengthPx));
 }
 
-export function hitTestEdit(ringScreen: Px[], pointer: Px): EditHit | null {
+export function hitTestEdit(ringScreen: Px[], pointer: Px, hidden: RingHidden | null = null): EditHit | null {
   const n = ringScreen.length;
   if (n < 2) return null;
 
   let vertex = -1;
   let vertexDist = Infinity;
   for (let i = 0; i < n; i++) {
+    if (hidden?.vertices[i]) continue;
     const d = Math.hypot(pointer.x - ringScreen[i].x, pointer.y - ringScreen[i].y);
     if (d <= VERTEX_HIT_RADIUS_PX && d < vertexDist) {
       vertex = i;
@@ -38,6 +40,7 @@ export function hitTestEdit(ringScreen: Px[], pointer: Px): EditHit | null {
   let along = 0;
   let edgeLen = 0;
   for (let i = 0; i < n; i++) {
+    if (hidden?.edges[i]) continue;
     const a = ringScreen[i];
     const b = ringScreen[(i + 1) % n];
     const dx = b.x - a.x;

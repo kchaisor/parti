@@ -1,12 +1,13 @@
 import { useEffect, useState, type Dispatch } from 'react';
 import type { Footprint } from './lib/sketch/clip';
-import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
+import { DEFAULT_FLOOR_HEIGHT_M, gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { MEASURE_BASIS_COPY, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_STEP_1, BOX_STEP_2, BOX_TILT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { boxDimensions, formatBoxPrompt } from './lib/sketch/boxSketch';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -19,17 +20,19 @@ interface Props {
   frame: StreetEdge | null;
   notesOpen: boolean;
   onToggleNotes: () => void;
+  tilted: boolean;
 }
 
 const MODES: { id: DrawMode; label: string }[] = [
   { id: 'polyline', label: 'Polyline' },
   { id: 'freehand', label: 'Freehand' },
+  { id: 'box', label: '3D box' },
 ];
 
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes, tilted }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -89,17 +92,27 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
                 role="radio"
                 aria-checked={state.mode === m.id}
                 className={state.mode === m.id ? 'on' : ''}
+                disabled={m.id === 'box' && !tilted}
                 onClick={() => dispatch({ type: 'setMode', mode: m.id })}
               >
                 {m.label}
               </button>
             ))}
           </div>
-          <p className="muted">
-            {state.mode === 'polyline'
-              ? 'Click corners on the lot. Click the first point or press Close outline to finish. Esc cancels.'
-              : 'Press, drag around the building, release. The stroke is simplified to corners when you release.'}
-          </p>
+          {!tilted && (
+            <p className="muted" data-testid="box-tilt-hint">
+              {BOX_TILT_HINT}
+            </p>
+          )}
+          {(state.mode !== 'box' || tilted) && (
+            <p className="muted" data-testid="mode-hint">
+              {state.mode === 'polyline'
+                ? 'Click corners on the lot. Click the first point or press Close outline to finish. Esc cancels.'
+                : state.mode === 'freehand'
+                  ? 'Press, drag around the building, release. The stroke is simplified to corners when you release.'
+                  : BOX_GROUND_HINT}
+            </p>
+          )}
           {state.notice && <p className="error">{state.notice}</p>}
         </>
       )}
@@ -107,6 +120,11 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
       {state.kind === 'drawing' && (
         <>
           <h3>Drawing ({state.mode})</h3>
+          {state.mode === 'box' && (
+            <p className="box-step" data-testid="box-hint">
+              {state.box ? BOX_STEP_2 : BOX_STEP_1}
+            </p>
+          )}
           <div className="row">
             {state.mode === 'polyline' && (
               <>
@@ -117,6 +135,11 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
                   Close outline
                 </button>
               </>
+            )}
+            {state.mode === 'box' && state.box && (
+              <button type="button" data-testid="skip-height" onClick={() => dispatch({ type: 'boxSkipHeight' })}>
+                Skip height
+              </button>
             )}
             <button type="button" onClick={() => dispatch({ type: 'cancel' })}>
               Cancel sketch
@@ -142,6 +165,31 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
               </p>
             )}
           </div>
+          {state.box?.pending && (
+            <div className="box-ask" data-testid="box-ask" role="group" aria-label="Box check">
+              <p data-testid="box-prompt">
+                <strong>{formatBoxPrompt({ widthM: state.box.widthM, lengthM: state.box.lengthM, heightM: boxDimensions(state.ring, state.box.heightM, DEFAULT_FLOOR_HEIGHT_M).heightM })}</strong>
+              </p>
+              <div className="row">
+                <button type="button" className="primary" data-testid="box-accept" onClick={() => dispatch({ type: 'boxAccept' })}>
+                  Build box
+                </button>
+                <button type="button" data-testid="box-decline" onClick={() => dispatch({ type: 'boxDecline' })}>
+                  Outline only
+                </button>
+              </div>
+            </div>
+          )}
+          {state.notice && (
+            <div className="notice" role="status">
+              <p data-testid="outline-notice">{state.notice}</p>
+              {state.retry && !state.confirmed && (
+                <button type="button" className="link" data-testid="box-retry" onClick={() => dispatch({ type: 'boxRetry' })}>
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
           <Suggestions state={state} footprint={footprint} dispatch={dispatch} notesOpen={notesOpen} />
         </>
@@ -317,7 +365,7 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
 function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
   const showNotes = !notesCollapsed(state, notesOpen);
   const { storeys, floorHeightM, trim, edited } = state.suggestions;
-  const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : 'guess, edit me');
+  const sourceHint = (isEdited: boolean, userEdited: boolean | undefined) => (state.box && !userEdited ? 'from your stroke' : isEdited ? 'your value' : 'guess, edit me');
   return (
     <div className="suggest" data-testid="suggestions">
       <h3>Suggestions</h3>
@@ -329,7 +377,7 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         valid={validStoreys}
         step="1"
         hint="Whole number, 1 or more."
-        sourceHint={sourceHint(edited.storeys)}
+        sourceHint={sourceHint(edited.storeys, state.box?.edited?.storeys)}
         onValid={(value) => dispatch({ type: 'setStoreys', value })}
       />
       <NumberField
@@ -339,7 +387,7 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         valid={validFloorHeight}
         step="0.1"
         hint="A number above 0."
-        sourceHint={sourceHint(edited.floorHeightM)}
+        sourceHint={sourceHint(edited.floorHeightM, state.box?.edited?.floorHeightM)}
         onValid={(value) => dispatch({ type: 'setFloorHeight', value })}
         decimals={1}
       />
@@ -364,6 +412,11 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
       {showNotes && trim && footprint?.kind === 'ok' && footprint.trimmed && (
         <p className="muted">Trimmed with the parcel split into triangles, so the 3D mass may show internal walls on a non-rectangular lot. The area is exact.</p>
       )}
+      {showConfirmBuilds(state) && (
+        <p className="muted" data-testid="confirm-builds">
+          {formatConfirmBuilds(storeys, floorHeightM)}
+        </p>
+      )}
       {state.confirmed && footprint?.kind === 'ok' && (
         <>
           <h3>Mass</h3>
@@ -381,6 +434,11 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
               <dd data-testid="gfa">{m2(gfaM2(footprint.areaM2, storeys))}</dd>
             </div>
           </dl>
+          {state.box && boxHeightStillDrawn(state.box, storeys, floorHeightM) && (
+            <p className="muted" data-testid="box-height-note">
+              {BOX_HEIGHT_NOTE}
+            </p>
+          )}
           {showNotes && <p className="muted">GFA is footprint area × storeys, a rough guide with no allowance for walls, cores or voids.</p>}
         </>
       )}

@@ -116,8 +116,12 @@ Kelvin (3 Dec 2026, t793u): "allow me to select edges to push and pull". Approve
    - The neighbouring lot does not light up mid-drag (parcel hover is locked for the gesture).
 9. Limits. Ground edges only: no top-face or height pull, no chamfer, no 3D box sketch (B2 and C stay out of scope). No undo beyond Escape during a pull and Redraw. Holes in the parcel are ignored by the clamp. Setbacks are a guide. An edge hidden behind the mass can still be picked. At a very steep pitch near the horizon a small mouse move is a large ground move. A pull on an edge whose neighbours are nearly parallel to it is refused. A corner or hinge edit can leave unequal, non-orthogonal edges; nothing re-snaps them, and Undo snap is cleared after a real move.
 
-## Draft B2: 3D box sketch (next, not built)
-Not built. No implementation, ideas only. Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Parti recognises it as a box, the mass conforms to it (footprint plus height), and Parti asks the user when it is unsure.
+## Draft B2: 3D box sketch (in progress)
+Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Parti recognises it as a box, the mass conforms to it (footprint plus height), and Parti asks the user when it is unsure. Asks (Kelvin, 5 Dec, "start"):
+- With 3D on (map tilted), pen-draw a box in the tilted view: the ground corners as one stroke, then one upright stroke from a corner for the height.
+- Parti recognises it as a box, squares the footprint with the existing rectangle and parallel snapping, reads the height from the upright stroke against the map scale, and builds the mass.
+- When unsure, Parti asks "Box, W × L × H?" before building it.
+- The result is a normal confirmed outline plus height, so Draft B push/pull, corner and hinge edits work on it.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

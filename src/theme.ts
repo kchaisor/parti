@@ -19,6 +19,7 @@ export const SKETCH_COLOURS = {
   casing: '#FFFFFF',
   fill: '#C62828',
   live: '#C62828',
+  waiting: '#C62828',
   vertex: '#FFFFFF',
   vertexStroke: '#C62828',
   guide: '#6D28D9',
@@ -37,6 +38,8 @@ export const SKETCH_STYLE = {
   liveCasingWidth: 4,
   liveCasingOpacity: 0.9,
   liveDash: [2, 1.5],
+  waitingWidth: 2,
+  waitingDash: [2, 1.5],
   vertexRadius: 5,
   vertexStrokeWidth: 2.5,
   guideWidth: 1.5,
@@ -46,6 +49,7 @@ export const SKETCH_STYLE = {
   guideCasingOpacity: 0.8,
   labelHaloWidth: 2,
   flippedLabelHaloWidth: 1.5,
+  selectedLabelHaloWidth: 1.5,
   labelHaloBlur: 0.5,
   snapPillPadding: '2px 6px',
   snapPillRadius: '999px',
@@ -61,6 +65,7 @@ export const MASS_COLOURS = {
 
 export const MASS_STYLE = {
   opacity: 0.9,
+  boxOpacity: 1,
   verticalGradient: true,
   planPitchDeg: 1,
   planFillOpacity: 1,
@@ -101,6 +106,7 @@ export const EDGE_HIGHLIGHT_STYLE = {
   pillTextPx: 11,
   pillWeight: 600,
   deltaPillOffsetPx: { x: 12, y: -8 },
+  deltaPillOutwardPx: 12,
   atBoundaryOffsetPx: AT_BOUNDARY_OFFSET_PX,
   hingePivotDiameterPx: 8,
   hingeArcWidthPx: 1,
@@ -115,4 +121,36 @@ export const CLOSE_BUTTON = {
   enabledText: '#FFFFFF',
   disabledBackground: '#EEF1F4',
   disabledText: '#8A939E',
+};
+
+export const BOX_COLOURS = {
+  uprightLine: SKETCH_COLOURS.line,
+  uprightCasing: SKETCH_COLOURS.casing,
+  heightPillBackground: EDGE_HIGHLIGHT_COLOURS.deltaPillBackground,
+};
+
+export const BOX_STYLE = {
+  uprightWidth: 2,
+  uprightCasingWidth: 5,
+  heightPillOffsetPx: { x: 12, y: -8 },
+  groundRoundTripPx: 2,
+};
+
+export const NOTICE_COLOURS = {
+  text: '#1B2430',
+  background: '#FFF4E5',
+  bar: '#B26A00',
+};
+
+export const CONFIRM_BUILDS = {
+  text: '#5B6672',
+  textPx: 12,
+  clearanceAbovePx: 8,
+};
+
+export const NOTICE_STYLE = {
+  textPx: 13,
+  barWidthPx: 3,
+  padding: '8px 12px',
+  gapPx: 8,
 };

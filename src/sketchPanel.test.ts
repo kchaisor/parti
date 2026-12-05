@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { CONFIRM_BUILDS } from './theme';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -9,12 +10,12 @@ import type { Footprint } from './lib/sketch/clip';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { MEASURE_BASIS_COPY, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, confirmVisible, formatConfirmBuilds, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
 import type { SetbackRule } from './lib/sketch/rules';
-import type { SketchState } from './lib/sketch/state';
+import { sketchReducer, type SketchState } from './lib/sketch/state';
 
 const TYPE = BUILDING_TYPES[0].id;
 const parcel = parcelRect(0, 0, 40, 60);
@@ -26,7 +27,7 @@ const flag = (initialOpen: boolean) =>
   renderToString(createElement(SetbackFlagView, { buildingTypeId: TYPE, zones: ['NRZ1'], measure, initialOpen }));
 
 const panel = (state: SketchState) =>
-  renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+  renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted: true }));
 
 describe('setback flag collapse', () => {
   it('collapsed shows the title, a short summary and a more toggle, and hides the long copy', () => {
@@ -95,7 +96,7 @@ describe('dimsView and the panel rows', () => {
     ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring: r, suggestions: defaultSuggestions(), confirmed: false }) as SketchState;
   const render = (r: typeof ring) => {
     const m = measureSketch(r, true, parcel, street)!;
-    const html = renderToString(createElement(SketchPanel, { state: closedOf(r), dispatch: () => {}, measure: m, footprint: null, zones: null, frame: { ...street, edgeLengthM: 40 }, notesOpen: true, onToggleNotes: () => {} }));
+    const html = renderToString(createElement(SketchPanel, { state: closedOf(r), dispatch: () => {}, measure: m, footprint: null, zones: null, frame: { ...street, edgeLengthM: 40 }, notesOpen: true, onToggleNotes: () => {}, tilted: true }));
     return { m, html, view: dimsView(m, street, r) };
   };
 
@@ -127,8 +128,8 @@ describe('dimsView and the panel rows', () => {
   it('a rectangle 7 degrees off the street keeps the labels and the disclaimer, and its extents differ from the edge lengths', () => {
     const r = rect(7);
     const { html, view } = render(r);
-    expect(html).toContain('Along street');
-    expect(html).toContain('Depth from street');
+    expect(html).toContain('Street extent');
+    expect(html).toContain('Depth extent');
     expect(view.edgeLengths).toBe(false);
     expect(html).toContain('not edge lengths');
     const edges = edgeLabels(r, null, true).map((l) => l.text);
@@ -192,7 +193,7 @@ describe('outside-parcel message', () => {
         zones: null,
         frame: null,
         notesOpen: false,
-        onToggleNotes: () => {},
+        onToggleNotes: () => {}, tilted: true,
       }),
     );
 
@@ -290,7 +291,7 @@ describe('panel spacing and drawing buttons', () => {
       zones: null,
       frame: null,
       notesOpen: false,
-      onToggleNotes: () => {},
+      onToggleNotes: () => {}, tilted: true,
     }),
   );
 
@@ -309,8 +310,8 @@ describe('panel spacing and drawing buttons', () => {
     expect(css).toMatch(/\.sketch \.row button\.primary\s*\{[^}]*background:\s*var\(--close-enabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-enabled-text\);/s);
   });
 
-  it('gives a disabled Close outline a #EEF1F4 background, #8A939E text and no border, and leaves Confirm as it was', () => {
-    expect(css).toMatch(/\.sketch \.row button\.primary:disabled\s*\{[^}]*background:\s*var\(--close-disabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-disabled-text\);/s);
+  it('gives a disabled Close outline a #EEF1F4 background, #8A939E text and no border, and the footer Confirm shares it', () => {
+    expect(css).toMatch(/\.panel-actions button\.primary:disabled,\s*\.panel \.sketch \.row button\.primary:disabled\s*\{[^}]*background:\s*var\(--close-disabled-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--close-disabled-text\);/s);
     expect(css).toMatch(/\.panel-actions button\.primary\s*\{[^}]*background:\s*var\(--accent\);/s);
     expect(drawingHtml).toMatch(/data-testid="close-outline"[^>]*>/);
     expect(drawingHtml).not.toMatch(/data-testid="close-outline"[^>]*disabled/);
@@ -326,7 +327,7 @@ describe('panel spacing and drawing buttons', () => {
         zones: null,
         frame: null,
         notesOpen: false,
-        onToggleNotes: () => {},
+        onToggleNotes: () => {}, tilted: true,
       }),
     );
     expect(two).toMatch(/data-testid="close-outline" disabled=""/);
@@ -336,7 +337,7 @@ describe('panel spacing and drawing buttons', () => {
 describe('notes behind one details link', () => {
   const drawing = (mode: 'polyline' | 'freehand'): SketchState => ({ kind: 'drawing', buildingType: TYPE, mode, points: ringAt([[10, 10], [20, 10], [20, 20]]) }) as SketchState;
   const render = (state: SketchState, notesOpen: boolean, fp: Footprint | null = null) =>
-    renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen, onToggleNotes: () => {} }));
+    renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen, onToggleNotes: () => {}, tilted: true }));
   const closedState = (confirmed = false) =>
     ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed }) as SketchState;
   const fp: Footprint = { kind: 'ok', areaM2: 600, untrimmedAreaM2: 600, trimmed: false, rings: [ring] } as Footprint;
@@ -387,7 +388,7 @@ describe('Mass stat row', () => {
   const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
   const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: { ...defaultSuggestions(), trim: true }, confirmed: true } as SketchState;
   const fp = { kind: 'ok', areaM2: 600, untrimmedAreaM2: 650, trimmed: true, rings: [ring] } as Footprint;
-  const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+  const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted: true }));
   const mass = html.slice(html.indexOf('data-testid="mass"'));
 
   it('shows Footprint, Height and GFA in that order with the existing test ids, and no Untrimmed or Total height', () => {
@@ -408,7 +409,7 @@ describe('Mass stat row', () => {
   });
 
   it('keeps Untrimmed in the pre-confirm footprint list when Trim is on', () => {
-    const pre = renderToString(createElement(SketchPanel, { state: { ...state, confirmed: false } as SketchState, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    const pre = renderToString(createElement(SketchPanel, { state: { ...state, confirmed: false } as SketchState, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted: true }));
     expect(pre).toContain('untrimmed-area');
     expect(pre).toMatch(/Footprint(<!-- -->)? \(trimmed\)/);
   });
@@ -453,13 +454,13 @@ describe('measure basis line', () => {
       expect(html).toContain('data-testid="measure"');
       expect(html).toMatch(/<\/dl><p class="muted" data-testid="measure-basis">Measured along the street edge<\/p>/);
     }
-    const open = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: true, onToggleNotes: () => {} }));
+    const open = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: true, onToggleNotes: () => {}, tilted: true }));
     expect(open).toContain('data-testid="measure-basis"');
     expect(MEASURE_BASIS_COPY).toBe('Measured along the street edge');
   });
 
   it('is absent when there is no measure block', () => {
-    const html = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure: null, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    const html = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure: null, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted: true }));
     expect(html).not.toContain('measure-basis');
   });
 
@@ -477,10 +478,197 @@ describe('GFA row spacing', () => {
     expect(css).toMatch(/\.panel-actions\s*\{[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid #E3E6EA;/s);
   });
 
+  it('puts 8px above the box height note and keeps 16px from it to the footer divider', () => {
+    expect(css).toMatch(/p\[data-testid='box-height-note'\]\s*\{[^}]*margin:\s*8px 0 1px;/s);
+    expect(css).toMatch(/p\[data-testid='box-height-note'\]:last-child\s*\{[^}]*margin-bottom:\s*14px;/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*4px 14px 2px;/s);
+  });
+
   it('puts the mass block last in the suggestions when the notes paragraph is hidden', () => {
     const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
     const fp: Footprint = { kind: 'ok', rings: [ring], areaM2: 600, untrimmedAreaM2: 600, trimmed: false };
-    const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted: true }));
     expect(html).toMatch(/data-testid="gfa"[^>]*>[^<]*<\/dd><\/div><\/dl><\/div>/);
+  });
+});
+
+describe('3D box mode panel', () => {
+  const boxPanel = (state: SketchState, tilted: boolean, fp: Footprint | null = null) =>
+    renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted }));
+  const idle = (mode: 'polyline' | 'freehand' | 'box') => ({ kind: 'idle', buildingType: TYPE, mode } as SketchState);
+  const box = (over: object = {}) => ({ type: 'box', heightM: 9, widthM: 20, lengthM: 10, confidence: 0.9, pending: false, ...over });
+  const closedBox = (b: object | undefined, confirmed: boolean) =>
+    ({ kind: 'closed', buildingType: TYPE, mode: 'box', ring, suggestions: { ...defaultSuggestions(), storeys: 3, floorHeightM: 3, edited: { storeys: true, floorHeightM: true } }, confirmed, ...(b ? { box: b } : {}) }) as SketchState;
+  const fp = { kind: 'ok', areaM2: 200, untrimmedAreaM2: 200, trimmed: false, rings: [ring] } as Footprint;
+
+  it('adds a third radio, 3D box, after Polyline and Freehand', () => {
+    const html = boxPanel(idle('polyline'), true);
+    const labels = [...html.matchAll(/role="radio"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(labels).toEqual(['Polyline', 'Freehand', '3D box']);
+    expect(html).not.toContain('disabled');
+  });
+
+  it('disables 3D box with a short hint when the map is not tilted', () => {
+    const html = boxPanel(idle('polyline'), false);
+    expect(html).toMatch(/role="radio"[^>]*disabled=""[^>]*>3D box</);
+    expect(html.match(/disabled=""/g)).toHaveLength(1);
+    expect(html).toMatch(/data-testid="box-tilt-hint"[^>]*>Tilt the map to draw a box</);
+    expect(boxPanel(idle('polyline'), true)).not.toContain('box-tilt-hint');
+  });
+
+  it('shows the tilt hint instead of the draw hint when the map is flattened while idle in box mode', () => {
+    const flat = boxPanel(idle('box'), false);
+    expect(flat).toContain('Tilt the map to draw a box');
+    expect(flat).not.toContain('Draw round the ground corners');
+    const tilted = boxPanel(idle('box'), true);
+    expect(tilted).toContain('Draw round the ground corners');
+    expect(tilted).not.toContain('Tilt the map');
+  });
+
+  it('phase 1 asks for the ground corners with no Skip height; phase 2 asks for one upright stroke and offers Skip height', () => {
+    const one = boxPanel({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [] } as SketchState, true);
+    expect(one).toContain('Draw round the ground corners');
+    expect(one).not.toContain('Skip height');
+    const two = boxPanel({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [], box: { footprint: ring } } as SketchState, true);
+    expect(two).toContain('Now one upright stroke from a corner for the height');
+    expect(two).toMatch(/data-testid="skip-height"[^>]*>Skip height</);
+    expect(two).toContain('Cancel sketch');
+  });
+
+  it('puts the step instruction above the buttons, prefixed with the step', () => {
+    const one = boxPanel({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [] } as SketchState, true);
+    expect(one).toContain('Step 1 of 2 \u00B7 Draw round the ground corners');
+    const two = boxPanel({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [], box: { footprint: ring } } as SketchState, true);
+    expect(two).toContain('Step 2 of 2 \u00B7 Now one upright stroke from a corner for the height');
+    for (const html of [one, two]) expect(html.indexOf('data-testid="box-hint"')).toBeLessThan(html.indexOf('Cancel sketch'));
+    expect(two.indexOf('data-testid="box-hint"')).toBeLessThan(two.indexOf('data-testid="skip-height"'));
+  });
+
+  it('an ask shows the prompt with Build box and Outline only, before the measures', () => {
+    const html = boxPanel(closedBox(box({ pending: true, lengthM: 30 }), false), true, fp);
+    expect(html).toMatch(/data-testid="box-prompt"[^>]*><strong>Box, 20\.0 × 30\.0 × 9\.0 m\?<\/strong>/);
+    expect(html).toMatch(/data-testid="box-accept"[^>]*>Build box</);
+    expect(html).toMatch(/data-testid="box-decline"[^>]*>Outline only</);
+    expect(html.indexOf('box-ask')).toBeLessThan(html.indexOf('data-testid="measure"'));
+    expect(html.indexOf('Outline (box)')).toBeLessThan(html.indexOf('box-ask'));
+  });
+
+  it('the buttons dispatch boxAccept and boxDecline', () => {
+    const src = readFileSync(join(__dirname, 'SketchPanel.tsx'), 'utf8');
+    expect(src).toContain("dispatch({ type: 'boxAccept' })");
+    expect(src).toContain("dispatch({ type: 'boxDecline' })");
+    expect(src).toContain("dispatch({ type: 'boxSkipHeight' })");
+  });
+
+  it('no ask row once the box is built, declined, or was never a box', () => {
+    for (const s of [closedBox(box(), true), closedBox(undefined, false), closedBox(undefined, true)]) {
+      const html = boxPanel(s, true, fp);
+      expect(html).not.toContain('box-ask');
+      expect(html).not.toContain('Build box');
+    }
+  });
+
+  it('a built box shows the drawn storeys and floor-to-floor, the total height and the muted source line', () => {
+    const html = boxPanel(closedBox(box(), true), true, fp);
+    expect(html).toMatch(/data-testid="storeys"[^>]*value="3"/);
+    expect(html).toMatch(/data-testid="floor-height"[^>]*value="3\.0"/);
+    expect(html).toMatch(/data-testid="total-height"[^>]*>9\.0 m</);
+    expect(html).toMatch(/data-testid="box-height-note"[^>]*>Height read from your upright stroke</);
+  });
+
+  it('reads from your stroke on a box, your value once the user edits it, and guess, edit me on a plain outline', () => {
+    const html = boxPanel(closedBox(box(), true), true, fp);
+    expect(html).toContain('from your stroke');
+    expect(html).not.toContain('your value');
+    const edited = boxPanel(closedBox(box({ edited: { storeys: true } }), true), true, fp);
+    expect(edited.match(/from your stroke/g)).toHaveLength(1);
+    expect(edited.match(/your value/g)).toHaveLength(1);
+    const plain = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
+    expect(boxPanel(plain, true, fp)).toContain('guess, edit me');
+  });
+
+  it('drops the source line once the storeys no longer match the drawn height, and for a plain outline', () => {
+    const edited = closedBox(box(), true) as Extract<SketchState, { kind: 'closed' }>;
+    const moved = { ...edited, suggestions: { ...edited.suggestions, storeys: 5 } } as SketchState;
+    expect(boxPanel(moved, true, fp)).not.toContain('Height read from your upright stroke');
+    expect(boxPanel(closedBox(undefined, true), true, fp)).not.toContain('Height read from your upright stroke');
+  });
+
+  it('shows the plain-words notice on a rejected box outline', () => {
+    const rejected = { ...(closedBox(undefined, false) as object), notice: 'Not read as a box: the upright stroke must start at a corner.' } as SketchState;
+    expect(boxPanel(rejected, true, fp)).toMatch(/data-testid="outline-notice"[^>]*>Not read as a box: the upright stroke must start at a corner\.</);
+  });
+
+  const rejectedState = (retry: boolean, over: object = {}) =>
+    ({ ...(closedBox(undefined, false) as object), notice: 'Not read as a box: the upright stroke must go straight up.', ...(retry ? { retry: { footprint: ring } } : {}), ...over }) as SketchState;
+
+  it('draws the reject notice as its own block, outside the snap row, with Try again for box rejects only', () => {
+    const html = boxPanel(rejectedState(true, { snap: { original: ring, kind: 'rectangle' } }), true, fp);
+    const snapRow = html.slice(html.indexOf('class="snap-line"'), html.indexOf('</p>', html.indexOf('class="snap-line"')));
+    expect(snapRow).not.toContain('outline-notice');
+    expect(snapRow).not.toContain('box-retry');
+    expect(html).toMatch(/<div class="notice" role="status"><p data-testid="outline-notice">[^<]+<\/p><button[^>]*data-testid="box-retry"[^>]*>Try again</);
+    expect(html.indexOf('snap-line')).toBeLessThan(html.indexOf('class="notice"'));
+    expect(boxPanel(rejectedState(false), true, fp)).not.toContain('box-retry');
+    expect(boxPanel(rejectedState(true, { confirmed: true }), true, fp)).not.toContain('box-retry');
+    const src = readFileSync(join(__dirname, 'SketchPanel.tsx'), 'utf8');
+    expect(src).toContain("dispatch({ type: 'boxRetry' })");
+  });
+
+  it('styles the notice from the theme tokens: 13px #1B2430 on #FFF4E5, 3px #B26A00 bar, 8px 12px padding, 8px gap', () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    const rule = css.match(/\.sketch \.notice \{([^}]*)\}/)![1];
+    expect(rule).toContain('margin: var(--notice-gap) 0');
+    expect(rule).toContain('padding: var(--notice-padding)');
+    expect(rule).toContain('background: var(--notice-bg)');
+    expect(rule).toContain('color: var(--notice-text)');
+    expect(rule).toContain('border-left: var(--notice-bar-width) solid var(--notice-bar)');
+    expect(rule).toContain('font-size: var(--notice-text-size)');
+  });
+
+  it('says what Confirm builds from the guesses, live, only in the reject outline state', () => {
+    expect(formatConfirmBuilds(4, 3)).toBe('Confirm builds a 12.0 m box (4 \u00d7 3.0 m).');
+    expect(formatConfirmBuilds(3, 3.25)).toBe('Confirm builds a 9.8 m box (3 \u00d7 3.3 m).');
+    const html = boxPanel(rejectedState(true, { suggestions: defaultSuggestions() }), true, fp);
+    expect(html).toMatch(/data-testid="confirm-builds"[^>]*>Confirm builds a 12\.0 m box \(4 × 3\.0 m\)\.</);
+    const edited = rejectedState(true, { suggestions: { ...defaultSuggestions(), storeys: 5, floorHeightM: 3.2 } });
+    expect(boxPanel(edited, true, fp)).toContain('Confirm builds a 16.0 m box (5 \u00d7 3.2 m).');
+    for (const s of [closedBox(box(), true), closedBox(box({ pending: true }), false), closedBox(undefined, false), closedBox(undefined, true)]) {
+      expect(boxPanel(s, true, fp)).not.toContain('confirm-builds');
+    }
+  });
+
+  it('sets the Confirm builds line 12px #5B6672 with 8px clear of the footer divider, as the last thing in the suggestions', () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    expect(CONFIRM_BUILDS).toEqual({ text: '#5B6672', textPx: 12, clearanceAbovePx: 8 });
+    for (const [name, value] of [['--confirm-builds-text', CONFIRM_BUILDS.text], ['--confirm-builds-size', `${CONFIRM_BUILDS.textPx}px`], ['--confirm-builds-clearance', `${CONFIRM_BUILDS.clearanceAbovePx}px`]]) expect(css).toContain(`${name}: ${value};`);
+    expect(css).toMatch(/p\[data-testid='confirm-builds'\]\s*\{[^}]*font-size:\s*var\(--confirm-builds-size\);[^}]*color:\s*var\(--confirm-builds-text\);/s);
+    expect(css).toMatch(/p\[data-testid='confirm-builds'\]:last-child\s*\{[^}]*margin-bottom:\s*calc\(var\(--confirm-builds-clearance\) - 2px\);/s);
+    expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*4px 14px 2px;/s);
+    const html = boxPanel(rejectedState(true, { suggestions: defaultSuggestions() }), true, fp);
+    expect(html).toMatch(/data-testid="confirm-builds"[^>]*>[^<]*<\/p><\/div>/);
+  });
+
+  it('the footer Confirm is not rendered while the box question is open, and is back after Outline only', () => {
+    const asked = closedBox(box({ pending: true }), false);
+    expect(confirmVisible(asked)).toBe(false);
+    const declined = sketchReducer(asked, { type: 'boxDecline' });
+    expect(confirmVisible(declined)).toBe(true);
+    const built = sketchReducer(asked, { type: 'boxAccept' });
+    expect(confirmVisible(built)).toBe(false);
+    expect(confirmVisible(closedBox(box(), true))).toBe(false);
+    expect(confirmVisible(closedBox(undefined, false))).toBe(true);
+    expect(confirmVisible(idle('box'))).toBe(false);
+  });
+
+  it('App renders Confirm through confirmVisible, with Build box the only primary in the ask', () => {
+    const app = readFileSync(join(__dirname, 'App.tsx'), 'utf8');
+    expect(app).toContain('{confirmVisible(sketch.state) && (');
+    expect(app).not.toContain('box?.pending');
+    expect(app).toContain('tilted={tilted}');
+    const html = boxPanel(closedBox(box({ pending: true }), false), true, fp);
+    expect(html.match(/class="primary"/g)).toHaveLength(1);
+    expect(html).toMatch(/class="primary"[^>]*data-testid="box-accept"/);
+    expect(html).not.toMatch(/data-testid="box-decline"[^>]*class="primary"|class="primary"[^>]*data-testid="box-decline"/);
   });
 });

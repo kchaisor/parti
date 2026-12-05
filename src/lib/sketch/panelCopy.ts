@@ -3,7 +3,8 @@ import { isAlignedRectangle, type Measure } from './measure';
 import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
 import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
-import type { SketchState } from './state';
+import { totalHeightM } from './mass';
+import type { BoxMass, SketchState } from './state';
 
 export const MEASURE_BASIS_COPY = 'Measured along the street edge';
 
@@ -44,8 +45,8 @@ export function dimsView(
 ): DimsView {
   const edgeLengths = ring !== null && isAlignedRectangle(ring, frame?.angleRad ?? 0);
   return {
-    alongLabel: 'Along street',
-    depthLabel: 'Depth from street',
+    alongLabel: 'Street extent',
+    depthLabel: 'Depth extent',
     alongM: measure.widthM,
     depthM: measure.lengthM,
     note: dimsNote(frame?.method ?? null, edgeLengths),
@@ -104,3 +105,21 @@ export function snapNote(kind: SnapKind): string {
 
 export const typeChosen = (state: SketchState) => state.kind !== 'none' && state.kind !== 'needType';
 export const notesCollapsed = (state: SketchState, open: boolean) => typeChosen(state) && !open;
+
+export const BOX_TILT_HINT = 'Tilt the map to draw a box';
+export const BOX_GROUND_HINT = 'Draw round the ground corners';
+export const BOX_UPRIGHT_HINT = 'Now one upright stroke from a corner for the height';
+export const BOX_STEP_1 = `Step 1 of 2 \u00B7 ${BOX_GROUND_HINT}`;
+export const BOX_STEP_2 = `Step 2 of 2 \u00B7 ${BOX_UPRIGHT_HINT}`;
+export const BOX_HEIGHT_NOTE = 'Height read from your upright stroke';
+
+export function boxHeightStillDrawn(box: Pick<BoxMass, 'heightM'>, storeys: number, floorHeightM: number): boolean {
+  return Math.abs(storeys * floorHeightM - box.heightM) <= 0.05 * storeys + 1e-9;
+}
+
+export const confirmVisible = (state: SketchState): boolean => state.kind === 'closed' && !state.confirmed && !state.box?.pending;
+
+export const formatConfirmBuilds = (storeys: number, floorHeightM: number): string =>
+  `Confirm builds a ${totalHeightM(storeys, floorHeightM).toFixed(1)} m box (${storeys} \u00d7 ${floorHeightM.toFixed(1)} m).`;
+
+export const showConfirmBuilds = (state: Extract<SketchState, { kind: 'closed' }>): boolean => !state.confirmed && !state.box && state.notice !== undefined;
