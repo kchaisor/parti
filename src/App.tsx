@@ -5,6 +5,7 @@ import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
 import { useParcelMap } from './useParcelMap';
+import { useMapTilted } from './useMapTilted';
 import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 import type { PolygonGeometry } from './lib/geo';
 
@@ -15,6 +16,7 @@ export function App() {
   const selectionLocked = useRef(false);
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const tilted = useMapTilted(mapRef, mapReady);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
@@ -93,6 +95,7 @@ export function App() {
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
+              tilted={tilted}
             />
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
@@ -101,7 +104,7 @@ export function App() {
                 type="button"
                 className="primary"
                 data-testid="confirm"
-                disabled={sketch.footprint === null || sketch.footprint.kind !== 'ok'}
+                disabled={sketch.footprint === null || sketch.footprint.kind !== 'ok' || !!sketch.state.box?.pending}
                 onClick={() => sketch.dispatch({ type: 'confirm' })}
               >
                 Confirm

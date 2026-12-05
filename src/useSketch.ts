@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
+import { recogniseBox, liveBoxHeight, type PenStroke } from './lib/sketch/boxSketch';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { backspaceUndoes, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
@@ -14,8 +15,18 @@ import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdg
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
+import { hideUpright, showUpright } from './map/boxOverlay';
+import { boxView, isTilted, penSample } from './map/boxPen';
 
 const MIN_STROKE_STEP_PX = 2;
+
+const drawsByDrag = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && (s.mode === 'freehand' || s.mode === 'box');
+
+function syncDragPan(map: MapLibreMap, s: SketchState): void {
+  const boxFlat = s.kind === 'idle' && s.mode === 'box' && !isTilted(map.getPitch());
+  if ((drawsByDrag(s) && !boxFlat) || (s.kind === 'closed' && s.pull)) map.dragPan.disable();
+  else map.dragPan.enable();
+}
 
 export const isSketching = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing';
 export const locksParcelSelection = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing' || s.kind === 'closed';
@@ -35,6 +46,7 @@ export function useSketch(
   stateRef.current = state;
   const liveRef = useRef<OrthoSnap | null>(null);
   const pullRef = useRef<PullEdgeHandle | null>(null);
+  const penRef = useRef<{ ground: PenStroke; upright: PenStroke; phase: 'ground' | 'upright' | null }>({ ground: [], upright: [], phase: null });
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
@@ -64,10 +76,23 @@ export function useSketch(
       }
       dispatch({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
     };
+    const resetPen = () => {
+      penRef.current = { ground: [], upright: [], phase: null };
+      hideUpright(map);
+    };
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent)) return;
       const s = stateRef.current;
-      if (s.kind !== 'idle' || s.mode !== 'freehand') return;
+      if (s.kind === 'drawing' && s.mode === 'box' && s.box) {
+        lastScreen = e.point;
+        penRef.current = { ...penRef.current, upright: [penSample(map, e.point)], phase: 'upright' };
+        return;
+      }
+      if (s.kind !== 'idle' || (s.mode !== 'freehand' && s.mode !== 'box')) return;
+      if (s.mode === 'box') {
+        if (!isTilted(map.getPitch())) return;
+        penRef.current = { ground: [penSample(map, e.point)], upright: [], phase: 'ground' };
+      }
       lastScreen = e.point;
       dispatch({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
@@ -78,15 +103,42 @@ export function useSketch(
         setCursor(snapFor(s, e, s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)));
         return;
       }
+      const pen = penRef.current;
+      if (s.mode === 'box' && pen.phase === null) return;
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
       lastScreen = e.point;
+      if (s.mode === 'box' && pen.phase === 'upright') {
+        pen.upright.push(penSample(map, e.point));
+        const view = s.box ? boxView(map) : null;
+        showUpright(map, pen.upright.map((p) => p.screen), view && s.box ? liveBoxHeight(s.box.footprint, pen.upright, view) : null);
+        return;
+      }
+      if (s.mode === 'box') pen.ground.push(penSample(map, e.point));
       dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
-      if (isPrimaryButton(e)) dispatch({ type: 'strokeEnd' });
+      if (!isPrimaryButton(e)) return;
+      const s = stateRef.current;
+      const pen = penRef.current;
+      if (s.kind === 'drawing' && s.mode === 'box' && pen.phase === 'upright') {
+        const upright = pen.upright;
+        hideUpright(map);
+        penRef.current = { ...pen, upright: [], phase: null };
+        if (upright.length < 2) return;
+        const view = boxView(map);
+        const recognition = view ? recogniseBox(pen.ground, upright, view) : { kind: 'notBox' as const, reason: 'no-camera' as const };
+        dispatch({ type: 'boxRead', recognition, fallback: pen.ground.flatMap((p) => (p.ground ? [p.ground] : [])) });
+        return;
+      }
+      if ((s.kind === 'drawing' || s.kind === 'idle') && s.mode === 'box' && pen.phase !== 'ground') return;
+      penRef.current = { ...pen, phase: null };
+      dispatch({ type: 'strokeEnd' });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dispatch({ type: 'cancel' });
+      if (e.key === 'Escape') {
+        resetPen();
+        dispatch({ type: 'cancel' });
+      }
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
         dispatch({ type: 'undoVertex' });
@@ -118,9 +170,11 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const sketching = isSketching(state);
-    const freehand = sketching && state.mode === 'freehand';
-    if (freehand || (state.kind === 'closed' && state.pull)) map.dragPan.disable();
-    else map.dragPan.enable();
+    syncDragPan(map, state);
+    if (!(state.kind === 'drawing' && state.mode === 'box')) {
+      penRef.current = { ground: [], upright: [], phase: null };
+      hideUpright(map);
+    }
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
     map.getCanvas().style.cursor = sketching ? 'crosshair' : '';
@@ -134,9 +188,12 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const relabel = () => setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
+    const resync = () => syncDragPan(map, stateRef.current);
     map.on('move', relabel);
+    map.on('pitch', resync);
     return () => {
       map.off('move', relabel);
+      map.off('pitch', resync);
     };
   }, [mapRef, mapReady]);
 
@@ -146,6 +203,7 @@ export function useSketch(
     return () => {
       removeSnapPill(map);
       removeEdgeOverlay(map);
+      hideUpright(map);
     };
   }, [mapRef, mapReady]);
 
@@ -156,6 +214,7 @@ export function useSketch(
     const f = frame ?? AXIS_FRAME;
     if (state.kind === 'closed') return measureSketch(state.ring, true, geometry, f);
     if (state.kind !== 'drawing') return null;
+    if (state.box) return measureSketch(state.box.footprint, true, geometry, f);
     const path = state.mode === 'polyline' && cursor ? [...state.points, cursor] : state.points;
     return measureSketch(path, false, geometry, f);
   }, [state, cursor, geometry, frame]);

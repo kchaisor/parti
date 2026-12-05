@@ -116,3 +116,16 @@ export const CLOSE_BUTTON = {
   disabledBackground: '#EEF1F4',
   disabledText: '#8A939E',
 };
+
+export const BOX_COLOURS = {
+  uprightLine: SKETCH_COLOURS.line,
+  uprightCasing: SKETCH_COLOURS.casing,
+  heightPillBackground: EDGE_HIGHLIGHT_COLOURS.deltaPillBackground,
+};
+
+export const BOX_STYLE = {
+  uprightWidth: 2,
+  uprightCasingWidth: 5,
+  heightPillOffsetPx: { x: 12, y: -8 },
+  groundRoundTripPx: 2,
+};

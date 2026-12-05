@@ -3,7 +3,7 @@ import { isAlignedRectangle, type Measure } from './measure';
 import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
 import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
-import type { SketchState } from './state';
+import type { BoxMass, SketchState } from './state';
 
 export const MEASURE_BASIS_COPY = 'Measured along the street edge';
 
@@ -104,3 +104,12 @@ export function snapNote(kind: SnapKind): string {
 
 export const typeChosen = (state: SketchState) => state.kind !== 'none' && state.kind !== 'needType';
 export const notesCollapsed = (state: SketchState, open: boolean) => typeChosen(state) && !open;
+
+export const BOX_TILT_HINT = 'Tilt the map to draw a box';
+export const BOX_GROUND_HINT = 'Draw round the ground corners';
+export const BOX_UPRIGHT_HINT = 'Now one upright stroke from a corner for the height';
+export const BOX_HEIGHT_NOTE = 'Height read from your upright stroke';
+
+export function boxHeightStillDrawn(box: Pick<BoxMass, 'heightM'>, storeys: number, floorHeightM: number): boolean {
+  return Math.abs(storeys * floorHeightM - box.heightM) <= 0.05 * storeys + 1e-9;
+}

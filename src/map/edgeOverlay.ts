@@ -30,7 +30,7 @@ const base = (testId: string): HTMLElement => {
   return el;
 };
 
-function pill(testId: string, background: string): HTMLElement {
+export function pill(testId: string, background: string): HTMLElement {
   const el = base(testId);
   Object.assign(el.style, {
     whiteSpace: 'nowrap',

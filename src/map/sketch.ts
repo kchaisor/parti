@@ -70,6 +70,11 @@ export function sketchCollection(state: SketchState, cursor: Position | null, pr
     pushEdgeLabels(features, edgeLabels(state.ring, null, true), state.ring, project, unproject, parcel);
   }
   if (state.kind === 'drawing') {
+    if (state.box) {
+      const outline: SketchFeature['geometry'] = { type: 'LineString', coordinates: [...state.box.footprint, state.box.footprint[0]] };
+      features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: outline });
+      features.push({ type: 'Feature', properties: { role: 'line' }, geometry: outline });
+    }
     if (state.points.length > 1) {
       const path: SketchFeature['geometry'] = { type: 'LineString', coordinates: state.points };
       features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: path });
