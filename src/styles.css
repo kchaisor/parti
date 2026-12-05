@@ -9,6 +9,13 @@
   --close-enabled-text: #FFFFFF;
   --close-disabled-bg: #EEF1F4;
   --close-disabled-text: #8A939E;
+  --notice-text: #1B2430;
+  --notice-bg: #FFF4E5;
+  --notice-bar: #B26A00;
+  --notice-text-size: 13px;
+  --notice-bar-width: 3px;
+  --notice-padding: 8px 12px;
+  --notice-gap: 8px;
 }
 * { box-sizing: border-box; }
 html, body, #root, .app { height: 100%; margin: 0; }
@@ -196,3 +203,15 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+.sketch .notice {
+  margin: var(--notice-gap) 0;
+  padding: var(--notice-padding);
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  border-left: var(--notice-bar-width) solid var(--notice-bar);
+  font-size: var(--notice-text-size);
+  line-height: 1.4;
+}
+.sketch .notice p { margin: 0; }
+.panel .sketch .notice button.link { display: block; min-height: 32px; padding: 0; margin: 0; font-size: var(--notice-text-size); }

@@ -16,7 +16,7 @@ import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
 import { hideUpright, showUpright } from './map/boxOverlay';
-import { boxView, isTilted, penSample } from './map/boxPen';
+import { boxView, emptyPen, isTilted, penForRetry, penSample, type PenState } from './map/boxPen';
 
 const MIN_STROKE_STEP_PX = 2;
 
@@ -46,7 +46,8 @@ export function useSketch(
   stateRef.current = state;
   const liveRef = useRef<OrthoSnap | null>(null);
   const pullRef = useRef<PullEdgeHandle | null>(null);
-  const penRef = useRef<{ ground: PenStroke; upright: PenStroke; phase: 'ground' | 'upright' | null }>({ ground: [], upright: [], phase: null });
+  const penRef = useRef<PenState>(emptyPen());
+  const retryGroundRef = useRef<PenStroke | null>(null);
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
@@ -77,7 +78,7 @@ export function useSketch(
       dispatch({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
     };
     const resetPen = () => {
-      penRef.current = { ground: [], upright: [], phase: null };
+      penRef.current = emptyPen();
       hideUpright(map);
     };
     const onMouseDown = (e: PointerEvent) => {
@@ -127,6 +128,7 @@ export function useSketch(
         if (upright.length < 2) return;
         const view = boxView(map);
         const recognition = view ? recogniseBox(pen.ground, upright, view) : { kind: 'notBox' as const, reason: 'no-camera' as const };
+        retryGroundRef.current = pen.ground;
         dispatch({ type: 'boxRead', recognition, fallback: pen.ground.flatMap((p) => (p.ground ? [p.ground] : [])) });
         return;
       }
@@ -172,8 +174,10 @@ export function useSketch(
     const sketching = isSketching(state);
     syncDragPan(map, state);
     if (!(state.kind === 'drawing' && state.mode === 'box')) {
-      penRef.current = { ground: [], upright: [], phase: null };
+      penRef.current = emptyPen();
       hideUpright(map);
+    } else if (state.box && penRef.current.ground.length === 0 && retryGroundRef.current) {
+      penRef.current = penForRetry(retryGroundRef.current);
     }
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();

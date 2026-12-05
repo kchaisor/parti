@@ -9,7 +9,7 @@ import type { Footprint } from './lib/sketch/clip';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { MEASURE_BASIS_COPY, confirmVisible, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, confirmVisible, formatConfirmBuilds, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
@@ -570,6 +570,45 @@ describe('3D box mode panel', () => {
   it('shows the plain-words notice on a rejected box outline', () => {
     const rejected = { ...(closedBox(undefined, false) as object), notice: 'Not read as a box: the upright stroke must start at a corner.' } as SketchState;
     expect(boxPanel(rejected, true, fp)).toMatch(/data-testid="outline-notice"[^>]*>Not read as a box: the upright stroke must start at a corner\.</);
+  });
+
+  const rejectedState = (retry: boolean, over: object = {}) =>
+    ({ ...(closedBox(undefined, false) as object), notice: 'Not read as a box: the upright stroke must go straight up.', ...(retry ? { retry: { footprint: ring } } : {}), ...over }) as SketchState;
+
+  it('draws the reject notice as its own block, outside the snap row, with Try again for box rejects only', () => {
+    const html = boxPanel(rejectedState(true, { snap: { original: ring, kind: 'rectangle' } }), true, fp);
+    const snapRow = html.slice(html.indexOf('class="snap-line"'), html.indexOf('</p>', html.indexOf('class="snap-line"')));
+    expect(snapRow).not.toContain('outline-notice');
+    expect(snapRow).not.toContain('box-retry');
+    expect(html).toMatch(/<div class="notice" role="status"><p data-testid="outline-notice">[^<]+<\/p><button[^>]*data-testid="box-retry"[^>]*>Try again</);
+    expect(html.indexOf('snap-line')).toBeLessThan(html.indexOf('class="notice"'));
+    expect(boxPanel(rejectedState(false), true, fp)).not.toContain('box-retry');
+    expect(boxPanel(rejectedState(true, { confirmed: true }), true, fp)).not.toContain('box-retry');
+    const src = readFileSync(join(__dirname, 'SketchPanel.tsx'), 'utf8');
+    expect(src).toContain("dispatch({ type: 'boxRetry' })");
+  });
+
+  it('styles the notice from the theme tokens: 13px #1B2430 on #FFF4E5, 3px #B26A00 bar, 8px 12px padding, 8px gap', () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    const rule = css.match(/\.sketch \.notice \{([^}]*)\}/)![1];
+    expect(rule).toContain('margin: var(--notice-gap) 0');
+    expect(rule).toContain('padding: var(--notice-padding)');
+    expect(rule).toContain('background: var(--notice-bg)');
+    expect(rule).toContain('color: var(--notice-text)');
+    expect(rule).toContain('border-left: var(--notice-bar-width) solid var(--notice-bar)');
+    expect(rule).toContain('font-size: var(--notice-text-size)');
+  });
+
+  it('says what Confirm builds from the guesses, live, only in the reject outline state', () => {
+    expect(formatConfirmBuilds(4, 3)).toBe('Confirm builds 12.0 m from the guesses below.');
+    expect(formatConfirmBuilds(3, 3.25)).toBe('Confirm builds 9.8 m from the guesses below.');
+    const html = boxPanel(rejectedState(true, { suggestions: defaultSuggestions() }), true, fp);
+    expect(html).toMatch(/data-testid="confirm-builds"[^>]*>Confirm builds 12\.0 m from the guesses below\.</);
+    const edited = rejectedState(true, { suggestions: { ...defaultSuggestions(), storeys: 5, floorHeightM: 3.2 } });
+    expect(boxPanel(edited, true, fp)).toContain('Confirm builds 16.0 m from the guesses below.');
+    for (const s of [closedBox(box(), true), closedBox(box({ pending: true }), false), closedBox(undefined, false), closedBox(undefined, true)]) {
+      expect(boxPanel(s, true, fp)).not.toContain('confirm-builds');
+    }
   });
 
   it('the footer Confirm is not rendered while the box question is open, and is back after Outline only', () => {

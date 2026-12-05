@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
-import { boxView, groundAt, isTilted, penSample } from './boxPen';
+import { boxView, emptyPen, groundAt, isTilted, penForRetry, penSample } from './boxPen';
 
 const HORIZON_Y = 100;
 function fakeMap(over: Record<string, unknown> = {}) {
@@ -55,5 +57,19 @@ describe('boxView', () => {
 
   it('is null when the viewport has no height, so the read fails loudly instead of guessing', () => {
     expect(boxView(fakeMap({ getCanvas: () => ({ clientHeight: 0 }) }) as never)).toBeNull();
+  });
+});
+
+describe('pen state for a retry', () => {
+  it('keeps the ground stroke and clears the upright', () => {
+    const ground = [penSample(fakeMap() as never, { x: 10, y: 200 }), penSample(fakeMap() as never, { x: 20, y: 210 })];
+    expect(penForRetry(ground)).toEqual({ ground, upright: [], phase: null });
+    expect(emptyPen()).toEqual({ ground: [], upright: [], phase: null });
+  });
+
+  it('useSketch remembers the ground stroke at boxRead and restores it when the state returns to the upright phase', () => {
+    const src = readFileSync(join(__dirname, '..', 'useSketch.ts'), 'utf8');
+    expect(src).toContain('retryGroundRef.current = pen.ground');
+    expect(src).toContain('penForRetry(retryGroundRef.current)');
   });
 });

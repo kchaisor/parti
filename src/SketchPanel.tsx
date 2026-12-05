@@ -6,7 +6,7 @@ import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_TILT_HINT, BOX_UPRIGHT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_TILT_HINT, BOX_UPRIGHT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import { boxDimensions, formatBoxPrompt } from './lib/sketch/boxSketch';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
@@ -181,9 +181,14 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
             </div>
           )}
           {state.notice && (
-            <p className="muted" role="status" data-testid="outline-notice">
-              {state.notice}
-            </p>
+            <div className="notice" role="status">
+              <p data-testid="outline-notice">{state.notice}</p>
+              {state.retry && !state.confirmed && (
+                <button type="button" className="link" data-testid="box-retry" onClick={() => dispatch({ type: 'boxRetry' })}>
+                  Try again
+                </button>
+              )}
+            </div>
           )}
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
           <Suggestions state={state} footprint={footprint} dispatch={dispatch} notesOpen={notesOpen} />
@@ -386,6 +391,11 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         onValid={(value) => dispatch({ type: 'setFloorHeight', value })}
         decimals={1}
       />
+      {showConfirmBuilds(state) && (
+        <p className="muted" data-testid="confirm-builds">
+          {formatConfirmBuilds(storeys, floorHeightM)}
+        </p>
+      )}
       <label className="check">
         <input type="checkbox" data-testid="trim" checked={trim} onChange={(e) => dispatch({ type: 'setTrim', trim: e.target.checked })} />
         Trim to boundary

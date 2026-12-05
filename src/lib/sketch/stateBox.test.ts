@@ -144,6 +144,43 @@ describe('boxRead', () => {
     expect(s).toMatchObject({ kind: 'idle', mode: 'box', notice: STROKE_TOO_SMALL });
   });
 
+  it('boxRetry: goes back to the upright stroke on the same footprint, with no new footprint stroke', () => {
+    const rejected = closed(run([boxRead({ kind: 'notBox', reason: 'upright-not-vertical' })], phaseTwo()));
+    expect(rejected.retry).toEqual({ footprint: rejected.ring });
+    const s = run([{ type: 'boxRetry' }], rejected);
+    expect(s).toEqual({ kind: 'drawing', buildingType: TYPE, mode: 'box', points: [], box: { footprint: rejected.ring } });
+    const again = run([boxRead(read(0.95))], s);
+    expect(closed(again)).toMatchObject({ confirmed: true, box: { pending: false } });
+  });
+
+  it('boxRetry: a low-confidence read also offers it, and a squared footprint keeps its snap', () => {
+    const lowRead = closed(run([boxRead(read(0.1))], phaseTwo()));
+    expect(lowRead.retry).toBeDefined();
+    const skew: Metres[] = [[0, 0], [20, 0.4], [20.3, 10], [0, 10]];
+    const stroke = [...skew, skew[0]].flatMap((a, i, all) => (i === all.length - 1 ? [at(...a)] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => at(a[0] + ((all[i + 1][0] - a[0]) * k) / 10, a[1] + ((all[i + 1][1] - a[1]) * k) / 10))));
+    const s = closed(run([{ type: 'boxRead', recognition: { kind: 'notBox', reason: 'above-horizon' }, fallback: stroke }], phaseTwo()));
+    expect(s.retry?.snap).toEqual(s.snap);
+    expect(s.retry?.footprint).toEqual(s.ring);
+    expect(closed(run([{ type: 'undoSnap' }], s)).retry).toBeUndefined();
+  });
+
+  it('boxRetry: not offered when the footprint was the problem, the map was flat, or nothing was usable', () => {
+    for (const reason of ['footprint-not-four-corners', 'not-tilted', 'no-camera'] as const) {
+      expect(closed(run([boxRead({ kind: 'notBox', reason })], phaseTwo())).retry).toBeUndefined();
+    }
+    const idle = run([{ type: 'boxRead', recognition: { kind: 'notBox', reason: 'upright-too-short' }, fallback: [at(0, 0), at(0.1, 0)] }], phaseTwo());
+    expect(idle.kind).toBe('idle');
+  });
+
+  it('boxRetry: ignored without a retry footprint, after Confirm, and after a plain outline', () => {
+    const plain = run([{ type: 'finish' }], run([{ type: 'addVertex', point: at(0, 0) }, { type: 'addVertex', point: at(10, 0) }, { type: 'addVertex', point: at(10, 10) }], run([{ type: 'setMode', mode: 'polyline' }, { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }])));
+    expect(sketchReducer(plain, { type: 'boxRetry' })).toBe(plain);
+    const rejected = closed(run([boxRead({ kind: 'notBox', reason: 'upright-too-short' })], phaseTwo()));
+    const confirmed = run([{ type: 'confirm' }], rejected);
+    expect(sketchReducer(confirmed, { type: 'boxRetry' })).toBe(confirmed);
+    expect(sketchReducer(initialSketch, { type: 'boxRetry' })).toBe(initialSketch);
+  });
+
   it('is ignored outside the upright phase', () => {
     for (const s of [initialSketch, run(boxMode), run(loop().slice(0, 4), run(boxMode)), accepted()]) {
       expect(sketchReducer(s, boxRead(read(0.95)))).toBe(s);

@@ -245,6 +245,17 @@ export function formatUprightPill(heightM: number, floorHeightM: number = DEFAUL
   return `${tenth(totalHeightM(storeys, floor)).toFixed(1)} m \u00b7 ${storeys} ${storeys === 1 ? 'storey' : 'storeys'}`;
 }
 
+const RETRYABLE_REASONS: readonly BoxRejectReason[] = [
+  'upright-too-short',
+  'upright-far-from-corner',
+  'upright-not-vertical',
+  'upright-not-straight',
+  'above-horizon',
+  'height-out-of-range',
+];
+
+export const boxRetryable = (r: BoxRecognition): boolean => r.kind === 'box' || RETRYABLE_REASONS.includes(r.reason);
+
 const REJECT_NOTICE: Record<BoxRejectReason, string> = {
   'not-tilted': 'Tilt the map to draw a box.',
   'no-camera': 'The map camera could not be read, so the height was not read.',

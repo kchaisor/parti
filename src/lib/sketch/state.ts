@@ -1,5 +1,5 @@
 import type { PolygonGeometry, Position } from '../geo';
-import { boxDimensions, boxRejectNotice, boxVerdict, type BoxRecognition } from './boxSketch';
+import { boxDimensions, boxRejectNotice, boxRetryable, boxVerdict, type BoxRecognition } from './boxSketch';
 import { findBuildingType } from './buildingTypes';
 import { DEFAULT_FLOOR_HEIGHT_M, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
@@ -41,6 +41,7 @@ export type SketchState =
       confirmed: boolean;
       snap?: Snap;
       box?: BoxMass;
+      retry?: BoxFootprint;
       notice?: string;
       changingType?: boolean;
       selectedEdge?: number;
@@ -77,6 +78,7 @@ export type SketchAction =
   | { type: 'boxRead'; recognition: BoxRecognition; fallback: Position[] }
   | { type: 'boxAccept' }
   | { type: 'boxDecline' }
+  | { type: 'boxRetry' }
   | { type: 'boxSkipHeight' }
   | { type: 'setStoreys'; value: number }
   | { type: 'setFloorHeight'; value: number }
@@ -220,8 +222,16 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (recognition.kind === 'box' && verdict !== 'reject') return closedBox(state, recognition, verdict === 'ask');
       const notice = recognition.kind === 'notBox' ? boxRejectNotice(recognition.reason) : 'Not read as a box: the strokes were too loose to be sure.';
       const outline = outlineOf(action.fallback);
-      return outline ? closedOutline(state, 'box', outline, notice) : idleFrom(state, STROKE_TOO_SMALL);
+      if (!outline) return idleFrom(state, STROKE_TOO_SMALL);
+      const closed = closedOutline(state, 'box', outline, notice) as Closed;
+      return boxRetryable(recognition) && outline.ring.length === 4
+        ? { ...closed, retry: { footprint: outline.ring, ...(outline.snap ? { snap: outline.snap } : {}) } }
+        : closed;
     }
+    case 'boxRetry':
+      return state.kind === 'closed' && state.retry && !state.confirmed
+        ? { kind: 'drawing', buildingType: state.buildingType, mode: 'box', points: [], box: state.retry, ...pickerOf(state) }
+        : state;
     case 'boxAccept':
       return state.kind === 'closed' && state.box?.pending ? { ...state, confirmed: true, box: { ...state.box, pending: false } } : state;
     case 'boxDecline': {
@@ -247,7 +257,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'closed' && !state.confirmed && !state.box?.pending ? { ...state, confirmed: true } : state;
     case 'undoSnap': {
       if (state.kind !== 'closed' || !state.snap || state.pull) return state;
-      const { snap, ...rest } = state;
+      const { snap, retry: _retry, ...rest } = state;
       return { ...rest, ring: snap.original };
     }
     case 'selectEdge': {

@@ -3,6 +3,7 @@ import { isAlignedRectangle, type Measure } from './measure';
 import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
 import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
+import { totalHeightM } from './mass';
 import type { BoxMass, SketchState } from './state';
 
 export const MEASURE_BASIS_COPY = 'Measured along the street edge';
@@ -115,3 +116,8 @@ export function boxHeightStillDrawn(box: Pick<BoxMass, 'heightM'>, storeys: numb
 }
 
 export const confirmVisible = (state: SketchState): boolean => state.kind === 'closed' && !state.confirmed && !state.box?.pending;
+
+export const formatConfirmBuilds = (storeys: number, floorHeightM: number): string =>
+  `Confirm builds ${totalHeightM(storeys, floorHeightM).toFixed(1)} m from the guesses below.`;
+
+export const showConfirmBuilds = (state: Extract<SketchState, { kind: 'closed' }>): boolean => !state.confirmed && !state.box && state.notice !== undefined;

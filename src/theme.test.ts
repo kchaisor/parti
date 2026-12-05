@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { blendOver, contrastRatio, WCAG_AA_TEXT } from './lib/contrast';
-import { CLOSE_BUTTON, EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE, MASS_COLOURS, MASS_STYLE, PARCEL_COLOURS, PARCEL_STYLE, SKETCH_COLOURS, SKETCH_STYLE } from './theme';
+import { CLOSE_BUTTON, EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE, MASS_COLOURS, MASS_STYLE, NOTICE_COLOURS, NOTICE_STYLE, PARCEL_COLOURS, PARCEL_STYLE, SKETCH_COLOURS, SKETCH_STYLE } from './theme';
 
 const WHITE = '#FFFFFF';
 
@@ -132,6 +132,28 @@ describe('Close outline button tokens', () => {
       ['--close-disabled-text', CLOSE_BUTTON.disabledText],
     ];
     for (const [name, value] of vars) expect(css).toContain(`${name}: ${value};`);
+  });
+});
+
+describe('notice tokens', () => {
+  it('are declared in theme.ts and mirrored by the :root variables', () => {
+    const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
+    expect(NOTICE_COLOURS).toEqual({ text: '#1B2430', background: '#FFF4E5', bar: '#B26A00' });
+    expect(NOTICE_STYLE).toEqual({ textPx: 13, barWidthPx: 3, padding: '8px 12px', gapPx: 8 });
+    const vars: [string, string][] = [
+      ['--notice-text', NOTICE_COLOURS.text],
+      ['--notice-bg', NOTICE_COLOURS.background],
+      ['--notice-bar', NOTICE_COLOURS.bar],
+      ['--notice-text-size', `${NOTICE_STYLE.textPx}px`],
+      ['--notice-bar-width', `${NOTICE_STYLE.barWidthPx}px`],
+      ['--notice-padding', NOTICE_STYLE.padding],
+      ['--notice-gap', `${NOTICE_STYLE.gapPx}px`],
+    ];
+    for (const [name, value] of vars) expect(css).toContain(`${name}: ${value};`);
+  });
+
+  it('the notice text reads on its background', () => {
+    expect(contrastRatio(NOTICE_COLOURS.text, NOTICE_COLOURS.background)).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
   });
 });
 

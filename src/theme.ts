@@ -129,3 +129,16 @@ export const BOX_STYLE = {
   heightPillOffsetPx: { x: 12, y: -8 },
   groundRoundTripPx: 2,
 };
+
+export const NOTICE_COLOURS = {
+  text: '#1B2430',
+  background: '#FFF4E5',
+  bar: '#B26A00',
+};
+
+export const NOTICE_STYLE = {
+  textPx: 13,
+  barWidthPx: 3,
+  padding: '8px 12px',
+  gapPx: 8,
+};

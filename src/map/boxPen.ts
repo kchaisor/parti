@@ -1,7 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { cameraOf } from '../lib/sketch/boxCamera';
-import type { BoxView, PenSample, ScreenPx } from '../lib/sketch/boxSketch';
+import type { BoxView, PenSample, PenStroke, ScreenPx } from '../lib/sketch/boxSketch';
 import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
 import { BOX_STYLE } from '../theme';
 
@@ -36,3 +36,13 @@ export function boxView(map: MapLibreMap): BoxView | null {
     pitchDeg: map.getPitch(),
   };
 }
+
+export interface PenState {
+  ground: PenStroke;
+  upright: PenStroke;
+  phase: 'ground' | 'upright' | null;
+}
+
+export const emptyPen = (): PenState => ({ ground: [], upright: [], phase: null });
+
+export const penForRetry = (ground: PenStroke): PenState => ({ ground, upright: [], phase: null });
