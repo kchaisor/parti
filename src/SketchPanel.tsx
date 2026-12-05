@@ -168,7 +168,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
           {state.box?.pending && (
             <div className="box-ask" data-testid="box-ask" role="group" aria-label="Box check">
               <p data-testid="box-prompt">
-                <strong>{formatBoxPrompt(boxDimensions(state.ring, state.box.heightM, DEFAULT_FLOOR_HEIGHT_M))}</strong>
+                <strong>{formatBoxPrompt({ widthM: state.box.widthM, lengthM: state.box.lengthM, heightM: boxDimensions(state.ring, state.box.heightM, DEFAULT_FLOOR_HEIGHT_M).heightM })}</strong>
               </p>
               <div className="row">
                 <button type="button" className="primary" data-testid="box-accept" onClick={() => dispatch({ type: 'boxAccept' })}>

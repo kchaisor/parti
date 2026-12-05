@@ -2,6 +2,7 @@ import type { Position } from '../geo';
 import { ringEdgeLengthM } from './edgeLabels';
 import { DEFAULT_FLOOR_HEIGHT_M, totalHeightM } from './mass';
 import { localProjector, type Metres } from './projection';
+import { tenthOfMetre } from './snapRing';
 import { rationalise, type SnapKind } from './rationalise';
 import { simplifyStroke } from './simplify';
 import {
@@ -224,7 +225,7 @@ export interface BoxDimensions {
   heightM: number;
 }
 
-const tenth = (m: number) => Number(m.toFixed(1));
+const tenth = tenthOfMetre;
 
 export function boxDimensions(ring: Position[], heightM: number, floorHeightM: number): BoxDimensions {
   const snapped = boxStoreys(heightM, floorHeightM);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BoxRead, BoxRecognition } from './boxSketch';
+import { formatBoxPrompt, type BoxRead, type BoxRecognition } from './boxSketch';
+import { edgeLabels, formatEdgeM, ringEdgeLengthM } from './edgeLabels';
 import { BUILDING_TYPES } from './buildingTypes';
 import { DEFAULT_FLOOR_HEIGHT_M } from './mass';
 import { STROKE_TOO_SMALL, initialSketch, sketchReducer, type SketchAction, type SketchState } from './state';
@@ -260,4 +261,40 @@ describe('a box is edited by the Draft B pull actions unchanged', () => {
     expect(pulled(run([{ type: 'confirm' }], declined)).ring).not.toEqual(closed(declined).ring);
   });
 
+});
+
+describe('one rounding for every box length', () => {
+  const texts = (s: SketchState) => edgeLabels(closed(s).ring, null, true).map((l) => l.text);
+  const prompt = (s: SketchState) => formatBoxPrompt({ ...closed(s).box!, heightM: 9 });
+  const wl = (s: SketchState) => [`${closed(s).box!.widthM.toFixed(1)} m`, `${closed(s).box!.lengthM.toFixed(1)} m`];
+
+  it('accept and ask: edge labels read the stored W and L, two of each', () => {
+    for (const s of [accepted(), asked()]) {
+      const [w, l] = wl(s);
+      expect(texts(s)).toEqual([w, l, w, l]);
+      expect(prompt(s)).toBe(`Box, ${w.slice(0, -2)} × ${l.slice(0, -2)} × 9.0 m?`);
+    }
+  });
+
+  it('reject with a four-corner fallback: the outline labels are its own tenths, snapped', () => {
+    const s = run([boxRead({ kind: 'notBox', reason: 'upright-too-short' })], phaseTwo());
+    expect(closed(s).retry).toBeDefined();
+    expect(texts(s)).toEqual(['20.0 m', '10.0 m', '20.0 m', '10.0 m']);
+  });
+
+  it('the waiting footprint after stroke 1 is snapped to its own tenths', () => {
+    const fp = (phaseTwo() as Drawing).box!.footprint;
+    expect(edgeLabels(fp, null, true).map((l) => l.text)).toEqual(['20.0 m', '10.0 m', '20.0 m', '10.0 m']);
+  });
+
+  it('built edges equal the ask numbers for lengths near a rounding boundary', () => {
+    for (const [w, l] of [[9.84, 14.86], [9.85, 12.449], [9.86, 7.051]]) {
+      const ring = ringAt([[3, 4], [3 + w, 4], [3 + w, 4 + l], [3, 4 + l]]);
+      const s = closed(run([boxRead({ ...read(0.6), ring })], phaseTwo()));
+      const ask = formatBoxPrompt({ ...s.box!, heightM: 9 });
+      const built = s.ring.map((_, i) => formatEdgeM(ringEdgeLengthM(s.ring, i)).replace(' m', ''));
+      expect(ask).toBe(`Box, ${built[0]} × ${built[1]} × 9.0 m?`);
+      expect(built).toEqual([built[0], built[1], built[0], built[1]]);
+    }
+  });
 });

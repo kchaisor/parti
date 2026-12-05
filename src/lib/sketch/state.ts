@@ -6,6 +6,7 @@ import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
+import { snapRingToOwnTenths, snapRingToStoredLengths } from './snapRing';
 
 export type DrawMode = 'polyline' | 'freehand' | 'box';
 
@@ -127,6 +128,8 @@ function outlineOf(stroke: Position[]): { ring: Position[]; snap?: Snap } | null
   return snap ? { ring: snapped.ring, snap } : { ring: simplified };
 }
 
+const tidied = <T extends { ring: Position[] }>(outline: T): T => ({ ...outline, ring: snapRingToOwnTenths(outline.ring) });
+
 type Drawing = Extract<SketchState, { kind: 'drawing' }>;
 
 function closedBox(s: Drawing, box: Extract<BoxRecognition, { kind: 'box' }>, pending: boolean): SketchState {
@@ -135,7 +138,7 @@ function closedBox(s: Drawing, box: Extract<BoxRecognition, { kind: 'box' }>, pe
     kind: 'closed',
     buildingType: s.buildingType,
     mode: 'box',
-    ring: box.ring,
+    ring: snapRingToStoredLengths(box.ring, widthM, lengthM),
     suggestions: { ...defaultSuggestions(), storeys, floorHeightM, edited: { storeys: true, floorHeightM: true } },
     confirmed: !pending,
     box: { heightM: box.heightM, widthM, lengthM, confidence: box.confidence, pending },
@@ -208,7 +211,8 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'drawing' && (state.mode === 'freehand' || (state.mode === 'box' && !state.box)) ? { ...state, points: [...state.points, action.point] } : state;
     case 'strokeEnd': {
       if (state.kind !== 'drawing' || (state.mode !== 'freehand' && state.mode !== 'box') || state.box) return state;
-      const outline = outlineOf(state.points);
+      const raw = outlineOf(state.points);
+      const outline = raw && state.mode === 'box' ? tidied(raw) : raw;
       if (!outline) return { kind: 'idle', buildingType: state.buildingType, mode: state.mode, notice: STROKE_TOO_SMALL, ...pickerOf(state) };
       if (state.mode === 'box') {
         const { ring, snap } = outline;
@@ -222,7 +226,8 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const verdict = boxVerdict(recognition);
       if (recognition.kind === 'box' && verdict !== 'reject') return closedBox(state, recognition, verdict === 'ask');
       const notice = recognition.kind === 'notBox' ? boxRejectNotice(recognition.reason) : 'Not read as a box: the strokes were too loose to be sure.';
-      const outline = outlineOf(action.fallback);
+      const raw = outlineOf(action.fallback);
+      const outline = raw && tidied(raw);
       if (!outline) return idleFrom(state, STROKE_TOO_SMALL);
       const closed = closedOutline(state, 'box', outline, notice) as Closed;
       return boxRetryable(recognition) && outline.ring.length === 4
