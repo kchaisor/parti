@@ -16,6 +16,19 @@ export function groundAt(map: MapLibreMap, screen: ScreenPx): Position | null {
 
 export const penSample = (map: MapLibreMap, screen: ScreenPx): PenSample => ({ screen: { x: screen.x, y: screen.y }, ground: groundAt(map, screen) });
 
+export interface ClientPoint {
+  clientX: number;
+  clientY: number;
+}
+
+// Chrome floors MouseEvent client coordinates to whole pixels; the PointerEvent fired just before keeps the fraction.
+export function subPixel(point: ScreenPx, mouse: ClientPoint | undefined, pointer: ClientPoint | null): ScreenPx {
+  if (!mouse || !pointer) return point;
+  const dx = pointer.clientX - mouse.clientX;
+  const dy = pointer.clientY - mouse.clientY;
+  return dx >= 0 && dx < 1 && dy >= 0 && dy < 1 ? { x: point.x + dx, y: point.y + dy } : point;
+}
+
 export function boxView(map: MapLibreMap): BoxView | null {
   const centre = map.getCenter();
   const camera = cameraOf({

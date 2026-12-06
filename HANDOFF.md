@@ -8,7 +8,7 @@ Kelvin is taking this over in Claude Code. Read CLAUDE.md and the "Draft B2" sec
 - Checks: box sketch 27/27 and Draft B push/pull 39/39 on the preview; `npm test && npm run typecheck` pass.
 
 ## Known weak spots (next things to work on)
-1. The drawn height reads about 1% high (about 0.1 m on a 10 m box).
+1. Fixed: the drawn height read about 1% high. Chrome floors mouse positions to whole pixels, which always lifts the top of the upright; box pen samples now take the sub-pixel position from the pointer event.
 2. Only plain boxes are recognised, so no sloped or pitched tops.
 3. Not yet tried with a real pen or stylus, only mouse events.
 

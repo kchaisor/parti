@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
-import { boxView, emptyPen, groundAt, isTilted, penForRetry, penSample } from './boxPen';
+import { boxView, emptyPen, groundAt, isTilted, penForRetry, penSample, subPixel } from './boxPen';
 
 const HORIZON_Y = 100;
 function fakeMap(over: Record<string, unknown> = {}) {
@@ -71,5 +71,24 @@ describe('pen state for a retry', () => {
     const src = readFileSync(join(__dirname, '..', 'useSketch.ts'), 'utf8');
     expect(src).toContain('retryGroundRef.current = pen.ground');
     expect(src).toContain('penForRetry(retryGroundRef.current)');
+  });
+});
+
+describe('subPixel', () => {
+  const at = { x: 300, y: 400 };
+
+  it('adds back the fraction the floored mouse event lost, from the pointer event at the same spot', () => {
+    expect(subPixel(at, { clientX: 500, clientY: 600 }, { clientX: 500.7, clientY: 600.6 })).toEqual({ x: 300.7, y: 400.6 });
+  });
+
+  it('keeps the mouse point when the last pointer event is from somewhere else or missing', () => {
+    expect(subPixel(at, { clientX: 500, clientY: 600 }, { clientX: 503.2, clientY: 600.5 })).toBe(at);
+    expect(subPixel(at, { clientX: 500, clientY: 600 }, { clientX: 499.6, clientY: 600.5 })).toBe(at);
+    expect(subPixel(at, { clientX: 500, clientY: 600 }, null)).toBe(at);
+    expect(subPixel(at, undefined, { clientX: 500.5, clientY: 600.5 })).toBe(at);
+  });
+
+  it('changes nothing when the mouse event already carries the fraction', () => {
+    expect(subPixel(at, { clientX: 500.4, clientY: 600.4 }, { clientX: 500.4, clientY: 600.4 })).toEqual(at);
   });
 });

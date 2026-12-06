@@ -17,7 +17,7 @@ import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
 import { hideUpright, showUpright } from './map/boxOverlay';
 import { hiddenFor } from './map/hidden';
-import { boxView, emptyPen, isTilted, penForRetry, penSample, type PenState } from './map/boxPen';
+import { boxView, emptyPen, isTilted, penForRetry, penSample, subPixel, type ClientPoint, type PenState } from './map/boxPen';
 
 const MIN_STROKE_STEP_PX = 2;
 
@@ -64,7 +64,15 @@ export function useSketch(
     addDrawingLayers(map);
 
     let lastScreen: { x: number; y: number } | null = null;
-    type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
+    let lastPointer: ClientPoint | null = null;
+    const onPointer = (e: globalThis.PointerEvent) => {
+      lastPointer = { clientX: e.clientX, clientY: e.clientY };
+    };
+    type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number; clientX?: number; clientY?: number } };
+    const penAt = (e: PointerEvent) => {
+      const o = e.originalEvent;
+      return penSample(map, subPixel(e.point, o && o.clientX !== undefined && o.clientY !== undefined ? { clientX: o.clientX, clientY: o.clientY } : undefined, lastPointer));
+    };
     const snapFor = (s: Extract<SketchState, { kind: 'drawing' }>, e: PointerEvent, closing: boolean): OrthoSnap =>
       orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
     const onClick = (e: PointerEvent) => {
@@ -87,13 +95,13 @@ export function useSketch(
       const s = stateRef.current;
       if (s.kind === 'drawing' && s.mode === 'box' && s.box) {
         lastScreen = e.point;
-        penRef.current = { ...penRef.current, upright: [penSample(map, e.point)], phase: 'upright' };
+        penRef.current = { ...penRef.current, upright: [penAt(e)], phase: 'upright' };
         return;
       }
       if (s.kind !== 'idle' || (s.mode !== 'freehand' && s.mode !== 'box')) return;
       if (s.mode === 'box') {
         if (!isTilted(map.getPitch())) return;
-        penRef.current = { ground: [penSample(map, e.point)], upright: [], phase: 'ground' };
+        penRef.current = { ground: [penAt(e)], upright: [], phase: 'ground' };
       }
       lastScreen = e.point;
       dispatch({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
@@ -110,12 +118,12 @@ export function useSketch(
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
       lastScreen = e.point;
       if (s.mode === 'box' && pen.phase === 'upright') {
-        pen.upright.push(penSample(map, e.point));
+        pen.upright.push(penAt(e));
         const view = s.box ? boxView(map) : null;
         showUpright(map, pen.upright.map((p) => p.screen), view && s.box ? liveBoxHeight(s.box.footprint, pen.upright, view) : null);
         return;
       }
-      if (s.mode === 'box') pen.ground.push(penSample(map, e.point));
+      if (s.mode === 'box') pen.ground.push(penAt(e));
       dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
@@ -152,6 +160,8 @@ export function useSketch(
     pullRef.current = pull;
     const detachMassView = attachMassView(map);
 
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('pointermove', onPointer, true);
     map.on('click', onClick);
     map.on('mousedown', onMouseDown);
     map.on('mousemove', onMouseMove);
@@ -161,6 +171,8 @@ export function useSketch(
       pull.detach();
       detachMassView();
       pullRef.current = null;
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('pointermove', onPointer, true);
       map.off('click', onClick);
       map.off('mousedown', onMouseDown);
       map.off('mousemove', onMouseMove);

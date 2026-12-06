@@ -344,6 +344,27 @@ describe('recogniseBox', () => {
   });
 });
 
+describe('upright top precision', () => {
+  it('a top floored to whole pixels, as Chrome mouse events give it, reads high; the sub-pixel top does not', () => {
+    const rand = rng(77);
+    const between = (a: number, b: number) => a + (b - a) * rand();
+    const floored: number[] = [];
+    const exact: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const s = scene({ altitudeM: between(150, 250), pitchDeg: between(45, 62), bearingDeg: between(0, 360) });
+      const ring = rectAt(s.lookAtM, 10, 14);
+      const top = s.screenOf(ring[0], 10);
+      const base = s.screenOf(ring[0]);
+      const read = (t: ScreenPx) => (recogniseBox(loopStroke(s, ring), uprightStroke(s, base, t), s.view) as BoxRead).heightM;
+      floored.push(read({ x: Math.floor(top.x), y: Math.floor(top.y) }) / 10 - 1);
+      exact.push(read(top) / 10 - 1);
+    }
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    expect(mean(floored)).toBeGreaterThan(0.002);
+    expect(Math.max(...exact.map(Math.abs))).toBeLessThan(0.001);
+  });
+});
+
 function rotateRing(pts: Metres[], about: Metres, deg: number): Metres[] {
   const r = deg * RAD;
   return pts.map(([x, y]) => [about[0] + (x - about[0]) * Math.cos(r) - (y - about[1]) * Math.sin(r), about[1] + (x - about[0]) * Math.sin(r) + (y - about[1]) * Math.cos(r)]);
