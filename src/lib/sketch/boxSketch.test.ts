@@ -9,6 +9,7 @@ import {
   formatUprightPill,
   heightFromUpright,
   liveBoxHeight,
+  liveBoxMass,
   recogniseBox,
   type BoxCamera,
   type BoxRead,
@@ -492,5 +493,21 @@ describe('one number per dimension', () => {
     const texts = edgeLabels(ring, null, true).map((l) => l.text);
     expect(`${dims.widthM.toFixed(1)} m`).toBe(texts[0]);
     expect(`${dims.lengthM.toFixed(1)} m`).toBe(texts[1]);
+  });
+});
+
+describe('liveBoxMass', () => {
+  const ring: Position[] = [[144.9, -37.8], [144.9001, -37.8], [144.9001, -37.8001], [144.9, -37.8001]];
+
+  it('predicts the box the upright is drawing: the footprint at the read height, in the same storeys as the height pill', () => {
+    expect(liveBoxMass(ring, 10)).toEqual({ rings: [ring], storeys: 3, floorHeightM: 3.3 });
+    expect(formatUprightPill(10)).toBe('9.9 m \u00b7 3 storeys');
+  });
+
+  it('shows nothing while the height is unread or out of range', () => {
+    expect(liveBoxMass(ring, null)).toBeNull();
+    expect(liveBoxMass(ring, BOX_MIN_HEIGHT_M * 0.5)).toBeNull();
+    expect(liveBoxMass(ring, BOX_MAX_HEIGHT_M * 1.5)).toBeNull();
+    expect(liveBoxMass(ring.slice(0, 2), 10)).toBeNull();
   });
 });

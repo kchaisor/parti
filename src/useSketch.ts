@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
-import { recogniseBox, liveBoxHeight, type PenStroke } from './lib/sketch/boxSketch';
+import { recogniseBox, liveBoxHeight, liveBoxMass, type PenStroke } from './lib/sketch/boxSketch';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { backspaceUndoes, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
@@ -89,6 +89,7 @@ export function useSketch(
     const resetPen = () => {
       penRef.current = emptyPen();
       hideUpright(map);
+      setMassData(map, null, 0, 0);
     };
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent)) return;
@@ -120,7 +121,10 @@ export function useSketch(
       if (s.mode === 'box' && pen.phase === 'upright') {
         pen.upright.push(penAt(e));
         const view = s.box ? boxView(map) : null;
-        showUpright(map, pen.upright.map((p) => p.screen), view && s.box ? liveBoxHeight(s.box.footprint, pen.upright, view) : null);
+        const heightM = view && s.box ? liveBoxHeight(s.box.footprint, pen.upright, view) : null;
+        showUpright(map, pen.upright.map((p) => p.screen), heightM);
+        const ghost = s.box ? liveBoxMass(s.box.footprint, heightM) : null;
+        setMassData(map, ghost?.rings ?? null, ghost?.storeys ?? 0, ghost?.floorHeightM ?? 0);
         return;
       }
       if (s.mode === 'box') pen.ground.push(penAt(e));
@@ -133,6 +137,7 @@ export function useSketch(
       if (s.kind === 'drawing' && s.mode === 'box' && pen.phase === 'upright') {
         const upright = pen.upright;
         hideUpright(map);
+        setMassData(map, null, 0, 0);
         penRef.current = { ...pen, upright: [], phase: null };
         if (upright.length < 2) return;
         const view = boxView(map);
@@ -189,6 +194,7 @@ export function useSketch(
     if (!(state.kind === 'drawing' && state.mode === 'box')) {
       penRef.current = emptyPen();
       hideUpright(map);
+      setMassData(map, null, 0, 0);
     } else if (state.box && penRef.current.ground.length === 0 && retryGroundRef.current) {
       penRef.current = penForRetry(retryGroundRef.current);
     }

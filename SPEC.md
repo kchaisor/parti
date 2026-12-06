@@ -122,6 +122,7 @@ Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Pa
 - Parti recognises it as a box, squares the footprint with the existing rectangle and parallel snapping, reads the height from the upright stroke against the map scale, and builds the mass.
 - When unsure, Parti asks "Box, W × L × H?" before building it.
 - The result is a normal confirmed outline plus height, so Draft B push/pull, corner and hinge edits work on it.
+- While the upright stroke is drawn, a live box rises from the footprint at the height read so far, in the storeys it will build (Kelvin, 6 Dec: the sketch should predict the 3D shape, not stay on the ground).
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

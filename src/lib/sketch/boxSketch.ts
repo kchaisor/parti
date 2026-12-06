@@ -206,6 +206,17 @@ export function liveBoxHeight(footprint: Position[], upright: PenStroke, view: B
   return heightFromUpright(footprint[near.index], top, view.camera);
 }
 
+export interface LiveBoxMass {
+  rings: Position[][];
+  storeys: number;
+  floorHeightM: number;
+}
+
+export function liveBoxMass(footprint: Position[], heightM: number | null, floorHeightM: number = DEFAULT_FLOOR_HEIGHT_M): LiveBoxMass | null {
+  if (heightM === null || heightM < BOX_MIN_HEIGHT_M || heightM > BOX_MAX_HEIGHT_M || footprint.length < 3) return null;
+  return { rings: [footprint], ...boxStoreys(heightM, floorHeightM) };
+}
+
 export function boxVerdict(r: BoxRecognition): BoxVerdict {
   if (r.kind === 'notBox' || r.confidence < BOX_MIN_CONFIDENCE_FRACTION) return 'reject';
   return r.confidence < BOX_AUTO_CONFIDENCE_FRACTION ? 'ask' : 'accept';
