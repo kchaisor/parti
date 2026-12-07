@@ -21,13 +21,16 @@ export interface ClientPoint {
   clientY: number;
 }
 
-// Chrome floors MouseEvent client coordinates to whole pixels; the PointerEvent fired just before keeps the fraction.
-export function subPixel(point: ScreenPx, mouse: ClientPoint | undefined, pointer: ClientPoint | null): ScreenPx {
-  if (!mouse || !pointer) return point;
-  const dx = pointer.clientX - mouse.clientX;
-  const dy = pointer.clientY - mouse.clientY;
-  return dx >= 0 && dx < 1 && dy >= 0 && dy < 1 ? { x: point.x + dx, y: point.y + dy } : point;
+export interface PenEvent extends ClientPoint {
+  getCoalescedEvents?: () => ClientPoint[];
 }
+
+export function pointerPoints(e: PenEvent, rect: { left: number; top: number }): ScreenPx[] {
+  const coalesced = e.getCoalescedEvents?.() ?? [];
+  return (coalesced.length ? coalesced : [e]).map((p) => ({ x: p.clientX - rect.left, y: p.clientY - rect.top }));
+}
+
+export const sketchTouchAction = (drawsByDrag: boolean): string => (drawsByDrag ? 'none' : '');
 
 export function boxView(map: MapLibreMap): BoxView | null {
   const centre = map.getCenter();

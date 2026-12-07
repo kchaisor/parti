@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
-import { boxView, emptyPen, groundAt, isTilted, penSample, subPixel } from './boxPen';
+import { boxView, emptyPen, groundAt, isTilted, penSample, pointerPoints, sketchTouchAction } from './boxPen';
 
 const HORIZON_Y = 100;
 function fakeMap(over: Record<string, unknown> = {}) {
@@ -64,21 +64,23 @@ describe('emptyPen', () => {
   });
 });
 
-describe('subPixel', () => {
-  const at = { x: 300, y: 400 };
+describe('pointerPoints', () => {
+  const rect = { left: 10, top: 20 };
 
-  it('adds back the fraction the floored mouse event lost, from the pointer event at the same spot', () => {
-    expect(subPixel(at, { clientX: 500, clientY: 600 }, { clientX: 500.7, clientY: 600.6 })).toEqual({ x: 300.7, y: 400.6 });
+  it('uses every coalesced sample a pen reports, in canvas pixels with their fractions', () => {
+    const e = { clientX: 60.5, clientY: 80.25, getCoalescedEvents: () => [{ clientX: 50.25, clientY: 70.5 }, { clientX: 60.5, clientY: 80.25 }] };
+    expect(pointerPoints(e, rect)).toEqual([{ x: 40.25, y: 50.5 }, { x: 50.5, y: 60.25 }]);
   });
 
-  it('keeps the mouse point when the last pointer event is from somewhere else or missing', () => {
-    expect(subPixel(at, { clientX: 500, clientY: 600 }, { clientX: 503.2, clientY: 600.5 })).toBe(at);
-    expect(subPixel(at, { clientX: 500, clientY: 600 }, { clientX: 499.6, clientY: 600.5 })).toBe(at);
-    expect(subPixel(at, { clientX: 500, clientY: 600 }, null)).toBe(at);
-    expect(subPixel(at, undefined, { clientX: 500.5, clientY: 600.5 })).toBe(at);
+  it('falls back to the event itself when the browser gives no coalesced samples', () => {
+    expect(pointerPoints({ clientX: 60.5, clientY: 80.25 }, rect)).toEqual([{ x: 50.5, y: 60.25 }]);
+    expect(pointerPoints({ clientX: 60.5, clientY: 80.25, getCoalescedEvents: () => [] }, rect)).toEqual([{ x: 50.5, y: 60.25 }]);
   });
+});
 
-  it('changes nothing when the mouse event already carries the fraction', () => {
-    expect(subPixel(at, { clientX: 500.4, clientY: 600.4 }, { clientX: 500.4, clientY: 600.4 })).toEqual(at);
+describe('sketchTouchAction', () => {
+  it('stops the browser panning on a pen or touch drag while a drag draws, and hands control back after', () => {
+    expect(sketchTouchAction(true)).toBe('none');
+    expect(sketchTouchAction(false)).toBe('');
   });
 });
