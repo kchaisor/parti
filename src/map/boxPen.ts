@@ -21,13 +21,22 @@ export interface ClientPoint {
   clientY: number;
 }
 
-export interface PenEvent extends ClientPoint {
-  getCoalescedEvents?: () => ClientPoint[];
+interface Contact {
+  buttons?: number;
+  pointerType?: string;
+  pressure?: number;
 }
+
+export interface PenEvent extends ClientPoint, Contact {
+  getCoalescedEvents?: () => (ClientPoint & Contact)[];
+}
+
+export const tipDown = (e: Contact): boolean =>
+  (e.buttons === undefined || (e.buttons & 1) === 1) && !(e.pointerType === 'pen' && e.pressure === 0);
 
 export function pointerPoints(e: PenEvent, rect: { left: number; top: number }): ScreenPx[] {
   const coalesced = e.getCoalescedEvents?.() ?? [];
-  return (coalesced.length ? coalesced : [e]).map((p) => ({ x: p.clientX - rect.left, y: p.clientY - rect.top }));
+  return (coalesced.length ? coalesced : [e]).filter(tipDown).map((p) => ({ x: p.clientX - rect.left, y: p.clientY - rect.top }));
 }
 
 export const sketchTouchAction = (drawsByDrag: boolean): string => (drawsByDrag ? 'none' : '');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
-import { boxView, emptyPen, groundAt, isTilted, penSample, pointerPoints, sketchTouchAction } from './boxPen';
+import { boxView, emptyPen, groundAt, isTilted, penSample, pointerPoints, sketchTouchAction, tipDown } from './boxPen';
 
 const HORIZON_Y = 100;
 function fakeMap(over: Record<string, unknown> = {}) {
@@ -75,6 +75,27 @@ describe('pointerPoints', () => {
   it('falls back to the event itself when the browser gives no coalesced samples', () => {
     expect(pointerPoints({ clientX: 60.5, clientY: 80.25 }, rect)).toEqual([{ x: 50.5, y: 60.25 }]);
     expect(pointerPoints({ clientX: 60.5, clientY: 80.25, getCoalescedEvents: () => [] }, rect)).toEqual([{ x: 50.5, y: 60.25 }]);
+  });
+});
+
+describe('tipDown', () => {
+  it('a pen hovering after lift-off (no button held) is not drawing; pressed or unknown is', () => {
+    expect(tipDown({ buttons: 0 })).toBe(false);
+    expect(tipDown({ buttons: 2 })).toBe(false);
+    expect(tipDown({ buttons: 1 })).toBe(true);
+    expect(tipDown({ buttons: 3 })).toBe(true);
+    expect(tipDown({})).toBe(true);
+  });
+
+  it('a pen with no pressure has left the tablet, even if the browser still reports the tip button', () => {
+    expect(tipDown({ buttons: 1, pointerType: 'pen', pressure: 0 })).toBe(false);
+    expect(tipDown({ buttons: 1, pointerType: 'pen', pressure: 0.4 })).toBe(true);
+    expect(tipDown({ buttons: 1, pointerType: 'mouse', pressure: 0 })).toBe(true);
+  });
+
+  it('pointerPoints drops hover samples, so a stroke never jumps to where the pen hovers next', () => {
+    const e = { clientX: 900, clientY: 900, buttons: 1, getCoalescedEvents: () => [{ clientX: 60, clientY: 80, buttons: 1 }, { clientX: 900, clientY: 900, buttons: 1, pointerType: 'pen', pressure: 0 }] };
+    expect(pointerPoints(e, { left: 0, top: 0 })).toEqual([{ x: 60, y: 80 }]);
   });
 });
 

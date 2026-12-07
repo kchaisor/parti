@@ -19,7 +19,7 @@ import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
 import { hideUpright, showUpright } from './map/boxOverlay';
 import { hiddenFor } from './map/hidden';
-import { boxView, emptyPen, isTilted, penSample, pointerPoints, sketchTouchAction, type PenState } from './map/boxPen';
+import { boxView, emptyPen, isTilted, penSample, pointerPoints, sketchTouchAction, tipDown, type PenState } from './map/boxPen';
 
 function showPrediction(map: MapLibreMap, strokes: CapturedStroke[], ink: ScreenPx[][]): void {
   const mass = strokes.length ? interpretSketch(strokes) : null;
@@ -132,6 +132,7 @@ export function useSketch(
       const s = stateRef.current;
       const pen = penRef.current;
       if (e.pointerId !== penId || !inSketch3d(s) || pen.phase !== 'ground') return;
+      if (!tipDown(e)) return endStroke(true);
       for (const p of pointerPoints(e, container.getBoundingClientRect())) {
         if (lastScreen && Math.hypot(p.x - lastScreen.x, p.y - lastScreen.y) < MIN_STROKE_STEP_PX) continue;
         lastScreen = p;
@@ -143,14 +144,18 @@ export function useSketch(
       showPrediction(map, live ? [...done, live] : done, [...inkRef.current, pen.ground.map((q) => q.screen)]);
     };
     const onPenUp = (e: globalThis.PointerEvent) => {
-      if (e.pointerId !== penId) return;
+      if (e.pointerId === penId) endStroke(e.type !== 'pointercancel');
+    };
+    const endStroke = (keep: boolean) => {
+      const id = penId;
       penId = null;
+      if (id !== null && container.hasPointerCapture?.(id)) container.releasePointerCapture(id);
       const s = stateRef.current;
       const pen = penRef.current;
       penRef.current = emptyPen();
       if (!inSketch3d(s) || pen.phase !== 'ground') return;
       const view = boxView(map);
-      const stroke = e.type === 'pointerup' && view ? captureStroke(pen.ground, view) : null;
+      const stroke = keep && view ? captureStroke(pen.ground, view) : null;
       if (!stroke) {
         showPrediction(map, s.kind === 'drawing' ? (s.strokes ?? []) : [], inkRef.current);
         return;
@@ -186,6 +191,7 @@ export function useSketch(
     container.addEventListener('pointermove', onPenMove);
     container.addEventListener('pointerup', onPenUp);
     container.addEventListener('pointercancel', onPenUp);
+    container.addEventListener('lostpointercapture', onPenUp);
     map.on('click', onClick);
     map.on('mousedown', onMouseDown);
     map.on('mousemove', onMouseMove);
@@ -199,6 +205,7 @@ export function useSketch(
       container.removeEventListener('pointermove', onPenMove);
       container.removeEventListener('pointerup', onPenUp);
       container.removeEventListener('pointercancel', onPenUp);
+      container.removeEventListener('lostpointercapture', onPenUp);
       map.off('click', onClick);
       map.off('mousedown', onMouseDown);
       map.off('mousemove', onMouseMove);
