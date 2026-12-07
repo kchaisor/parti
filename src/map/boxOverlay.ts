@@ -12,6 +12,7 @@ interface Parts {
   svg: SVGSVGElement;
   casing: SVGPolylineElement;
   line: SVGPolylineElement;
+  earlier: SVGPathElement;
   pill: HTMLElement;
 }
 
@@ -33,16 +34,18 @@ function create(map: MapLibreMap): Parts {
   Object.assign(svg.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' });
   const casing = polyline(BOX_STYLE.uprightCasingWidth, BOX_COLOURS.uprightCasing);
   const line = polyline(BOX_STYLE.uprightWidth, BOX_COLOURS.uprightLine);
-  svg.append(casing, line);
+  const earlier = document.createElementNS(SVG_NS, 'path');
+  for (const [k, v] of Object.entries({ fill: 'none', stroke: BOX_COLOURS.uprightLine, 'stroke-width': String(BOX_STYLE.uprightWidth), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) earlier.setAttribute(k, v);
+  svg.append(earlier, casing, line);
   const heightPill = pill(UPRIGHT_HEIGHT_TESTID, BOX_COLOURS.heightPillBackground);
   heightPill.style.color = EDGE_HIGHLIGHT_COLOURS.pillText;
   heightPill.style.display = 'none';
   const container = map.getCanvasContainer();
   container.append(svg, heightPill);
-  return { svg, casing, line, pill: heightPill };
+  return { svg, casing, line, earlier, pill: heightPill };
 }
 
-export function showUpright(map: MapLibreMap, stroke: ScreenPx[], heightM: number | null): void {
+export function showUpright(map: MapLibreMap, stroke: ScreenPx[], heightM: number | null, earlier: ScreenPx[][] = []): void {
   let parts = overlays.get(map);
   if (!parts) {
     parts = create(map);
@@ -51,6 +54,7 @@ export function showUpright(map: MapLibreMap, stroke: ScreenPx[], heightM: numbe
   const points = stroke.map((p) => `${p.x},${p.y}`).join(' ');
   parts.casing.setAttribute('points', points);
   parts.line.setAttribute('points', points);
+  parts.earlier.setAttribute('d', earlier.filter((s) => s.length).map((s) => `M${s.map((p) => `${p.x},${p.y}`).join('L')}`).join(''));
   const top = stroke[stroke.length - 1];
   if (heightM === null || !top) {
     parts.pill.style.display = 'none';

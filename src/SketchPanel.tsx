@@ -6,8 +6,9 @@ import { formatEdgeM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { BOX_GROUND_HINT, BOX_HEIGHT_NOTE, BOX_STEP_1, BOX_STEP_2, BOX_TILT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { SKETCH3D_HINT, sketchStrokesNote, BOX_HEIGHT_NOTE, BOX_STEP_1, BOX_STEP_2, BOX_TILT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import { boxDimensions, formatBoxPrompt } from './lib/sketch/boxSketch';
+import { interpretSketch } from './lib/sketch/sketch3d';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -26,8 +27,10 @@ interface Props {
 const MODES: { id: DrawMode; label: string }[] = [
   { id: 'polyline', label: 'Polyline' },
   { id: 'freehand', label: 'Freehand' },
-  { id: 'box', label: '3D box' },
+  { id: 'box', label: '3D sketch' },
 ];
+
+const modeLabel = (mode: DrawMode) => (mode === 'box' ? '3D sketch' : mode);
 
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
@@ -35,6 +38,7 @@ const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes, tilted }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
+  const sketchMass = state.kind === 'drawing' && state.strokes ? interpretSketch(state.strokes) : null;
 
   return (
     <section className="sketch" aria-label="Sketch">
@@ -110,7 +114,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
                 ? 'Click corners on the lot. Click the first point or press Close outline to finish. Esc cancels.'
                 : state.mode === 'freehand'
                   ? 'Press, drag around the building, release. The stroke is simplified to corners when you release.'
-                  : BOX_GROUND_HINT}
+                  : SKETCH3D_HINT}
             </p>
           )}
           {state.notice && <p className="error">{state.notice}</p>}
@@ -119,10 +123,10 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
 
       {state.kind === 'drawing' && (
         <>
-          <h3>Drawing ({state.mode})</h3>
+          <h3>Drawing ({modeLabel(state.mode)})</h3>
           {state.mode === 'box' && (
             <p className="box-step" data-testid="box-hint">
-              {state.box ? BOX_STEP_2 : BOX_STEP_1}
+              {state.strokes ? sketchStrokesNote(state.strokes.length, sketchMass?.heightM != null) : state.box ? BOX_STEP_2 : BOX_STEP_1}
             </p>
           )}
           <div className="row">
@@ -133,6 +137,16 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
                 </button>
                 <button type="button" className="primary" data-testid="close-outline" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
                   Close outline
+                </button>
+              </>
+            )}
+            {state.mode === 'box' && state.strokes && (
+              <>
+                <button type="button" data-testid="undo-stroke" title="Undo last stroke (Backspace)" onClick={() => dispatch({ type: 'sketchUndoStroke' })}>
+                  Undo stroke
+                </button>
+                <button type="button" className="primary" data-testid="sketch-build" disabled={!sketchMass} onClick={() => dispatch({ type: 'sketchBuild' })}>
+                  {sketchMass?.heightM != null ? 'Build mass' : 'Use outline'}
                 </button>
               </>
             )}
@@ -152,7 +166,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
       {state.kind === 'closed' && (
         <>
           <div className="outline-head">
-            <h3>Outline ({state.mode})</h3>
+            <h3>Outline ({modeLabel(state.mode)})</h3>
             {state.snap && (
               <p className="snap-line">
                 <span data-testid="snap-note">{snapNote(state.snap.kind)}</span>

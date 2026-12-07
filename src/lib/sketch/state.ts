@@ -1,5 +1,5 @@
 import type { PolygonGeometry, Position } from '../geo';
-import { boxDimensions, boxRejectNotice, boxRetryable, boxVerdict, type BoxRecognition } from './boxSketch';
+import { boxDimensions, boxStoreys, boxRejectNotice, boxRetryable, boxVerdict, type BoxRecognition } from './boxSketch';
 import { findBuildingType } from './buildingTypes';
 import { DEFAULT_FLOOR_HEIGHT_M, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
@@ -7,6 +7,8 @@ import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge,
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 import { snapRingToOwnTenths, snapRingToStoredLengths } from './snapRing';
+import { interpretSketch, type CapturedStroke } from './sketch3d';
+import { ringEdgeLengthM } from './edgeLabels';
 
 export type DrawMode = 'polyline' | 'freehand' | 'box';
 
@@ -33,7 +35,7 @@ export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
   | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean }
-  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; box?: BoxFootprint; changingType?: boolean }
+  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; box?: BoxFootprint; strokes?: CapturedStroke[]; changingType?: boolean }
   | {
       kind: 'closed';
       buildingType: string;
@@ -82,6 +84,9 @@ export type SketchAction =
   | { type: 'boxDecline' }
   | { type: 'boxRetry' }
   | { type: 'boxSkipHeight' }
+  | { type: 'sketchStroke'; stroke: CapturedStroke }
+  | { type: 'sketchUndoStroke' }
+  | { type: 'sketchBuild' }
   | { type: 'setStoreys'; value: number }
   | { type: 'setFloorHeight'; value: number }
   | { type: 'setTrim'; trim: boolean }
@@ -244,6 +249,26 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'closed' || !state.box?.pending) return state;
       const { box: _box, ...rest } = state;
       return { ...rest, suggestions: { ...defaultSuggestions(), trim: state.suggestions.trim } };
+    }
+    case 'sketchStroke':
+      if (state.kind === 'idle' && state.mode === 'box') return { kind: 'drawing', buildingType: state.buildingType, mode: 'box', points: [], strokes: [action.stroke], ...pickerOf(state) };
+      return state.kind === 'drawing' && state.mode === 'box' && state.strokes ? { ...state, strokes: [...state.strokes, action.stroke] } : state;
+    case 'sketchUndoStroke':
+      if (state.kind !== 'drawing' || state.mode !== 'box' || !state.strokes) return state;
+      return state.strokes.length > 1 ? { ...state, strokes: state.strokes.slice(0, -1) } : idleFrom(state);
+    case 'sketchBuild': {
+      if (state.kind !== 'drawing' || state.mode !== 'box' || !state.strokes) return state;
+      const mass = interpretSketch(state.strokes);
+      if (!mass) return state;
+      const outline = { ring: mass.ring, ...(mass.snap ? { snap: mass.snap } : {}) };
+      if (mass.heightM === null) return closedOutline(state, 'box', outline);
+      const { storeys, floorHeightM } = boxStoreys(mass.heightM, DEFAULT_FLOOR_HEIGHT_M);
+      return {
+        ...(closedOutline(state, 'box', outline) as Closed),
+        suggestions: { ...defaultSuggestions(), storeys, floorHeightM, edited: { storeys: true, floorHeightM: true } },
+        confirmed: true,
+        box: { heightM: mass.heightM, widthM: ringEdgeLengthM(mass.ring, 0), lengthM: ringEdgeLengthM(mass.ring, 1), confidence: 1, pending: false },
+      };
     }
     case 'boxSkipHeight':
       return state.kind === 'drawing' && state.mode === 'box' && state.box ? closedOutline(state, 'box', { ring: state.box.footprint, ...(state.box.snap ? { snap: state.box.snap } : {}) }) : state;

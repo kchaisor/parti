@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
-import { recogniseBox, liveBoxHeight, liveBoxMass, type PenStroke } from './lib/sketch/boxSketch';
+import { boxStoreys, type ScreenPx } from './lib/sketch/boxSketch';
+import { captureStroke, interpretSketch, type CapturedStroke } from './lib/sketch/sketch3d';
+import { DEFAULT_FLOOR_HEIGHT_M } from './lib/sketch/mass';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
-import { backspaceUndoes, isPrimaryButton } from './lib/sketch/keys';
+import { backspaceUndoes, isPrimaryButton, isTextEntry } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
@@ -17,7 +19,15 @@ import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
 import { hideUpright, showUpright } from './map/boxOverlay';
 import { hiddenFor } from './map/hidden';
-import { boxView, emptyPen, isTilted, penForRetry, penSample, subPixel, type ClientPoint, type PenState } from './map/boxPen';
+import { boxView, emptyPen, isTilted, penSample, subPixel, type ClientPoint, type PenState } from './map/boxPen';
+
+function showPrediction(map: MapLibreMap, strokes: CapturedStroke[], ink: ScreenPx[][]): void {
+  const mass = strokes.length ? interpretSketch(strokes) : null;
+  showUpright(map, ink[ink.length - 1] ?? [], mass?.heightM ?? null, ink.slice(0, -1));
+  if (!mass?.heightM) return setMassData(map, null, 0, 0);
+  const { storeys, floorHeightM } = boxStoreys(mass.heightM, DEFAULT_FLOOR_HEIGHT_M);
+  setMassData(map, [mass.ring], storeys, floorHeightM);
+}
 
 const MIN_STROKE_STEP_PX = 2;
 
@@ -48,7 +58,7 @@ export function useSketch(
   const liveRef = useRef<OrthoSnap | null>(null);
   const pullRef = useRef<PullEdgeHandle | null>(null);
   const penRef = useRef<PenState>(emptyPen());
-  const retryGroundRef = useRef<PenStroke | null>(null);
+  const inkRef = useRef<ScreenPx[][]>([]);
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
@@ -94,63 +104,68 @@ export function useSketch(
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent)) return;
       const s = stateRef.current;
-      if (s.kind === 'drawing' && s.mode === 'box' && s.box) {
+      if ((s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'box') {
+        if (!isTilted(map.getPitch())) return;
         lastScreen = e.point;
-        penRef.current = { ...penRef.current, upright: [penAt(e)], phase: 'upright' };
+        penRef.current = { ground: [penAt(e)], upright: [], phase: 'ground' };
         return;
       }
-      if (s.kind !== 'idle' || (s.mode !== 'freehand' && s.mode !== 'box')) return;
-      if (s.mode === 'box') {
-        if (!isTilted(map.getPitch())) return;
-        penRef.current = { ground: [penAt(e)], upright: [], phase: 'ground' };
-      }
+      if (s.kind !== 'idle' || s.mode !== 'freehand') return;
       lastScreen = e.point;
       dispatch({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseMove = (e: PointerEvent) => {
       const s = stateRef.current;
+      if ((s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'box') {
+        const pen = penRef.current;
+        if (pen.phase !== 'ground') return;
+        if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
+        lastScreen = e.point;
+        pen.ground.push(penAt(e));
+        const view = boxView(map);
+        const live = view ? captureStroke(pen.ground, view) : null;
+        const done = s.kind === 'drawing' ? (s.strokes ?? []) : [];
+        showPrediction(map, live ? [...done, live] : done, [...inkRef.current, pen.ground.map((p) => p.screen)]);
+        return;
+      }
       if (s.kind !== 'drawing') return;
       if (s.mode === 'polyline') {
         setCursor(snapFor(s, e, s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)));
         return;
       }
-      const pen = penRef.current;
-      if (s.mode === 'box' && pen.phase === null) return;
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
       lastScreen = e.point;
-      if (s.mode === 'box' && pen.phase === 'upright') {
-        pen.upright.push(penAt(e));
-        const view = s.box ? boxView(map) : null;
-        const heightM = view && s.box ? liveBoxHeight(s.box.footprint, pen.upright, view) : null;
-        showUpright(map, pen.upright.map((p) => p.screen), heightM);
-        const ghost = s.box ? liveBoxMass(s.box.footprint, heightM) : null;
-        setMassData(map, ghost?.rings ?? null, ghost?.storeys ?? 0, ghost?.floorHeightM ?? 0);
-        return;
-      }
-      if (s.mode === 'box') pen.ground.push(penAt(e));
       dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
       if (!isPrimaryButton(e)) return;
       const s = stateRef.current;
       const pen = penRef.current;
-      if (s.kind === 'drawing' && s.mode === 'box' && pen.phase === 'upright') {
-        const upright = pen.upright;
-        hideUpright(map);
-        setMassData(map, null, 0, 0);
-        penRef.current = { ...pen, upright: [], phase: null };
-        if (upright.length < 2) return;
+      if ((s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'box') {
+        if (pen.phase !== 'ground') return;
+        penRef.current = emptyPen();
         const view = boxView(map);
-        const recognition = view ? recogniseBox(pen.ground, upright, view) : { kind: 'notBox' as const, reason: 'no-camera' as const };
-        retryGroundRef.current = pen.ground;
-        dispatch({ type: 'boxRead', recognition, fallback: pen.ground.flatMap((p) => (p.ground ? [p.ground] : [])) });
+        const stroke = view ? captureStroke(pen.ground, view) : null;
+        if (!stroke) {
+          showPrediction(map, s.kind === 'drawing' ? (s.strokes ?? []) : [], inkRef.current);
+          return;
+        }
+        inkRef.current = [...inkRef.current, pen.ground.map((p) => p.screen)];
+        dispatch({ type: 'sketchStroke', stroke });
         return;
       }
-      if ((s.kind === 'drawing' || s.kind === 'idle') && s.mode === 'box' && pen.phase !== 'ground') return;
-      penRef.current = { ...pen, phase: null };
-      dispatch({ type: 'strokeEnd' });
+      if (s.kind === 'drawing' && s.mode === 'freehand') dispatch({ type: 'strokeEnd' });
     };
     const onKey = (e: KeyboardEvent) => {
+      const k = stateRef.current;
+      if (k.kind === 'drawing' && k.mode === 'box' && !isTextEntry(e.target as HTMLElement | null)) {
+        if (e.key === 'Enter') dispatch({ type: 'sketchBuild' });
+        if (e.key === 'Backspace') {
+          e.preventDefault();
+          inkRef.current = inkRef.current.slice(0, -1);
+          dispatch({ type: 'sketchUndoStroke' });
+        }
+      }
       if (e.key === 'Escape') {
         resetPen();
         dispatch({ type: 'cancel' });
@@ -191,12 +206,12 @@ export function useSketch(
     if (!map || !mapReady) return;
     const sketching = isSketching(state);
     syncDragPan(map, state);
-    if (!(state.kind === 'drawing' && state.mode === 'box')) {
+    if (state.kind === 'drawing' && state.mode === 'box') {
+      showPrediction(map, state.strokes ?? [], inkRef.current);
+    } else {
       penRef.current = emptyPen();
+      inkRef.current = [];
       hideUpright(map);
-      setMassData(map, null, 0, 0);
-    } else if (state.box && penRef.current.ground.length === 0 && retryGroundRef.current) {
-      penRef.current = penForRetry(retryGroundRef.current);
     }
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
@@ -215,11 +230,18 @@ export function useSketch(
       pullRef.current?.sync();
     };
     const resync = () => syncDragPan(map, stateRef.current);
+    const dropInk = () => {
+      if (penRef.current.phase || !inkRef.current.length) return;
+      inkRef.current = [];
+      hideUpright(map);
+    };
     map.on('move', relabel);
     map.on('pitch', resync);
+    map.on('movestart', dropInk);
     return () => {
       map.off('move', relabel);
       map.off('pitch', resync);
+      map.off('movestart', dropInk);
     };
   }, [mapRef, mapReady]);
 
@@ -255,7 +277,7 @@ export function useSketch(
     if (!map || !mapReady) return;
     if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM, !!state.box);
-    } else {
+    } else if (!(state.kind === 'drawing' && state.mode === 'box')) {
       setMassData(map, null, 0, 0);
     }
   }, [mapRef, mapReady, state, footprint]);

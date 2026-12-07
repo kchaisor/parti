@@ -123,6 +123,8 @@ Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Pa
 - When unsure, Parti asks "Box, W × L × H?" before building it.
 - The result is a normal confirmed outline plus height, so Draft B push/pull, corner and hinge edits work on it.
 - While the upright stroke is drawn, a live box rises from the footprint at the height read so far, in the storeys it will build (Kelvin, 6 Dec: the sketch should predict the 3D shape, not stay on the ground).
+- 3D sketch, not only boxes (Kelvin, 7 Dec: "it should be able to form into any polygonal shapes"; lines must not all land on the ground). Any number of strokes, in any order, from any viewpoint: strokes along the local vertical set the height; every other line is read as a ground or top edge, whichever lines up with the uprights. The outline comes from a closed loop if one is drawn, otherwise from all edges. The live mass updates while drawing; Enter or Build mass builds it, Backspace undoes a stroke. With no upright, Use outline gives a plain outline.
+- More room to look around: the map tilts up to 85 degrees; right-drag orbits around the point under the cursor.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

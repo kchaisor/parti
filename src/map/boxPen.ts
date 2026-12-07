@@ -58,4 +58,3 @@ export interface PenState {
 
 export const emptyPen = (): PenState => ({ ground: [], upright: [], phase: null });
 
-export const penForRetry = (ground: PenStroke): PenState => ({ ground, upright: [], phase: null });

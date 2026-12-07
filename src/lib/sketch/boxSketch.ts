@@ -120,7 +120,7 @@ function isRectangle(ring: Position[]): boolean {
   return sides && square;
 }
 
-function expectedUprightDirection(corner: Position, view: BoxView): ScreenPx | null {
+export function expectedUprightDirection(corner: Position, view: BoxView): ScreenPx | null {
   const { camera } = view;
   const { project, unproject } = localProjector(camera.ground);
   const [px, py] = project(corner);

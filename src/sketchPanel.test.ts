@@ -3,6 +3,8 @@ import { CONFIRM_BUILDS } from './theme';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
+import { captureStroke, type CapturedStroke } from './lib/sketch/sketch3d';
+import { scene } from './lib/sketch/testScene';
 import { describe, expect, it } from 'vitest';
 import { CodesNote } from './CodesNote';
 import { SetbackFlagView, SketchPanel } from './SketchPanel';
@@ -501,27 +503,27 @@ describe('3D box mode panel', () => {
     ({ kind: 'closed', buildingType: TYPE, mode: 'box', ring, suggestions: { ...defaultSuggestions(), storeys: 3, floorHeightM: 3, edited: { storeys: true, floorHeightM: true } }, confirmed, ...(b ? { box: b } : {}) }) as SketchState;
   const fp = { kind: 'ok', areaM2: 200, untrimmedAreaM2: 200, trimmed: false, rings: [ring] } as Footprint;
 
-  it('adds a third radio, 3D box, after Polyline and Freehand', () => {
+  it('adds a third radio, 3D sketch, after Polyline and Freehand', () => {
     const html = boxPanel(idle('polyline'), true);
     const labels = [...html.matchAll(/role="radio"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(labels).toEqual(['Polyline', 'Freehand', '3D box']);
+    expect(labels).toEqual(['Polyline', 'Freehand', '3D sketch']);
     expect(html).not.toContain('disabled');
   });
 
-  it('disables 3D box with a short hint when the map is not tilted', () => {
+  it('disables 3D sketch with a short hint when the map is not tilted', () => {
     const html = boxPanel(idle('polyline'), false);
-    expect(html).toMatch(/role="radio"[^>]*disabled=""[^>]*>3D box</);
+    expect(html).toMatch(/role="radio"[^>]*disabled=""[^>]*>3D sketch</);
     expect(html.match(/disabled=""/g)).toHaveLength(1);
-    expect(html).toMatch(/data-testid="box-tilt-hint"[^>]*>Tilt the map to draw a box</);
+    expect(html).toMatch(/data-testid="box-tilt-hint"[^>]*>Tilt the map to sketch in 3D</);
     expect(boxPanel(idle('polyline'), true)).not.toContain('box-tilt-hint');
   });
 
   it('shows the tilt hint instead of the draw hint when the map is flattened while idle in box mode', () => {
     const flat = boxPanel(idle('box'), false);
-    expect(flat).toContain('Tilt the map to draw a box');
-    expect(flat).not.toContain('Draw round the ground corners');
+    expect(flat).toContain('Tilt the map to sketch in 3D');
+    expect(flat).not.toContain('Sketch the building in perspective');
     const tilted = boxPanel(idle('box'), true);
-    expect(tilted).toContain('Draw round the ground corners');
+    expect(tilted).toContain('Sketch the building in perspective');
     expect(tilted).not.toContain('Tilt the map');
   });
 
@@ -550,7 +552,7 @@ describe('3D box mode panel', () => {
     expect(html).toMatch(/data-testid="box-accept"[^>]*>Build box</);
     expect(html).toMatch(/data-testid="box-decline"[^>]*>Outline only</);
     expect(html.indexOf('box-ask')).toBeLessThan(html.indexOf('data-testid="measure"'));
-    expect(html.indexOf('Outline (box)')).toBeLessThan(html.indexOf('box-ask'));
+    expect(html.indexOf('Outline (3D sketch)')).toBeLessThan(html.indexOf('box-ask'));
   });
 
   it('the buttons dispatch boxAccept and boxDecline', () => {
@@ -670,5 +672,33 @@ describe('3D box mode panel', () => {
     expect(html.match(/class="primary"/g)).toHaveLength(1);
     expect(html).toMatch(/class="primary"[^>]*data-testid="box-accept"/);
     expect(html).not.toMatch(/data-testid="box-decline"[^>]*class="primary"|class="primary"[^>]*data-testid="box-decline"/);
+  });
+});
+
+describe('3D sketch strokes panel', () => {
+  const sc = scene({ altitudeM: 120, pitchDeg: 55, bearingDeg: 20 });
+  const at = ([x, y]: [number, number], z = 0) => sc.screenOf([sc.lookAtM[0] + x, sc.lookAtM[1] + y], z);
+  const stroke = (pts: { x: number; y: number }[]) =>
+    captureStroke(
+      pts.flatMap((p, i) => (i === 0 ? [p] : [...Array(20)].map((_, k) => ({ x: pts[i - 1].x + ((p.x - pts[i - 1].x) * (k + 1)) / 20, y: pts[i - 1].y + ((p.y - pts[i - 1].y) * (k + 1)) / 20 })))).map((s) => ({ screen: s, ground: sc.groundAt(s) })),
+      sc.view,
+    )!;
+  const corners: [number, number][] = [[-5, -7], [5, -7], [5, 7], [-5, 7], [-5, -7]];
+  const loop = stroke(corners.map((c) => at(c)));
+  const upright = stroke([at(corners[0]), at(corners[0], 9)]);
+  const panel = (strokes: CapturedStroke[]) =>
+    renderToString(createElement(SketchPanel, { state: { kind: 'drawing', buildingType: TYPE, mode: 'box', points: [], strokes } as SketchState, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {}, tilted: true }));
+
+  it('counts strokes, offers Undo stroke, and Build mass once a height is read', () => {
+    const html = panel([loop, upright]);
+    expect(html).toContain('2 strokes');
+    expect(html).toMatch(/data-testid="undo-stroke"[^>]*>Undo stroke</);
+    expect(html).toMatch(/data-testid="sketch-build"[^>]*>Build mass</);
+  });
+
+  it('without an upright it asks for one and offers the outline only', () => {
+    const html = panel([loop]);
+    expect(html).toContain('add an upright stroke for the height');
+    expect(html).toMatch(/data-testid="sketch-build"[^>]*>Use outline</);
   });
 });
