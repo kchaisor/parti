@@ -178,6 +178,12 @@ describe('sketch reducer', () => {
     expect(sketchReducer(sketchReducer(two, { type: 'sketchUndoStroke' }), { type: 'sketchUndoStroke' }).kind).toBe('idle');
   });
 
+  it('moving the pen or mouse between strokes never adds ground points (the stray line after lift-off)', () => {
+    const one = run({ type: 'sketchStroke', stroke: post });
+    const hovered = [[144.9, -37.8], [144.91, -37.81]].reduce((s, point) => sketchReducer(s, { type: 'strokeMove', point: point as [number, number] }), one);
+    expect(hovered).toBe(one);
+  });
+
   it('Build makes a confirmed mass at the sketched height, in storeys, that push/pull can edit', () => {
     const built = run({ type: 'sketchStroke', stroke: post }, { type: 'sketchStroke', stroke: loop }, { type: 'sketchBuild' });
     expect(built.kind).toBe('closed');

@@ -47,3 +47,4 @@ export const SKETCH3D_MIN_SEGMENT_PX = 12;
 export const SKETCH3D_VERTICAL_DEG = 12;
 export const SKETCH3D_CLOSED_PX = 24;
 export const SKETCH3D_CLOSED_FRACTION = 0.08;
+export const SKETCH3D_MAX_JUMP_PX = 80;

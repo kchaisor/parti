@@ -213,7 +213,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       }
       return state;
     case 'strokeMove':
-      return state.kind === 'drawing' && (state.mode === 'freehand' || (state.mode === 'box' && !state.box)) ? { ...state, points: [...state.points, action.point] } : state;
+      return state.kind === 'drawing' && (state.mode === 'freehand' || (state.mode === 'box' && !state.box && !state.strokes)) ? { ...state, points: [...state.points, action.point] } : state;
     case 'strokeEnd': {
       if (state.kind !== 'drawing' || (state.mode !== 'freehand' && state.mode !== 'box') || state.box) return state;
       const raw = outlineOf(state.points);

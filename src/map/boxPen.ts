@@ -2,8 +2,8 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { cameraOf } from '../lib/sketch/boxCamera';
 import type { BoxView, PenSample, PenStroke, ScreenPx } from '../lib/sketch/boxSketch';
-import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
-import { BOX_STYLE } from '../theme';
+import { BOX_MIN_PITCH_DEG, SKETCH3D_MAX_JUMP_PX } from '../lib/sketch/tolerances';
+import { BOX_STYLE, NOTICE_COLOURS } from '../theme';
 
 export const isTilted = (pitchDeg: number) => pitchDeg >= BOX_MIN_PITCH_DEG;
 
@@ -70,3 +70,34 @@ export interface PenState {
 
 export const emptyPen = (): PenState => ({ ground: [], upright: [], phase: null });
 
+
+export const jumpBreaks = (from: ScreenPx | null, to: ScreenPx): boolean => !!from && Math.hypot(to.x - from.x, to.y - from.y) > SKETCH3D_MAX_JUMP_PX;
+
+const PEN_DEBUG_LINES = 16;
+const PEN_DEBUG_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave', 'mousedown', 'mouseup'] as const;
+
+export function penDebugLine(e: { type: string; pointerType?: string; pointerId?: number; buttons?: number; pressure?: number }): string {
+  return [e.type, e.pointerType ?? 'mouse', `id ${e.pointerId ?? '-'}`, `buttons ${e.buttons ?? '-'}`, `pressure ${e.pressure === undefined ? '-' : e.pressure.toFixed(2)}`].join(' · ');
+}
+
+export function attachPenDebug(doc: Document, win: Window): () => void {
+  const box = doc.createElement('pre');
+  box.dataset.testid = 'pen-debug';
+  Object.assign(box.style, { position: 'fixed', right: '8px', bottom: '40px', margin: '0', padding: '8px 12px', font: '11px/1.4 monospace', color: NOTICE_COLOURS.text, background: NOTICE_COLOURS.background, borderLeft: `3px solid ${NOTICE_COLOURS.bar}`, pointerEvents: 'none', zIndex: '10' });
+  doc.body.append(box);
+  const lines: string[] = [];
+  let lastMove = '';
+  const log = (e: Event) => {
+    const line = penDebugLine(e as PointerEvent);
+    if (e.type === 'pointermove' && line === lastMove) return;
+    if (e.type === 'pointermove') lastMove = line;
+    lines.push(line);
+    if (lines.length > PEN_DEBUG_LINES) lines.shift();
+    box.textContent = lines.join('\n');
+  };
+  for (const t of PEN_DEBUG_EVENTS) win.addEventListener(t, log, true);
+  return () => {
+    for (const t of PEN_DEBUG_EVENTS) win.removeEventListener(t, log, true);
+    box.remove();
+  };
+}

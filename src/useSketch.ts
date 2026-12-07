@@ -19,7 +19,7 @@ import { removeEdgeOverlay } from './map/edgeOverlay';
 import { removeSnapPill } from './map/snapPill';
 import { hideUpright, showUpright } from './map/boxOverlay';
 import { hiddenFor } from './map/hidden';
-import { boxView, emptyPen, isTilted, penSample, pointerPoints, sketchTouchAction, tipDown, type PenState } from './map/boxPen';
+import { boxView, emptyPen, isTilted, penSample, pointerPoints, sketchTouchAction, tipDown, jumpBreaks, attachPenDebug, type PenState } from './map/boxPen';
 
 function showPrediction(map: MapLibreMap, strokes: CapturedStroke[], ink: ScreenPx[][]): void {
   const mass = strokes.length ? interpretSketch(strokes) : null;
@@ -30,6 +30,7 @@ function showPrediction(map: MapLibreMap, strokes: CapturedStroke[], ink: Screen
 }
 
 const MIN_STROKE_STEP_PX = 2;
+const PEN_ENDS = ['pointerup', 'pointercancel', 'mouseup'] as const;
 
 const drawsByDrag = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && (s.mode === 'freehand' || s.mode === 'box');
 
@@ -110,6 +111,7 @@ export function useSketch(
         setCursor(snapFor(s, e, s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)));
         return;
       }
+      if (s.mode !== 'freehand') return;
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
       lastScreen = e.point;
       dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
@@ -120,7 +122,8 @@ export function useSketch(
       if (s.kind === 'drawing' && s.mode === 'freehand') dispatch({ type: 'strokeEnd' });
     };
     const onPenDown = (e: globalThis.PointerEvent) => {
-      if (e.button !== 0 || penId !== null || !inSketch3d(stateRef.current) || !isTilted(map.getPitch())) return;
+      if (e.button !== 0 || !inSketch3d(stateRef.current) || !isTilted(map.getPitch())) return;
+      if (penId !== null) endStroke(true);
       e.preventDefault();
       container.setPointerCapture?.(e.pointerId);
       penId = e.pointerId;
@@ -134,6 +137,7 @@ export function useSketch(
       if (e.pointerId !== penId || !inSketch3d(s) || pen.phase !== 'ground') return;
       if (!tipDown(e)) return endStroke(true);
       for (const p of pointerPoints(e, container.getBoundingClientRect())) {
+        if (jumpBreaks(lastScreen, p)) return endStroke(true);
         if (lastScreen && Math.hypot(p.x - lastScreen.x, p.y - lastScreen.y) < MIN_STROKE_STEP_PX) continue;
         lastScreen = p;
         pen.ground.push(penSample(map, p));
@@ -143,8 +147,8 @@ export function useSketch(
       const done = s.kind === 'drawing' ? (s.strokes ?? []) : [];
       showPrediction(map, live ? [...done, live] : done, [...inkRef.current, pen.ground.map((q) => q.screen)]);
     };
-    const onPenUp = (e: globalThis.PointerEvent) => {
-      if (e.pointerId === penId) endStroke(e.type !== 'pointercancel');
+    const onPenUp = (e: Event) => {
+      if (penId !== null) endStroke(e.type !== 'pointercancel');
     };
     const endStroke = (keep: boolean) => {
       const id = penId;
@@ -189,9 +193,9 @@ export function useSketch(
 
     container.addEventListener('pointerdown', onPenDown);
     container.addEventListener('pointermove', onPenMove);
-    container.addEventListener('pointerup', onPenUp);
-    container.addEventListener('pointercancel', onPenUp);
+    for (const t of PEN_ENDS) window.addEventListener(t, onPenUp, true);
     container.addEventListener('lostpointercapture', onPenUp);
+    const detachPenDebug = new URLSearchParams(window.location.search).has('pendebug') ? attachPenDebug(document, window) : null;
     map.on('click', onClick);
     map.on('mousedown', onMouseDown);
     map.on('mousemove', onMouseMove);
@@ -203,9 +207,9 @@ export function useSketch(
       pullRef.current = null;
       container.removeEventListener('pointerdown', onPenDown);
       container.removeEventListener('pointermove', onPenMove);
-      container.removeEventListener('pointerup', onPenUp);
-      container.removeEventListener('pointercancel', onPenUp);
+      for (const t of PEN_ENDS) window.removeEventListener(t, onPenUp, true);
       container.removeEventListener('lostpointercapture', onPenUp);
+      detachPenDebug?.();
       map.off('click', onClick);
       map.off('mousedown', onMouseDown);
       map.off('mousemove', onMouseMove);

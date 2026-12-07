@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOX_MIN_PITCH_DEG } from '../lib/sketch/tolerances';
-import { boxView, emptyPen, groundAt, isTilted, penSample, pointerPoints, sketchTouchAction, tipDown } from './boxPen';
+import { boxView, emptyPen, groundAt, isTilted, penSample, pointerPoints, sketchTouchAction, tipDown, jumpBreaks, penDebugLine } from './boxPen';
 
 const HORIZON_Y = 100;
 function fakeMap(over: Record<string, unknown> = {}) {
@@ -103,5 +103,20 @@ describe('sketchTouchAction', () => {
   it('stops the browser panning on a pen or touch drag while a drag draws, and hands control back after', () => {
     expect(sketchTouchAction(true)).toBe('none');
     expect(sketchTouchAction(false)).toBe('');
+  });
+});
+
+describe('jumpBreaks', () => {
+  it('a pen that comes back to the tablet somewhere else starts over instead of drawing a line across', () => {
+    expect(jumpBreaks({ x: 100, y: 100 }, { x: 600, y: 700 })).toBe(true);
+    expect(jumpBreaks({ x: 100, y: 100 }, { x: 130, y: 140 })).toBe(false);
+    expect(jumpBreaks(null, { x: 600, y: 700 })).toBe(false);
+  });
+});
+
+describe('penDebugLine', () => {
+  it('names the event, the device and the contact signals a lift-off depends on', () => {
+    expect(penDebugLine({ type: 'pointerup', pointerType: 'pen', pointerId: 2, buttons: 0, pressure: 0 })).toBe('pointerup · pen · id 2 · buttons 0 · pressure 0.00');
+    expect(penDebugLine({ type: 'mouseup' })).toBe('mouseup · mouse · id - · buttons - · pressure -');
   });
 });
