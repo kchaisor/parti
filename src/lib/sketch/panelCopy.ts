@@ -111,6 +111,10 @@ export const BOX_GROUND_HINT = 'Draw round the ground corners';
 export const SKETCH3D_HINT = 'Sketch the building in perspective, in any number of strokes: uprights set the height, other lines can be ground or top edges. Right-drag to orbit between strokes.';
 export const sketchStrokesNote = (n: number, built: boolean) =>
   `${n} ${n === 1 ? 'stroke' : 'strokes'} \u00B7 ${built ? 'Enter builds the mass, Backspace undoes a stroke' : 'add an upright stroke for the height'}`;
+export const courtyardPrompt = (holes: number, widthM: number, lengthM: number) =>
+  holes === 1
+    ? `Courtyard drawn, ${widthM.toFixed(1)} \u00d7 ${lengthM.toFixed(1)} m. Cut it out of the block?`
+    : `${holes} courtyards drawn. Cut them out of the block?`;
 export const BOX_UPRIGHT_HINT = 'Now one upright stroke from a corner for the height';
 export const BOX_STEP_1 = `Step 1 of 2 \u00B7 ${BOX_GROUND_HINT}`;
 export const BOX_STEP_2 = `Step 2 of 2 \u00B7 ${BOX_UPRIGHT_HINT}`;

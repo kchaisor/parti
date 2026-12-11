@@ -129,6 +129,63 @@ describe('interpretSketch: perspective sketches become masses', () => {
     expect(polygonAreaM2(m.ring)).toBeCloseTo(192, -1);
   });
 
+  it('an L drawn edge by edge, over several strokes, still closes into an L (not its hull)', () => {
+    const sc = scene(cameras[1]);
+    const L: Metres[] = [
+      [-8, -8],
+      [8, -8],
+      [8, 0],
+      [0, 0],
+      [0, 8],
+      [-8, 8],
+    ];
+    const strokes = [
+      capture(sc, [at(sc, L[0]), at(sc, L[0], 12)]),
+      capture(sc, [L[0], L[1], L[2]].map((c) => at(sc, c, 12))),
+      capture(sc, [L[2], L[3], L[4]].map((c) => at(sc, c, 12))),
+      capture(sc, [L[4], L[5], L[0]].map((c) => at(sc, c, 12))),
+    ];
+    const m = interpretSketch(strokes)!;
+    expect(m.heightM).toBeCloseTo(12, 1);
+    expectRing(sc, m.ring, L);
+    expect(m.holes).toEqual([]);
+  });
+
+  it.each(cameras.map((c, i) => [i, c] as const))('a block with a courtyard loop drawn on its roof gives the courtyard as a hole (camera %i)', (_i, cam) => {
+    const sc = scene(cam);
+    const outer: Metres[] = [
+      [-12, -10],
+      [12, -10],
+      [12, 10],
+      [-12, 10],
+    ];
+    const yard: Metres[] = [
+      [-5, -4],
+      [5, -4],
+      [5, 4],
+      [-5, 4],
+    ];
+    const strokes = [
+      capture(sc, [at(sc, outer[0]), at(sc, outer[0], 15)]),
+      capture(sc, [...outer, outer[0]].map((c) => at(sc, c, 15))),
+      capture(sc, [...yard, yard[0]].map((c) => at(sc, c, 15))),
+    ];
+    const m = interpretSketch(strokes)!;
+    expectRing(sc, m.ring, outer);
+    expect(m.holes).toHaveLength(1);
+    expectRing(sc, m.holes[0], yard, 0.5);
+  });
+
+  it('a small loop outside the block, or one almost as big as it, is not a courtyard', () => {
+    const sc = scene(cameras[0]);
+    const strokes = [
+      capture(sc, [at(sc, BOX[0]), at(sc, BOX[0], 9)]),
+      capture(sc, [...BOX, BOX[0]].map((c) => at(sc, c, 9))),
+      capture(sc, [[20, 20], [24, 20], [24, 24], [20, 24], [20, 20]].map((c) => at(sc, c as Metres, 9))),
+    ];
+    expect(interpretSketch(strokes)!.holes).toEqual([]);
+  });
+
   it('strokes drawn from different viewpoints, after orbiting, still meet in one mass', () => {
     const a = scene(cameras[0]);
     const b = scene({ ...cameras[0], bearingDeg: 80, camera: a.world([a.lookAtM[0] - 60, a.lookAtM[1] + 20]) });
@@ -197,5 +254,16 @@ describe('sketch reducer', () => {
   it('Build with no upright gives an unconfirmed outline that still asks for storeys', () => {
     const built = run({ type: 'sketchStroke', stroke: capture(sc, [...BOX, BOX[0]].map((c) => at(sc, c))) }, { type: 'sketchBuild' });
     expect(built.kind === 'closed' && !built.confirmed && !built.box).toBe(true);
+  });
+
+  it('Build with a courtyard asks whether to cut it out; Cut keeps the hole, Keep solid drops it', () => {
+    const yard = capture(sc, [[-2, -3], [2, -3], [2, 3], [-2, 3], [-2, -3]].map((c) => at(sc, c as Metres, 9)));
+    const asked = run({ type: 'sketchStroke', stroke: post }, { type: 'sketchStroke', stroke: loop }, { type: 'sketchStroke', stroke: yard }, { type: 'sketchBuild' });
+    expect(asked.kind === 'closed' && asked.courtyard).toBe('ask');
+    expect(asked.kind === 'closed' && asked.holes).toHaveLength(1);
+    const cut = sketchReducer(asked, { type: 'courtyardCut' });
+    expect(cut.kind === 'closed' && !cut.courtyard && cut.holes).toHaveLength(1);
+    const solid = sketchReducer(asked, { type: 'courtyardSolid' });
+    expect(solid.kind === 'closed' && !solid.courtyard && !solid.holes).toBe(true);
   });
 });

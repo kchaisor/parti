@@ -246,3 +246,34 @@ describe('trim to boundary with an outline that crosses the parcel boundary', ()
     expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(200, 2);
   });
 });
+
+describe('footprintOf with a courtyard', () => {
+  const block = rect(0, 0, 30, 20);
+  const yard = rect(10, 5, 20, 15);
+
+  it('subtracts the courtyard from the area and keeps it as a hole of the mass', () => {
+    const f = footprintOf(block, parcelRect(-10, -10, 50, 50), true, [yard]);
+    expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(500, 1);
+    if (f.kind !== 'ok') return;
+    expect(f.holes).toHaveLength(1);
+    expect(massCollection(f.rings, 2, 3, f.holes).features[0].geometry.coordinates).toHaveLength(2);
+  });
+
+  it('a courtyard that no longer sits inside the outline is ignored', () => {
+    const f = footprintOf(block, null, false, [rect(40, 5, 45, 10)]);
+    expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(600, 1);
+    expect(f.kind === 'ok' && f.holes).toBeUndefined();
+  });
+
+  it('trimmed by the parcel, the courtyard is still left out of the area', () => {
+    const f = footprintOf(block, parcelRect(0, 0, 25, 25), true, [yard]);
+    expect(f).toMatchObject({ kind: 'ok', trimmed: true });
+    expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(25 * 20 - 100, 1);
+  });
+
+  it('trimmed through the courtyard, only the courtyard part inside the parcel is left out', () => {
+    const f = footprintOf(block, parcelRect(0, 0, 15, 25), true, [yard]);
+    expect(f.kind === 'ok' && f.areaM2).toBeCloseTo(15 * 20 - 5 * 10, 1);
+  });
+});
+

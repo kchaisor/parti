@@ -2,11 +2,11 @@ import { useEffect, useState, type Dispatch } from 'react';
 import type { Footprint } from './lib/sketch/clip';
 import { DEFAULT_FLOOR_HEIGHT_M, gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
-import { formatEdgeM } from './lib/sketch/edgeLabels';
+import { formatEdgeM, ringEdgeLengthM } from './lib/sketch/edgeLabels';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { SKETCH3D_HINT, sketchStrokesNote, BOX_HEIGHT_NOTE, BOX_STEP_1, BOX_STEP_2, BOX_TILT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { SKETCH3D_HINT, courtyardPrompt, sketchStrokesNote, BOX_HEIGHT_NOTE, BOX_STEP_1, BOX_STEP_2, BOX_TILT_HINT, MEASURE_BASIS_COPY, boxHeightStillDrawn, dimsView, flagSummary, formatConfirmBuilds, notesCollapsed, showConfirmBuilds, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import { boxDimensions, formatBoxPrompt } from './lib/sketch/boxSketch';
 import { interpretSketch } from './lib/sketch/sketch3d';
 import type { StreetEdge } from './lib/sketch/streetEdge';
@@ -190,6 +190,21 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
                 </button>
                 <button type="button" data-testid="box-decline" onClick={() => dispatch({ type: 'boxDecline' })}>
                   Outline only
+                </button>
+              </div>
+            </div>
+          )}
+          {state.courtyard && state.holes && (
+            <div className="box-ask" data-testid="courtyard-ask" role="group" aria-label="Courtyard">
+              <p data-testid="courtyard-prompt">
+                <strong>{courtyardPrompt(state.holes.length, ringEdgeLengthM(state.holes[0], 0), ringEdgeLengthM(state.holes[0], 1))}</strong>
+              </p>
+              <div className="row">
+                <button type="button" className="primary" data-testid="courtyard-cut" onClick={() => dispatch({ type: 'courtyardCut' })}>
+                  Cut courtyard
+                </button>
+                <button type="button" data-testid="courtyard-solid" onClick={() => dispatch({ type: 'courtyardSolid' })}>
+                  Keep solid
                 </button>
               </div>
             </div>

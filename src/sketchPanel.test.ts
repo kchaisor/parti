@@ -555,6 +555,20 @@ describe('3D box mode panel', () => {
     expect(html.indexOf('Outline (3D sketch)')).toBeLessThan(html.indexOf('box-ask'));
   });
 
+  it('a sketched courtyard asks Cut courtyard or Keep solid, with its size; no ask once answered', () => {
+    const hole = ringAt([[5, 5], [11, 5], [11, 9], [5, 9]]);
+    const asked = { ...(closedBox(box(), true) as object), holes: [hole], courtyard: 'ask' } as SketchState;
+    const html = boxPanel(asked, true, fp);
+    expect(html).toMatch(/data-testid="courtyard-prompt"[^>]*><strong>Courtyard drawn, 6\.0 × 4\.0 m\. Cut it out of the block\?<\/strong>/);
+    expect(html).toMatch(/data-testid="courtyard-cut"[^>]*>Cut courtyard</);
+    expect(html).toMatch(/data-testid="courtyard-solid"[^>]*>Keep solid</);
+    const { courtyard: _ask, ...answered } = asked as SketchState & { courtyard?: string };
+    expect(boxPanel(answered as SketchState, true, fp)).not.toContain('courtyard-ask');
+    const src = readFileSync(join(__dirname, 'SketchPanel.tsx'), 'utf8');
+    expect(src).toContain("dispatch({ type: 'courtyardCut' })");
+    expect(src).toContain("dispatch({ type: 'courtyardSolid' })");
+  });
+
   it('the buttons dispatch boxAccept and boxDecline', () => {
     const src = readFileSync(join(__dirname, 'SketchPanel.tsx'), 'utf8');
     expect(src).toContain("dispatch({ type: 'boxAccept' })");

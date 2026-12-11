@@ -124,6 +124,7 @@ Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Pa
 - The result is a normal confirmed outline plus height, so Draft B push/pull, corner and hinge edits work on it.
 - While the upright stroke is drawn, a live box rises from the footprint at the height read so far, in the storeys it will build (Kelvin, 6 Dec: the sketch should predict the 3D shape, not stay on the ground).
 - 3D sketch, not only boxes (Kelvin, 7 Dec: "it should be able to form into any polygonal shapes"; lines must not all land on the ground). Any number of strokes, in any order, from any viewpoint: strokes along the local vertical set the height; every other line is read as a ground or top edge, whichever lines up with the uprights. The outline comes from a closed loop if one is drawn, otherwise from all edges. The live mass updates while drawing; Enter or Build mass builds it, Backspace undoes a stroke. With no upright, Use outline gives a plain outline.
+- 3D sketch, L-shapes and courtyards (Kelvin, 11 Dec). Edges drawn over several strokes join end to end into one outline, so an L keeps its inner corner. A smaller loop drawn inside the outline is a courtyard: Build asks "Cut it out of the block?" with Cut courtyard or Keep solid. A cut courtyard is a hole in the mass and is left out of the footprint area and GFA, also when trimmed to the parcel.
 - More room to look around: the map tilts up to 85 degrees; right-drag orbits around the point under the cursor.
 
 ## Draft C: chamfer stroke (not built)

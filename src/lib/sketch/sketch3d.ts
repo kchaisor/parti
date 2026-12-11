@@ -11,6 +11,12 @@ import {
   BOX_MIN_HEIGHT_M,
   SKETCH3D_CLOSED_FRACTION,
   SKETCH3D_CLOSED_PX,
+  SKETCH3D_COURTYARD_FRACTION,
+  SKETCH3D_JOIN_FRACTION,
+  SKETCH3D_JOIN_M,
+  SKETCH3D_MIN_COURTYARD_M2,
+  SKETCH3D_OUTER_FRACTION,
+  SKETCH3D_PLANE_PASSES,
   SKETCH3D_MIN_SEGMENT_PX,
   SKETCH3D_SIMPLIFY_PX,
   SKETCH3D_VERTICAL_DEG,
@@ -27,6 +33,7 @@ export interface CapturedStroke {
 export interface SketchMass {
   ring: Position[];
   heightM: number | null;
+  holes: Position[][];
   snap?: { original: Position[]; kind: SnapKind };
 }
 
@@ -125,6 +132,69 @@ function hull(points: Metres[]): Metres[] {
   return [...half(p), ...half([...p].reverse())];
 }
 
+type Loop = { lifts: { z: number; ring: Metres[] }[] };
+
+const areaOf = (r: Metres[]) => Math.abs(r.reduce((acc, p, i) => acc + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0)) / 2;
+const gap = (a: Metres, b: Metres) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const pathLength = (c: Metres[]) => c.reduce((sum, p, i) => (i ? sum + gap(c[i - 1], p) : 0), 0);
+const mid = (a: Metres, b: Metres): Metres => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+function inside(p: Metres, ring: Metres[]): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+export function chainLoops(edges: [Metres, Metres][]): Metres[][] {
+  const chains: Metres[][] = edges.map(([a, b]) => [a, b]);
+  const loops: Metres[][] = [];
+  const tolerance = (x: Metres[], y: Metres[]) => Math.max(SKETCH3D_JOIN_M, SKETCH3D_JOIN_FRACTION * Math.min(pathLength(x), pathLength(y)));
+  for (;;) {
+    let best: { d: number; i: number; j: number; ei: 0 | 1; ej: 0 | 1 } | null = null;
+    for (let i = 0; i < chains.length; i++) {
+      const ci = chains[i];
+      if (ci.length >= 4) {
+        const d = gap(ci[0], ci[ci.length - 1]);
+        if (d <= Math.max(SKETCH3D_JOIN_M, SKETCH3D_JOIN_FRACTION * pathLength(ci) / 2) && (!best || d < best.d)) best = { d, i, j: i, ei: 0, ej: 1 };
+      }
+      for (let j = i + 1; j < chains.length; j++) {
+        const cj = chains[j];
+        const tol = tolerance(ci, cj);
+        for (const ei of [0, 1] as const)
+          for (const ej of [0, 1] as const) {
+            const d = gap(ei ? ci[ci.length - 1] : ci[0], ej ? cj[cj.length - 1] : cj[0]);
+            if (d <= tol && (!best || d < best.d)) best = { d, i, j, ei, ej };
+          }
+      }
+    }
+    if (!best) return loops;
+    const { i, j, ei, ej } = best;
+    if (i === j) {
+      const c = chains.splice(i, 1)[0];
+      loops.push([mid(c[0], c[c.length - 1]), ...c.slice(1, -1)]);
+      continue;
+    }
+    const a = ei ? chains[i] : [...chains[i]].reverse();
+    const b = ej ? [...chains[j]].reverse() : chains[j];
+    const joined = [...a.slice(0, -1), mid(a[a.length - 1], b[0]), ...b.slice(1)];
+    chains.splice(j, 1);
+    chains[i] = joined;
+  }
+}
+
+function tidy(raw: Position[]): { ring: Position[]; original: Position[]; kind: ReturnType<typeof rationalise>['kind']; changed: boolean } | null {
+  if (raw.length < 3) return null;
+  const simplified = simplifyStroke(raw) ?? (polygonAreaM2(raw) >= MIN_OUTLINE_AREA_M2 ? raw : null);
+  if (!simplified) return null;
+  const snapped = rationalise(simplified);
+  const ring = snapRingToOwnTenths(snapped.ring);
+  return polygonAreaM2(ring) < MIN_OUTLINE_AREA_M2 ? null : { ring, original: simplified, kind: snapped.kind, changed: snapped.changed };
+}
+
 export function interpretSketch(strokes: CapturedStroke[]): SketchMass | null {
   const verticals = strokes.flatMap((s) => s.segments.flatMap((g) => (g.kind === 'vertical' ? [g] : [])));
   const heights = verticals.flatMap((v) => (v.heightM === null ? [] : [v.heightM]));
@@ -139,31 +209,70 @@ export function interpretSketch(strokes: CapturedStroke[]): SketchMass | null {
     const cost = (z: number) => Math.min(...ends.map((g) => nearestPost(liftTo(g, camera, z))));
     return cost(heightM) < cost(0) ? heightM : 0;
   };
+  const planes = heightM === null ? [0] : [0, heightM];
 
-  const loops: Metres[][] = [];
-  const points: Metres[] = [...posts];
+  type Part = { closed: boolean; z: number | null; options: Map<number, [Metres, Metres][]>; lifted: [Metres, Metres][] };
+  const parts: Part[] = [];
   for (const s of strokes) {
     const edges = s.segments.flatMap((g) => (g.kind === 'edge' ? [g] : []));
     if (!edges.length) continue;
-    const strokeZ = s.segments.some((g) => g.kind === 'vertical') ? null : planeOf(edges.flatMap((e) => [e.a, e.b]), s.camera);
-    const lifted = edges.map((e) => {
-      const z = strokeZ ?? planeOf([e.a, e.b], s.camera);
-      return [project(liftTo(e.a, s.camera, z)), project(liftTo(e.b, s.camera, z))] as const;
-    });
-    for (const [a, b] of lifted) points.push(a, b);
-    if (s.closed && strokeZ !== null) loops.push(lifted.map(([a]) => a));
+    const liftEdge = (e: (typeof edges)[number], z: number): [Metres, Metres] => [project(liftTo(e.a, s.camera, z)), project(liftTo(e.b, s.camera, z))];
+    if (s.segments.some((g) => g.kind === 'vertical')) {
+      parts.push({ closed: false, z: null, options: new Map(), lifted: edges.map((e) => liftEdge(e, planeOf([e.a, e.b], s.camera))) });
+      continue;
+    }
+    const options = new Map(planes.map((z) => [z, edges.map((e) => liftEdge(e, z))]));
+    const z = planeOf(edges.flatMap((e) => [e.a, e.b]), s.camera);
+    parts.push({ closed: s.closed, z, options, lifted: options.get(z)! });
+  }
+  for (let pass = 0; pass < SKETCH3D_PLANE_PASSES; pass++) {
+    for (const part of parts) {
+      if (part.z === null || part.closed || part.options.size < 2) continue;
+      const anchors = [...posts, ...parts.flatMap((o) => (o === part ? [] : o.lifted.flat()))];
+      const cost = (edges: [Metres, Metres][]) =>
+        [edges[0][0], edges[edges.length - 1][1]].reduce((sum, p) => sum + Math.min(...anchors.map((q) => gap(p, q))), 0);
+      const [z, lifted] = [...part.options].sort((x, y) => cost(x[1]) - cost(y[1]))[0];
+      part.z = z;
+      part.lifted = lifted;
+    }
   }
 
-  const area = (r: Metres[]) => Math.abs(r.reduce((acc, p, i) => acc + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0)) / 2;
-  const loop = loops.sort((x, y) => area(y) - area(x))[0];
-  const raw = (loop && area(loop) > 0 ? loop : hull(points)).map(unproject);
-  if (raw.length < 3) return null;
-  const simplified = simplifyStroke(raw) ?? (polygonAreaM2(raw) >= MIN_OUTLINE_AREA_M2 ? raw : null);
-  if (!simplified) return null;
-  const snapped = rationalise(simplified);
-  const ring = snapRingToOwnTenths(snapped.ring);
-  if (polygonAreaM2(ring) < MIN_OUTLINE_AREA_M2) return null;
-  return { ring, heightM, ...(snapped.changed && snapped.kind !== 'none' ? { snap: { original: simplified, kind: snapped.kind } } : {}) };
+  const loops: Loop[] = [];
+  const open: [Metres, Metres][] = [];
+  const points: Metres[] = [...posts];
+  for (const part of parts) {
+    for (const [a, b] of part.lifted) points.push(a, b);
+    if (part.closed && part.z !== null) {
+      const z0 = part.z;
+      loops.push({ lifts: [z0, ...planes.filter((z) => z !== z0)].map((z) => ({ z, ring: part.options.get(z)!.map(([a]) => a) })) });
+    } else open.push(...part.lifted);
+  }
+  for (const ring of chainLoops(open)) loops.push({ lifts: [{ z: NaN, ring }] });
+
+  const hullRing = hull(points);
+  const usable = loops.filter((l) => areaOf(l.lifts[0].ring) >= SKETCH3D_OUTER_FRACTION * areaOf(hullRing));
+  const outerLoop = usable.sort((x, y) => areaOf(y.lifts[0].ring) - areaOf(x.lifts[0].ring))[0];
+  const outer = outerLoop ? outerLoop.lifts[0] : { z: NaN, ring: hullRing };
+  const outline = tidy(outer.ring.map(unproject));
+  if (!outline) return null;
+
+  const outerArea = areaOf(outer.ring);
+  const holes: Position[][] = [];
+  for (const l of loops) {
+    if (l === outerLoop) continue;
+    const lifts = [...l.lifts].sort((x, y) => Number(y.z === outer.z) - Number(x.z === outer.z));
+    const fit = lifts.find((c) => c.ring.every((p) => inside(p, outer.ring)) && areaOf(c.ring) <= SKETCH3D_COURTYARD_FRACTION * outerArea);
+    if (!fit || areaOf(fit.ring) < SKETCH3D_MIN_COURTYARD_M2) continue;
+    const hole = tidy(fit.ring.map(unproject));
+    if (hole && hole.ring.every((p) => inside(project(p), outline.ring.map(project)))) holes.push(hole.ring);
+  }
+
+  return {
+    ring: outline.ring,
+    heightM,
+    holes,
+    ...(outline.changed && outline.kind !== 'none' ? { snap: { original: outline.original, kind: outline.kind } } : {}),
+  };
 }
 
 export function sketchStoreys(heightM: number, floorHeightM: number = DEFAULT_FLOOR_HEIGHT_M) {

@@ -1,5 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
+import { insideRing } from '../lib/sketch/clip';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
 import { MASS_COLOURS, MASS_STYLE } from '../theme';
 
@@ -18,13 +19,19 @@ interface MassCollection {
   features: MassFeature[];
 }
 
-export function massCollection(rings: Position[][] | null, storeys: number, floorHeightM: number): MassCollection {
+const closeRing = (ring: Position[]) => [...ring, ring[0]];
+
+export function polygonOf(ring: Position[], holes: Position[][] = []): Position[][] {
+  return [closeRing(ring), ...holes.filter((h) => insideRing(h[0], ring)).map(closeRing)];
+}
+
+export function massCollection(rings: Position[][] | null, storeys: number, floorHeightM: number, holes: Position[][] = []): MassCollection {
   const blocks = storeyBlocks(storeys, floorHeightM);
   const features = (rings ?? []).flatMap((ring) =>
     blocks.map((block): MassFeature => ({
       type: 'Feature',
       properties: { ...block },
-      geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+      geometry: { type: 'Polygon', coordinates: polygonOf(ring, holes) },
     })),
   );
   return { type: 'FeatureCollection', features };
@@ -36,13 +43,13 @@ interface PlanFeature {
   geometry: { type: 'Polygon'; coordinates: Position[][] };
 }
 
-export function massPlanCollection(rings: Position[][] | null, storeys: number, floorHeightM: number): { type: 'FeatureCollection'; features: PlanFeature[] } {
+export function massPlanCollection(rings: Position[][] | null, storeys: number, floorHeightM: number, holes: Position[][] = []): { type: 'FeatureCollection'; features: PlanFeature[] } {
   const features = !validStoreys(storeys) || !validFloorHeight(floorHeightM)
     ? []
     : (rings ?? []).map((ring): PlanFeature => ({
         type: 'Feature',
         properties: { tone: topStoreyTone(storeys) },
-        geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+        geometry: { type: 'Polygon', coordinates: polygonOf(ring, holes) },
       }));
   return { type: 'FeatureCollection', features };
 }
@@ -100,8 +107,8 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   });
 }
 
-export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number, solid = false): void {
+export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number, solid = false, holes: Position[][] = []): void {
   if (map.getLayer(MASS_LAYER)) map.setPaintProperty(MASS_LAYER, 'fill-extrusion-opacity', solid ? MASS_STYLE.boxOpacity : MASS_STYLE.opacity);
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, storeys, floorHeightM));
-  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanCollection(rings, storeys, floorHeightM));
+  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, storeys, floorHeightM, holes));
+  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanCollection(rings, storeys, floorHeightM, holes));
 }

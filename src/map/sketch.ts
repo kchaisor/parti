@@ -5,7 +5,7 @@ import type { RingHidden } from '../lib/sketch/facing';
 import type { EdgePull, SketchState } from '../lib/sketch/state';
 import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
-import { MASS_LAYER } from './mass';
+import { MASS_LAYER, polygonOf } from './mass';
 import { syncEdgeOverlay } from './edgeOverlay';
 import { hiddenFor } from './hidden';
 import { removeSnapPill, showSnapPill } from './snapPill';
@@ -72,10 +72,12 @@ export function basemapTextFont(layers: readonly StyleLayerLike[]): string[] | n
 export function sketchCollection(state: SketchState, cursor: Position | null, project?: ScreenProjector, unproject?: ScreenUnprojector, snap: SnapView | null = null, parcel: PolygonGeometry | null = null, hidden: RingHidden | null = null): SketchCollection {
   const features: SketchFeature[] = [];
   if (state.kind === 'closed') {
-    if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...state.ring, state.ring[0]]] } });
-    const outline: SketchFeature['geometry'] = { type: 'LineString', coordinates: [...state.ring, state.ring[0]] };
-    if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: outline });
-    features.push({ type: 'Feature', properties: state.confirmed ? { role: 'line', confirmed: true } : { role: 'line' }, geometry: outline });
+    if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: polygonOf(state.ring, state.holes) } });
+    for (const ring of [state.ring, ...(state.holes ?? [])]) {
+      const outline: SketchFeature['geometry'] = { type: 'LineString', coordinates: [...ring, ring[0]] };
+      if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: outline });
+      features.push({ type: 'Feature', properties: state.confirmed ? { role: 'line', confirmed: true } : { role: 'line' }, geometry: outline });
+    }
     const selected = state.confirmed && state.selectedEdge !== undefined && !hidden?.edges[state.selectedEdge] ? state.selectedEdge : null;
     const pulled = pulledEdges(state.pull, state.ring.length);
     pushEdgeLabels(features, edgeLabels(state.ring, null, true).filter((l) => l.edge === undefined || !pulled.includes(l.edge)), state.ring, project, unproject, parcel, selected);

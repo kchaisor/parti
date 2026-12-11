@@ -41,6 +41,8 @@ export type SketchState =
       buildingType: string;
       mode: DrawMode;
       ring: Position[];
+      holes?: Position[][];
+      courtyard?: 'ask';
       suggestions: Suggestions;
       confirmed: boolean;
       snap?: Snap;
@@ -87,6 +89,8 @@ export type SketchAction =
   | { type: 'sketchStroke'; stroke: CapturedStroke }
   | { type: 'sketchUndoStroke' }
   | { type: 'sketchBuild' }
+  | { type: 'courtyardCut' }
+  | { type: 'courtyardSolid' }
   | { type: 'setStoreys'; value: number }
   | { type: 'setFloorHeight'; value: number }
   | { type: 'setTrim'; trim: boolean }
@@ -261,14 +265,26 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const mass = interpretSketch(state.strokes);
       if (!mass) return state;
       const outline = { ring: mass.ring, ...(mass.snap ? { snap: mass.snap } : {}) };
-      if (mass.heightM === null) return closedOutline(state, 'box', outline);
+      const courtyard = mass.holes.length ? { holes: mass.holes, courtyard: 'ask' as const } : {};
+      if (mass.heightM === null) return { ...(closedOutline(state, 'box', outline) as Closed), ...courtyard };
       const { storeys, floorHeightM } = boxStoreys(mass.heightM, DEFAULT_FLOOR_HEIGHT_M);
       return {
         ...(closedOutline(state, 'box', outline) as Closed),
+        ...courtyard,
         suggestions: { ...defaultSuggestions(), storeys, floorHeightM, edited: { storeys: true, floorHeightM: true } },
         confirmed: true,
         box: { heightM: mass.heightM, widthM: ringEdgeLengthM(mass.ring, 0), lengthM: ringEdgeLengthM(mass.ring, 1), confidence: 1, pending: false },
       };
+    }
+    case 'courtyardCut': {
+      if (state.kind !== 'closed' || !state.courtyard) return state;
+      const { courtyard: _ask, ...rest } = state;
+      return rest;
+    }
+    case 'courtyardSolid': {
+      if (state.kind !== 'closed' || !state.courtyard) return state;
+      const { courtyard: _ask, holes: _holes, ...rest } = state;
+      return rest;
     }
     case 'boxSkipHeight':
       return state.kind === 'drawing' && state.mode === 'box' && state.box ? closedOutline(state, 'box', { ring: state.box.footprint, ...(state.box.snap ? { snap: state.box.snap } : {}) }) : state;

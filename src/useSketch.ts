@@ -26,7 +26,7 @@ function showPrediction(map: MapLibreMap, strokes: CapturedStroke[], ink: Screen
   showUpright(map, ink[ink.length - 1] ?? [], mass?.heightM ?? null, ink.slice(0, -1));
   if (!mass?.heightM) return setMassData(map, null, 0, 0);
   const { storeys, floorHeightM } = boxStoreys(mass.heightM, DEFAULT_FLOOR_HEIGHT_M);
-  setMassData(map, [mass.ring], storeys, floorHeightM);
+  setMassData(map, [mass.ring], storeys, floorHeightM, false, mass.holes);
 }
 
 const MIN_STROKE_STEP_PX = 2;
@@ -288,7 +288,7 @@ export function useSketch(
   }, [state, cursor, geometry, frame]);
 
   const footprint: Footprint | null = useMemo(
-    () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim) : null),
+    () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim, state.holes) : null),
     [state, geometry],
   );
 
@@ -296,7 +296,7 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
-      setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM, !!state.box);
+      setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM, !!state.box, footprint.holes);
     } else if (!(state.kind === 'drawing' && state.mode === 'box')) {
       setMassData(map, null, 0, 0);
     }
