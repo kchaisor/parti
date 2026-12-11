@@ -9,6 +9,7 @@ import { initialSketch, sketchReducer, type SketchAction, type SketchState } fro
 import { at, parcelRect } from '../lib/sketch/testGeo';
 import { localProjector } from '../lib/sketch/projection';
 import { ORIGIN } from '../lib/sketch/testGeo';
+import type { RingHidden } from '../lib/sketch/facing';
 import { attachParcelHover, type HoverMap } from './hover';
 import { massCollection } from './mass';
 import { attachRhinoNav, type NavMapHost } from './rhinoNav';
@@ -53,7 +54,7 @@ class FakeTarget {
   }
 }
 
-function setup(initial: SketchState = confirmedState()) {
+function setup(initial: SketchState = confirmedState(), getHidden?: () => RingHidden | null) {
   let state = initial;
   const dispatched: SketchAction[] = [];
   const dispatch = (a: SketchAction) => {
@@ -79,7 +80,7 @@ function setup(initial: SketchState = confirmedState()) {
     dragPan,
   } as unknown as PullMap & { dragRotate: { disable(): void } };
   const win = new FakeTarget();
-  const handle = attachPullEdge({ map, getState: () => state, getParcel: () => parcel, dispatch, win });
+  const handle = attachPullEdge({ map, getState: () => state, getParcel: () => parcel, getHidden, dispatch, win });
   const mouse = (x: number, y: number, extra: Record<string, unknown> = {}) => ({ point: { x, y }, lngLat: fromScreen([x, y]), originalEvent: { button: 0, ...extra } });
   const down = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousedown') as (e: unknown) => void)(mouse(x, y, extra));
   const hover = (x: number, y: number, extra: Record<string, unknown> = {}) => (mapHandlers.get('mousemove') as (e: unknown) => void)(mouse(x, y, extra));
@@ -396,13 +397,33 @@ describe('labels and mass follow the dragged ring', () => {
     const start = sketchReducer(confirmedState(), { type: 'pullStart', edge: 1, point: at(20, 5) });
     const moved = sketchReducer(start, { type: 'pullMove', point: at(26, 5), parcel });
     const texts = (s: SketchState) => sketchCollection(s, null).features.filter((f) => f.properties.role === 'edgelabel').map((f) => f.properties.text);
-    expect(texts(start)).toEqual(['20.0 m', '10.0 m', '20.0 m', '10.0 m']);
-    expect(texts(moved)).toEqual(['26.0 m', '10.0 m', '26.0 m', '10.0 m']);
+    expect(texts(start)).toEqual(['20.0 m', '20.0 m', '10.0 m']);
+    expect(texts(moved)).toEqual(['26.0 m', '26.0 m', '10.0 m']);
     const ring = (moved as Closed).ring;
     const mass = massCollection([ring], 4, 3);
     expect(mass.features).toHaveLength(4);
     expect(mass.features[0].geometry.coordinates[0][1]).toEqual(ring[1]);
     expect(mass.features[0].geometry.coordinates[0][1][0]).toBeCloseTo(at(26, 0)[0], 9);
+  });
+
+  const labelEdges = (s: SketchState) => sketchCollection(s, null).features.filter((f) => f.properties.role === 'edgelabel').map((f) => f.properties.text);
+  const selectedEdge1 = () => sketchReducer(confirmedState(), { type: 'selectEdge', edge: 1 });
+
+  it('a normal confirmed ring hides the pulled edge label during a parallel pull and brings it back, selected, on pullEnd', () => {
+    const start = sketchReducer(selectedEdge1(), { type: 'pullStart', edge: 1, point: at(20, 5) });
+    const moved = sketchReducer(start, { type: 'pullMove', point: at(26, 5), parcel });
+    expect(labelEdges(moved)).toEqual(['26.0 m', '26.0 m', '10.0 m']);
+    const ended = sketchReducer(moved, { type: 'pullEnd' });
+    expect(labelEdges(ended)).toEqual(['26.0 m', '10.0 m', '26.0 m', '10.0 m']);
+    expect(sketchReducer(moved, { type: 'pullCancel' })).toMatchObject({ kind: 'closed' });
+    expect(labelEdges(sketchReducer(moved, { type: 'pullCancel' }))).toHaveLength(4);
+  });
+
+  it('a hinge hides the hinged edge label and a corner drag hides both incident labels', () => {
+    const hinge = sketchReducer(selectedEdge1(), { type: 'pullStart', kind: 'hinge', edge: 1, vertex: 1, point: at(20, 0) });
+    expect(labelEdges(hinge)).toHaveLength(3);
+    const corner = sketchReducer(confirmedState(), { type: 'pullStart', kind: 'vertex', vertex: 0, point: at(0, 0) });
+    expect(labelEdges(corner)).toEqual(['10.0 m', '20.0 m']);
   });
 
   it('a short edge still hides its label', async () => {
@@ -641,5 +662,33 @@ describe('parcel hover is locked for the whole edit gesture', () => {
     expect(pulls(h)).toEqual([]);
     overParcel(h, 'b');
     expect(hoverStates(h)).toEqual(['b:true']);
+  });
+});
+
+describe('hidden edges and corners behind the mass', () => {
+  const hiddenRight: RingHidden = { edges: [false, true, false, false], vertices: [false, false, false, false] };
+
+  it('a hidden edge takes no hover, no cursor and no pull, while a visible one still does', () => {
+    const h = setup(confirmedState(), () => hiddenRight);
+    h.hover(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(h.canvas.style.cursor).toBe('');
+    const last = () => h.source.setData.mock.calls.at(-1)?.[0] as ReturnType<typeof edgeHighlightCollection> | undefined;
+    expect(last()?.features ?? []).toEqual([]);
+    h.down(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(pulls(h)).toEqual([]);
+    const free = setup();
+    free.hover(rightEdgeScreen.x + 4, rightEdgeScreen.y);
+    expect(free.canvas.style.cursor).not.toBe('');
+  });
+
+  it('the highlight leaves out a hidden selected edge, a hidden hover edge and the hidden sides of a selected corner', () => {
+    const state = sketchReducer(confirmedState(), { type: 'selectEdge', edge: 1 });
+    expect(edgeHighlightCollection(state, null, null).features).toHaveLength(1);
+    expect(edgeHighlightCollection(state, null, hiddenRight).features).toHaveLength(0);
+    expect(edgeHighlightCollection(state, 1, hiddenRight).features).toHaveLength(0);
+    expect(edgeHighlightCollection(confirmedState(), 1, hiddenRight).features).toHaveLength(0);
+    expect(edgeHighlightCollection(confirmedState(), 0, hiddenRight).features).toHaveLength(1);
+    const corner = { ...(confirmedState() as object), selectedVertex: 2 } as SketchState;
+    expect(edgeHighlightCollection(corner, null, hiddenRight).features.map((f) => f.properties.edge)).toEqual([2]);
   });
 });

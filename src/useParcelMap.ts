@@ -53,7 +53,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       center: MELBOURNE,
       zoom: 15,
       pitch: 0,
-      maxPitch: 70,
+      maxPitch: 85,
       attributionControl: {
         compact: true,
         customAttribution: 'Contains Vicmap data © State of Victoria (CC BY 4.0)',

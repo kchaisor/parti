@@ -9,6 +9,16 @@
   --close-enabled-text: #FFFFFF;
   --close-disabled-bg: #EEF1F4;
   --close-disabled-text: #8A939E;
+  --notice-text: #1B2430;
+  --notice-bg: #FFF4E5;
+  --notice-bar: #B26A00;
+  --notice-text-size: 13px;
+  --notice-bar-width: 3px;
+  --notice-padding: 8px 12px;
+  --notice-gap: 8px;
+  --confirm-builds-text: #5B6672;
+  --confirm-builds-size: 12px;
+  --confirm-builds-clearance: 8px;
 }
 * { box-sizing: border-box; }
 html, body, #root, .app { height: 100%; margin: 0; }
@@ -98,17 +108,21 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   border-color: var(--accent);
   color: #fff;
 }
-.panel-actions button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .nav-hint { white-space: nowrap; text-decoration: underline dotted; cursor: help; }
 .credit { left: 12px; bottom: 12px; max-width: 520px; padding: 6px 10px; font-size: 11px; color: var(--muted); }
 .sketch { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 2px; }
 .sketch h3 { margin: 4px 0 2px; font-size: 13px; }
 .sketch p.muted { margin: 1px 0; }
+.sketch p.box-step { margin: 2px 0 6px; font-size: 13px; color: var(--ink); }
 .sketch fieldset { border: 0; margin: 0; padding: 0; }
 .sketch label { display: block; padding: 2px 0; }
 .sketch .modes { display: flex; gap: 6px; }
 .sketch .row { display: flex; gap: 8px; }
+.sketch .box-ask { margin: 6px 0; }
+.sketch .box-ask p { margin: 0 0 4px; }
 .panel .sketch .row button.primary { background: var(--close-enabled-bg); border: 0; color: var(--close-enabled-text); }
+.panel button:disabled,
+.panel-actions button.primary:disabled,
 .panel .sketch .row button.primary:disabled { background: var(--close-disabled-bg); border: 0; color: var(--close-disabled-text); cursor: not-allowed; }
 .sketch .type-row + h3, .sketch .type-row + .outline-head { margin-top: 16px; }
 .panel .modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -183,6 +197,10 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .panel dl[data-testid='mass'] dt { font-size: 12px; line-height: 16px; color: var(--muted); }
 /* GFA numbers sit 16px above the footer divider: 14px here plus the 2px panel-body padding, when no note follows. */
 .sketch .suggest dl[data-testid='mass']:last-child { margin-bottom: 14px; }
+.sketch .suggest p[data-testid='confirm-builds'] { margin: 8px 0 1px; font-size: var(--confirm-builds-size); color: var(--confirm-builds-text); }
+.sketch .suggest p[data-testid='confirm-builds']:last-child { margin-bottom: calc(var(--confirm-builds-clearance) - 2px); }
+.sketch .suggest p[data-testid='box-height-note'] { margin: 8px 0 1px; }
+.sketch .suggest p[data-testid='box-height-note']:last-child { margin-bottom: 14px; }
 .panel dl[data-testid='mass'] dd { font-size: 15px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .sketch .outside-ok {
@@ -193,3 +211,15 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+.sketch .notice {
+  margin: var(--notice-gap) 0;
+  padding: var(--notice-padding);
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  border-left: var(--notice-bar-width) solid var(--notice-bar);
+  font-size: var(--notice-text-size);
+  line-height: 1.4;
+}
+.sketch .notice p { margin: 0; }
+.panel .sketch .notice button.link { display: block; min-height: 32px; padding: 0; margin: 0; font-size: var(--notice-text-size); }

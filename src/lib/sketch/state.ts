@@ -1,31 +1,54 @@
 import type { PolygonGeometry, Position } from '../geo';
+import { boxDimensions, boxStoreys, boxRejectNotice, boxRetryable, boxVerdict, type BoxRecognition } from './boxSketch';
 import { findBuildingType } from './buildingTypes';
-import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
+import { DEFAULT_FLOOR_HEIGHT_M, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
+import { snapRingToOwnTenths, snapRingToStoredLengths } from './snapRing';
+import { interpretSketch, type CapturedStroke } from './sketch3d';
+import { ringEdgeLengthM } from './edgeLabels';
 
-export type DrawMode = 'polyline' | 'freehand';
+export type DrawMode = 'polyline' | 'freehand' | 'box';
 
 export interface Snap {
   original: Position[];
   kind: SnapKind;
 }
 
+export interface BoxFootprint {
+  footprint: Position[];
+  snap?: Snap;
+}
+
+export interface BoxMass {
+  heightM: number;
+  widthM: number;
+  lengthM: number;
+  confidence: number;
+  pending: boolean;
+  edited?: { storeys?: boolean; floorHeightM?: boolean };
+}
+
 export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
   | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean }
-  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; changingType?: boolean }
+  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; box?: BoxFootprint; strokes?: CapturedStroke[]; changingType?: boolean }
   | {
       kind: 'closed';
       buildingType: string;
       mode: DrawMode;
       ring: Position[];
+      holes?: Position[][];
+      courtyard?: 'ask';
       suggestions: Suggestions;
       confirmed: boolean;
       snap?: Snap;
+      box?: BoxMass;
+      retry?: BoxFootprint;
+      notice?: string;
       changingType?: boolean;
       selectedEdge?: number;
       selectedVertex?: number;
@@ -58,6 +81,16 @@ export type SketchAction =
   | { type: 'strokeMove'; point: Position }
   | { type: 'strokeEnd' }
   | { type: 'cancel' }
+  | { type: 'boxRead'; recognition: BoxRecognition; fallback: Position[] }
+  | { type: 'boxAccept' }
+  | { type: 'boxDecline' }
+  | { type: 'boxRetry' }
+  | { type: 'boxSkipHeight' }
+  | { type: 'sketchStroke'; stroke: CapturedStroke }
+  | { type: 'sketchUndoStroke' }
+  | { type: 'sketchBuild' }
+  | { type: 'courtyardCut' }
+  | { type: 'courtyardSolid' }
   | { type: 'setStoreys'; value: number }
   | { type: 'setFloorHeight'; value: number }
   | { type: 'setTrim'; trim: boolean }
@@ -95,6 +128,48 @@ const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { chan
 export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
 
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
+
+function outlineOf(stroke: Position[]): { ring: Position[]; snap?: Snap } | null {
+  const simplified = simplifyStroke(stroke);
+  if (!simplified) return null;
+  const snapped = rationalise(simplified);
+  const snap: Snap | undefined = snapped.changed && snapped.kind !== 'none' ? { original: simplified, kind: snapped.kind } : undefined;
+  return snap ? { ring: snapped.ring, snap } : { ring: simplified };
+}
+
+const tidied = <T extends { ring: Position[] }>(outline: T): T => ({ ...outline, ring: snapRingToOwnTenths(outline.ring) });
+
+type Drawing = Extract<SketchState, { kind: 'drawing' }>;
+
+function closedBox(s: Drawing, box: Extract<BoxRecognition, { kind: 'box' }>, pending: boolean): SketchState {
+  const { storeys, floorHeightM, widthM, lengthM } = boxDimensions(box.ring, box.heightM, DEFAULT_FLOOR_HEIGHT_M);
+  return {
+    kind: 'closed',
+    buildingType: s.buildingType,
+    mode: 'box',
+    ring: snapRingToStoredLengths(box.ring, widthM, lengthM),
+    suggestions: { ...defaultSuggestions(), storeys, floorHeightM, edited: { storeys: true, floorHeightM: true } },
+    confirmed: !pending,
+    box: { heightM: box.heightM, widthM, lengthM, confidence: box.confidence, pending },
+    ...pickerOf(s),
+  };
+}
+
+function closedOutline(s: Drawing, mode: DrawMode, outline: { ring: Position[]; snap?: Snap }, notice?: string): SketchState {
+  return {
+    kind: 'closed',
+    buildingType: s.buildingType,
+    mode,
+    ring: outline.ring,
+    suggestions: defaultSuggestions(),
+    confirmed: false,
+    ...(outline.snap ? { snap: outline.snap } : {}),
+    ...(notice ? { notice } : {}),
+    ...pickerOf(s),
+  };
+}
+
+const idleFrom = (s: Drawing, notice?: string): SketchState => ({ kind: 'idle', buildingType: s.buildingType, mode: s.mode, ...(notice ? { notice } : {}), ...pickerOf(s) });
 
 export function sketchReducer(state: SketchState, action: SketchAction): SketchState {
   switch (action.type) {
@@ -137,48 +212,99 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       }
       return state;
     case 'strokeStart':
-      if (state.kind === 'idle' && state.mode === 'freehand') {
-        return { kind: 'drawing', buildingType: state.buildingType, mode: 'freehand', points: [action.point] };
+      if (state.kind === 'idle' && (state.mode === 'freehand' || state.mode === 'box')) {
+        return { kind: 'drawing', buildingType: state.buildingType, mode: state.mode, points: [action.point] };
       }
       return state;
     case 'strokeMove':
-      return state.kind === 'drawing' && state.mode === 'freehand' ? { ...state, points: [...state.points, action.point] } : state;
+      return state.kind === 'drawing' && (state.mode === 'freehand' || (state.mode === 'box' && !state.box && !state.strokes)) ? { ...state, points: [...state.points, action.point] } : state;
     case 'strokeEnd': {
-      if (state.kind !== 'drawing' || state.mode !== 'freehand') return state;
-      const simplified = simplifyStroke(state.points);
-      if (simplified) {
-        const snapped = rationalise(simplified);
-        const snap: Snap | undefined = snapped.changed && snapped.kind !== 'none' ? { original: simplified, kind: snapped.kind } : undefined;
-        return {
-          kind: 'closed',
-          buildingType: state.buildingType,
-          mode: 'freehand',
-          ring: snap ? snapped.ring : simplified,
-          suggestions: defaultSuggestions(),
-          confirmed: false,
-          ...(snap ? { snap } : {}),
-          ...pickerOf(state),
-        };
+      if (state.kind !== 'drawing' || (state.mode !== 'freehand' && state.mode !== 'box') || state.box) return state;
+      const raw = outlineOf(state.points);
+      const outline = raw && state.mode === 'box' ? tidied(raw) : raw;
+      if (!outline) return { kind: 'idle', buildingType: state.buildingType, mode: state.mode, notice: STROKE_TOO_SMALL, ...pickerOf(state) };
+      if (state.mode === 'box') {
+        const { ring, snap } = outline;
+        return { kind: 'drawing', buildingType: state.buildingType, mode: 'box', points: [], box: { footprint: ring, ...(snap ? { snap } : {}) }, ...pickerOf(state) };
       }
-      return { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...pickerOf(state) };
+      return closedOutline(state, 'freehand', outline);
     }
+    case 'boxRead': {
+      if (state.kind !== 'drawing' || state.mode !== 'box' || !state.box) return state;
+      const { recognition } = action;
+      const verdict = boxVerdict(recognition);
+      if (recognition.kind === 'box' && verdict !== 'reject') return closedBox(state, recognition, verdict === 'ask');
+      const notice = recognition.kind === 'notBox' ? boxRejectNotice(recognition.reason) : 'Not read as a box: the strokes were too loose to be sure.';
+      const raw = outlineOf(action.fallback);
+      const outline = raw && tidied(raw);
+      if (!outline) return idleFrom(state, STROKE_TOO_SMALL);
+      const closed = closedOutline(state, 'box', outline, notice) as Closed;
+      return boxRetryable(recognition) && outline.ring.length === 4
+        ? { ...closed, retry: { footprint: outline.ring, ...(outline.snap ? { snap: outline.snap } : {}) } }
+        : closed;
+    }
+    case 'boxRetry':
+      return state.kind === 'closed' && state.retry && !state.confirmed
+        ? { kind: 'drawing', buildingType: state.buildingType, mode: 'box', points: [], box: state.retry, ...pickerOf(state) }
+        : state;
+    case 'boxAccept':
+      return state.kind === 'closed' && state.box?.pending ? { ...state, confirmed: true, box: { ...state.box, pending: false } } : state;
+    case 'boxDecline': {
+      if (state.kind !== 'closed' || !state.box?.pending) return state;
+      const { box: _box, ...rest } = state;
+      return { ...rest, suggestions: { ...defaultSuggestions(), trim: state.suggestions.trim } };
+    }
+    case 'sketchStroke':
+      if (state.kind === 'idle' && state.mode === 'box') return { kind: 'drawing', buildingType: state.buildingType, mode: 'box', points: [], strokes: [action.stroke], ...pickerOf(state) };
+      return state.kind === 'drawing' && state.mode === 'box' && state.strokes ? { ...state, strokes: [...state.strokes, action.stroke] } : state;
+    case 'sketchUndoStroke':
+      if (state.kind !== 'drawing' || state.mode !== 'box' || !state.strokes) return state;
+      return state.strokes.length > 1 ? { ...state, strokes: state.strokes.slice(0, -1) } : idleFrom(state);
+    case 'sketchBuild': {
+      if (state.kind !== 'drawing' || state.mode !== 'box' || !state.strokes) return state;
+      const mass = interpretSketch(state.strokes);
+      if (!mass) return state;
+      const outline = { ring: mass.ring, ...(mass.snap ? { snap: mass.snap } : {}) };
+      const courtyard = mass.holes.length ? { holes: mass.holes, courtyard: 'ask' as const } : {};
+      if (mass.heightM === null) return { ...(closedOutline(state, 'box', outline) as Closed), ...courtyard };
+      const { storeys, floorHeightM } = boxStoreys(mass.heightM, DEFAULT_FLOOR_HEIGHT_M);
+      return {
+        ...(closedOutline(state, 'box', outline) as Closed),
+        ...courtyard,
+        suggestions: { ...defaultSuggestions(), storeys, floorHeightM, edited: { storeys: true, floorHeightM: true } },
+        confirmed: true,
+        box: { heightM: mass.heightM, widthM: ringEdgeLengthM(mass.ring, 0), lengthM: ringEdgeLengthM(mass.ring, 1), confidence: 1, pending: false },
+      };
+    }
+    case 'courtyardCut': {
+      if (state.kind !== 'closed' || !state.courtyard) return state;
+      const { courtyard: _ask, ...rest } = state;
+      return rest;
+    }
+    case 'courtyardSolid': {
+      if (state.kind !== 'closed' || !state.courtyard) return state;
+      const { courtyard: _ask, holes: _holes, ...rest } = state;
+      return rest;
+    }
+    case 'boxSkipHeight':
+      return state.kind === 'drawing' && state.mode === 'box' && state.box ? closedOutline(state, 'box', { ring: state.box.footprint, ...(state.box.snap ? { snap: state.box.snap } : {}) }) : state;
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
     case 'setStoreys':
       return state.kind === 'closed' && validStoreys(action.value)
-        ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } } }
+        ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } }, ...(state.box ? { box: { ...state.box, edited: { ...state.box.edited, storeys: true } } } : {}) }
         : state;
     case 'setFloorHeight':
       return state.kind === 'closed' && validFloorHeight(action.value)
-        ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } } }
+        ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } }, ...(state.box ? { box: { ...state.box, edited: { ...state.box.edited, floorHeightM: true } } } : {}) }
         : state;
     case 'setTrim':
       return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;
     case 'confirm':
-      return state.kind === 'closed' && !state.confirmed ? { ...state, confirmed: true } : state;
+      return state.kind === 'closed' && !state.confirmed && !state.box?.pending ? { ...state, confirmed: true } : state;
     case 'undoSnap': {
       if (state.kind !== 'closed' || !state.snap || state.pull) return state;
-      const { snap, ...rest } = state;
+      const { snap, retry: _retry, ...rest } = state;
       return { ...rest, ring: snap.original };
     }
     case 'selectEdge': {

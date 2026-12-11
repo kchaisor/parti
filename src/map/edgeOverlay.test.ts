@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TYPES } from '../lib/sketch/buildingTypes';
+import type { RingHidden } from '../lib/sketch/facing';
 import { formatDeltaM, formatHingeAngle } from '../lib/sketch/edgeLabels';
 import { screenCentroid } from '../lib/sketch/edgeScreen';
 import { localProjector } from '../lib/sketch/projection';
@@ -107,11 +108,29 @@ describe('pull delta pill', () => {
     expect(d.style.color).toBe('rgb(255, 255, 255)');
     expect(d.style.background).toBe('rgb(26, 115, 232)');
     const mid = toScreen(at(21.2, 5));
-    const { x, y } = EDGE_HIGHLIGHT_STYLE.deltaPillOffsetPx;
-    expect(shift(d)[0]).toBeCloseTo(mid.x + x, 3);
-    expect(shift(d)[1]).toBeCloseTo(mid.y + y, 3);
-    expect(d.style.transform).toContain('translateY(-100%)');
-    expect(Math.abs(x)).toBeGreaterThan(EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2);
+    expect(EDGE_HIGHLIGHT_STYLE.deltaPillOutwardPx).toBe(12);
+    expect(shift(d)[0]).toBeCloseTo(mid.x + 12, 3);
+    expect(shift(d)[1]).toBeCloseTo(mid.y, 3);
+    expect(d.style.transform).toContain('translate(0%, -50%)');
+    expect(EDGE_HIGHLIGHT_STYLE.deltaPillOutwardPx).toBeGreaterThan(EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2);
+  });
+
+  it('sits 12px outward of the mid handle along the screen outward normal for every edge of a normal polyline ring', () => {
+    const outward = [{ x: 0, y: 1 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: -1, y: 0 }];
+    const mids = [at(10, 0), at(20, 5), at(10, 10), at(0, 5)];
+    const starts = [at(10, 0), at(20, 5), at(10, 10), at(0, 5)];
+    const moves = [at(10, -1), at(21, 5), at(10, 11), at(-1, 5)];
+    outward.forEach((n, edge) => {
+      const m = fakeMap();
+      const s = apply(confirmed, { type: 'selectEdge', edge }, { type: 'pullStart', edge, point: starts[edge] }, { type: 'pullMove', point: moves[edge], parcel });
+      syncEdgeOverlay(m as never, s);
+      const d = find(m, PULL_DELTA_TESTID)!;
+      const handle = shift(find(m, EDGE_HANDLE_TESTID)!);
+      const centre = { x: handle[0] + 5, y: handle[1] + 5 };
+      expect(shift(d)[0]).toBeCloseTo(centre.x + n.x * 12, 3);
+      expect(shift(d)[1]).toBeCloseTo(centre.y + n.y * 12, 3);
+      expect(mids[edge]).toBeDefined();
+    });
   });
 
   it('updates live with the offset and a negative pull reads with a minus', () => {
@@ -448,5 +467,34 @@ describe('corner squares dim until selected or hovered', () => {
     expect(squares(m)[2].style.opacity).toBe('1');
     setOverlayHoverVertex(m as never, null);
     expect(squares(m).map((h) => h.style.opacity)).toEqual([dim, dim, dim, dim]);
+  });
+});
+
+describe('hidden corners and edges behind the mass', () => {
+  const hidden: RingHidden = { edges: [false, true, true, false], vertices: [false, false, true, false] };
+  const handles = (m: ReturnType<typeof fakeMap>) => [...m.container.querySelectorAll(`[data-testid="${VERTEX_HANDLE_TESTID}"]`)].map((el) => (el as HTMLElement).dataset.vertex);
+
+  it('removes the hidden corner square and brings it back when it is no longer hidden', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, confirmed, hidden);
+    expect(handles(m)).toEqual(['0', '1', '3']);
+    syncEdgeOverlay(m as never, confirmed, null);
+    expect(handles(m).sort()).toEqual(['0', '1', '2', '3']);
+    syncEdgeOverlay(m as never, confirmed, hidden);
+    expect(handles(m).sort()).toEqual(['0', '1', '3']);
+  });
+
+  it('draws no mid handle on a hidden selected edge', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, selected, hidden);
+    expect(find(m, EDGE_HANDLE_TESTID)).toBeNull();
+    syncEdgeOverlay(m as never, selected, null);
+    expect(find(m, EDGE_HANDLE_TESTID)).not.toBeNull();
+  });
+
+  it('shows everything when nothing is hidden, as in plan', () => {
+    const m = fakeMap();
+    syncEdgeOverlay(m as never, confirmed);
+    expect(handles(m)).toHaveLength(4);
   });
 });

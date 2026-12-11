@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { addMassLayers, attachMassView, isPlanPitch, massCollection, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
+import { addMassLayers, setMassData, attachMassView, isPlanPitch, massCollection, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
 import { MASS_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
@@ -101,6 +101,23 @@ describe('sketchCollection once confirmed', () => {
     expect(line(false)).toEqual({ role: 'line' });
     expect(SKETCH_COLOURS.confirmedLine).toBe('#5B6573');
     expect(SKETCH_COLOURS.line).toBe('#C62828');
+  });
+});
+
+describe('box-built mass', () => {
+  const ring: [number, number][] = [[144.98, -37.8], [144.9801, -37.8], [144.9801, -37.8001], [144.98, -37.8001]];
+
+  it('is opaque and gap-free, and other masses keep the translucent look', () => {
+    const setPaintProperty = vi.fn();
+    const setData = vi.fn();
+    const map = { getLayer: () => ({}), getSource: () => ({ setData }), setPaintProperty };
+    setMassData(map as never, [ring], 3, 3, true);
+    expect(setPaintProperty).toHaveBeenLastCalledWith(MASS_LAYER, 'fill-extrusion-opacity', 1);
+    const solid = setData.mock.calls[0][0].features.map((f: { properties: object }) => f.properties);
+    expect(solid).toEqual([{ base: 0, height: 3, tone: 0 }, { base: 3, height: 6, tone: 1 }, { base: 6, height: 9, tone: 0 }]);
+    setMassData(map as never, [ring], 3, 3);
+    expect(setPaintProperty).toHaveBeenLastCalledWith(MASS_LAYER, 'fill-extrusion-opacity', MASS_STYLE.opacity);
+    expect(MASS_COLOURS).toEqual({ toneA: '#D5D9DE', toneB: '#BCC3CB' });
   });
 });
 

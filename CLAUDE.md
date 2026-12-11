@@ -1,6 +1,6 @@
 # Parti rules
 
-Product asks and status: SPEC.md (Kelvin's checklist; keep current). Deps, TS-only, allowed hosts, no PDF fetching and the Vicmap credit are enforced in `src/agentRules.test.ts`; hover/sketch never touching the network in `src/noNetworkOnHover.test.ts` and `src/sketchNoNetwork.test.ts`.
+Asks and status: SPEC.md (keep current). Hand-off: HANDOFF.md. Deps, TS-only, allowed hosts, no PDF fetching and the Vicmap credit are enforced in `src/agentRules.test.ts`; hover/sketch never touching the network in `src/noNetworkOnHover.test.ts` and `src/sketchNoNetwork.test.ts`.
 
 - Planning data is Vicmap zone and overlay codes only. No schedule numbers, no ordinance text.
 - Never invent data. When an external endpoint fails, abort or fall back, and surface the failure.

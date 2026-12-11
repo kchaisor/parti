@@ -2,7 +2,7 @@ import type { PolygonGeometry, Position } from '../geo';
 import { localProjector, type Metres } from './projection';
 
 export type Footprint =
-  | { kind: 'ok'; rings: Position[][]; areaM2: number; untrimmedAreaM2: number; trimmed: boolean }
+  | { kind: 'ok'; rings: Position[][]; holes?: Position[][]; areaM2: number; untrimmedAreaM2: number; trimmed: boolean }
   | { kind: 'empty'; untrimmedAreaM2: number }
   | { kind: 'unsupported'; reason: string; untrimmedAreaM2: number };
 
@@ -163,12 +163,39 @@ function centreOf(points: Position[]): Position {
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 }
 
-export function footprintOf(outline: Position[], parcel: PolygonGeometry | null, trim: boolean): Footprint {
+function nearestVisible(outer: Metres[], from: Metres, hole: Metres[]): number {
+  const order = outer.map((_, i) => i).sort((i, j) => Math.hypot(outer[i][0] - from[0], outer[i][1] - from[1]) - Math.hypot(outer[j][0] - from[0], outer[j][1] - from[1]));
+  const blocked = (i: number) =>
+    [outer, hole].some((ring) =>
+      ring.some((a, k) => {
+        const b = ring[(k + 1) % ring.length];
+        return a !== outer[i] && b !== outer[i] && a !== from && b !== from && segmentsTouch(outer[i], from, a, b);
+      }),
+    );
+  return order.find((i) => !blocked(i)) ?? order[0];
+}
+
+export function withHoles(outer: Metres[], holes: Metres[][]): Metres[] {
+  let ring = counterClockwise(outer);
+  for (const raw of holes) {
+    const hole = [...counterClockwise(raw)].reverse();
+    const h = hole.reduce((best, p, i) => (p[0] > hole[best][0] ? i : best), 0);
+    const o = nearestVisible(ring, hole[h], hole);
+    const around = [...hole.slice(h), ...hole.slice(0, h), hole[h]];
+    ring = [...ring.slice(0, o + 1), ...around, ring[o], ...ring.slice(o + 1)];
+  }
+  return ring;
+}
+
+export function footprintOf(outline: Position[], parcel: PolygonGeometry | null, trim: boolean, holeRings: Position[][] = []): Footprint {
   const { project, unproject } = localProjector(centreOf(outline));
-  const subject = counterClockwise(openRing(outline.map(project)));
-  const untrimmedAreaM2 = Math.abs(signedAreaM(subject));
-  if (!trim) return { kind: 'ok', rings: [outline], areaM2: untrimmedAreaM2, untrimmedAreaM2, trimmed: false };
+  const outer = counterClockwise(openRing(outline.map(project)));
+  const holes = holeRings.map((h) => openRing(h.map(project))).filter((h) => h.length >= 3 && h.every((p) => insideRing(p, outer)));
+  const kept = holes.length ? { holes: holes.map((h) => h.map(unproject)) } : {};
+  const untrimmedAreaM2 = Math.abs(signedAreaM(outer)) - holes.reduce((sum, h) => sum + Math.abs(signedAreaM(h)), 0);
+  if (!trim) return { kind: 'ok', rings: [outline], ...kept, areaM2: untrimmedAreaM2, untrimmedAreaM2, trimmed: false };
   if (!parcel) return { kind: 'unsupported', reason: 'The parcel boundary is not available, so the outline cannot be trimmed.', untrimmedAreaM2 };
+  const subject = withHoles(outer, holes);
 
   const polygons = polygonsOf(parcel);
   if (polygons.some((poly) => poly.length > 1)) {
@@ -180,8 +207,8 @@ export function footprintOf(outline: Position[], parcel: PolygonGeometry | null,
     return { kind: 'unsupported', reason: 'The parcel boundary is self-intersecting, so the outline cannot be trimmed safely.', untrimmedAreaM2 };
   }
 
-  if (outers.some((o) => strictlyInside(subject, o))) {
-    return { kind: 'ok', rings: [outline], areaM2: untrimmedAreaM2, untrimmedAreaM2, trimmed: false };
+  if (outers.some((o) => strictlyInside(outer, o))) {
+    return { kind: 'ok', rings: [outline], ...kept, areaM2: untrimmedAreaM2, untrimmedAreaM2, trimmed: false };
   }
 
   const pieces: Metres[][] = [];

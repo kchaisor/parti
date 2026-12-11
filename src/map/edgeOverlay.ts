@@ -1,7 +1,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { formatDeltaM, formatHingeAngle } from '../lib/sketch/edgeLabels';
+import type { RingHidden } from '../lib/sketch/facing';
 import { localProjector } from '../lib/sketch/projection';
-import { screenCentroid, type ScreenPx as Px } from '../lib/sketch/edgeScreen';
+import { screenCentroid, screenOutwardNormal, type ScreenPx as Px } from '../lib/sketch/edgeScreen';
 import type { SketchState } from '../lib/sketch/state';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
 
@@ -18,7 +19,7 @@ type Part = 'handle' | 'delta' | 'angle' | 'boundary' | 'pivot' | 'arc';
 type Parts = Partial<Record<Part, HTMLElement>>;
 
 const overlays = new WeakMap<MapLibreMap, Parts>();
-const vertexHandles = new WeakMap<MapLibreMap, HTMLElement[]>();
+const vertexHandles = new WeakMap<MapLibreMap, (HTMLElement | null)[]>();
 const brightVertices = new WeakMap<MapLibreMap, Set<number>>();
 const hoveredVertex = new WeakMap<MapLibreMap, number | null>();
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -30,7 +31,7 @@ const base = (testId: string): HTMLElement => {
   return el;
 };
 
-function pill(testId: string, background: string): HTMLElement {
+export function pill(testId: string, background: string): HTMLElement {
   const el = base(testId);
   Object.assign(el.style, {
     whiteSpace: 'nowrap',
@@ -117,6 +118,7 @@ function applyVertexOpacity(map: MapLibreMap): void {
   const bright = brightVertices.get(map) ?? new Set<number>();
   const hover = hoveredVertex.get(map) ?? null;
   (vertexHandles.get(map) ?? []).forEach((el, i) => {
+    if (!el) return;
     el.style.opacity = String(bright.has(i) || i === hover ? 1 : EDGE_HIGHLIGHT_STYLE.vertexHandleDimOpacity);
   });
 }
@@ -127,20 +129,27 @@ export function setOverlayHoverVertex(map: MapLibreMap, vertex: number | null): 
   applyVertexOpacity(map);
 }
 
-function syncVertexHandles(map: MapLibreMap, ring: Px[] | null, clampedVertex: number | null, bright: Set<number>): void {
+function syncVertexHandles(map: MapLibreMap, ring: Px[] | null, clampedVertex: number | null, bright: Set<number>, hidden: RingHidden | null): void {
   const handles = vertexHandles.get(map) ?? [];
   const want = ring?.length ?? 0;
   while (handles.length > want) handles.pop()?.remove();
-  while (handles.length < want) {
-    const el = vertexHandle(handles.length);
-    map.getCanvasContainer().appendChild(el);
-    handles.push(el);
-  }
+  while (handles.length < want) handles.push(null);
   vertexHandles.set(map, handles);
   const r = EDGE_HIGHLIGHT_STYLE.vertexHandleSizePx / 2;
   ring?.forEach((p, i) => {
-    handles[i].style.transform = `translate(${p.x - r}px, ${p.y - r}px)`;
-    handles[i].style.borderColor = i === clampedVertex ? EDGE_HIGHLIGHT_COLOURS.clamped : EDGE_HIGHLIGHT_COLOURS.vertexHandleBorder;
+    if (hidden?.vertices[i]) {
+      handles[i]?.remove();
+      handles[i] = null;
+      return;
+    }
+    let el = handles[i];
+    if (!el) {
+      el = vertexHandle(i);
+      map.getCanvasContainer().appendChild(el);
+      handles[i] = el;
+    }
+    el.style.transform = `translate(${p.x - r}px, ${p.y - r}px)`;
+    el.style.borderColor = i === clampedVertex ? EDGE_HIGHLIGHT_COLOURS.clamped : EDGE_HIGHLIGHT_COLOURS.vertexHandleBorder;
   });
   brightVertices.set(map, bright);
   applyVertexOpacity(map);
@@ -177,14 +186,17 @@ function towardCentroid(screen: Px[], from: Px): Px {
   return len > 0 ? { x: (c.x - from.x) / len, y: (c.y - from.y) / len } : { x: 0, y: 0 };
 }
 
-export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
+const beside = (spot: Px, dir: Px, gap: number) =>
+  `translate(${spot.x + dir.x * gap}px, ${spot.y + dir.y * gap}px) translate(${-50 + dir.x * 50}%, ${-50 + dir.y * 50}%)`;
+
+export function syncEdgeOverlay(map: MapLibreMap, state: SketchState, hidden: RingHidden | null = null): void {
   const editable = state.kind === 'closed' && state.confirmed ? state : null;
   const screen = editable ? editable.ring.map((p) => map.project(p)) : null;
   const n = screen?.length ?? 0;
   const edge = editable?.selectedEdge;
   const a = edge !== undefined ? screen?.[edge] : undefined;
   const b = edge !== undefined ? screen?.[(edge + 1) % n] : undefined;
-  const show = !!a && !!b;
+  const show = !!a && !!b && !(edge !== undefined && hidden?.edges[edge]);
   const mid = a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : { x: 0, y: 0 };
   const pull = editable?.pull;
   const vertexPull = pull && pull.kind !== 'parallel' ? pull : undefined;
@@ -199,7 +211,7 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
   }
   if (editable?.selectedVertex !== undefined) bright.add(editable.selectedVertex);
   if (vertexPull) bright.add(vertexPull.vertex);
-  syncVertexHandles(map, screen, boundary && vertexPull ? vertexPull.vertex : null, bright);
+  syncVertexHandles(map, screen, boundary && vertexPull ? vertexPull.vertex : null, bright, hidden);
 
   const handle = place(map, 'handle', show);
   if (handle) {
@@ -208,10 +220,9 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
   }
 
   const delta = place(map, 'delta', pull?.kind === 'parallel' && !boundary && show);
-  if (delta && pull) {
-    const { x, y } = EDGE_HIGHLIGHT_STYLE.deltaPillOffsetPx;
+  if (delta && pull && screen && edge !== undefined) {
     delta.textContent = formatDeltaM(pull.offsetM);
-    delta.style.transform = `translate(${mid.x + x}px, ${mid.y + y}px) translateY(-100%)`;
+    delta.style.transform = beside(mid, screenOutwardNormal(screen, edge) ?? { x: 0, y: -1 }, EDGE_HIGHLIGHT_STYLE.deltaPillOutwardPx);
   }
 
   const pivotPx = hinge ? screen?.[hinge.pivot] : undefined;
@@ -239,7 +250,7 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
   if (pillEl && spot && screen) {
     const dir = towardCentroid(screen, spot);
     const gap = EDGE_HIGHLIGHT_STYLE.atBoundaryOffsetPx;
-    pillEl.style.transform = `translate(${spot.x + dir.x * gap}px, ${spot.y + dir.y * gap}px) translate(${-50 + dir.x * 50}%, ${-50 + dir.y * 50}%)`;
+    pillEl.style.transform = beside(spot, dir, gap);
   }
 }
 
@@ -247,7 +258,7 @@ export function removeEdgeOverlay(map: MapLibreMap): void {
   const parts = overlays.get(map);
   if (parts) for (const el of Object.values(parts)) el?.remove();
   overlays.delete(map);
-  for (const el of vertexHandles.get(map) ?? []) el.remove();
+  for (const el of vertexHandles.get(map) ?? []) el?.remove();
   vertexHandles.delete(map);
   brightVertices.delete(map);
   hoveredVertex.delete(map);

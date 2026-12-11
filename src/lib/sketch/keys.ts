@@ -7,6 +7,8 @@ export interface KeyTarget {
 
 const TEXT_ENTRY = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
+export const isTextEntry = (target: KeyTarget | null): boolean => !!target?.isContentEditable || TEXT_ENTRY.has((target?.tagName ?? '').toUpperCase());
+
 export function backspaceUndoes(state: SketchState, target: KeyTarget | null): boolean {
   if (!canUndoVertex(state)) return false;
   if (target?.isContentEditable) return false;
