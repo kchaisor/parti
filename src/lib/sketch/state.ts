@@ -6,8 +6,11 @@ import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge,
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
 import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
+import { localProjector } from './projection';
 import { rationalise, type SnapKind } from './rationalise';
+import { RIGID_PLACED, rigidOutline } from './rigid';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
+import { SNAP_UNCHANGED_M } from './tolerances';
 
 export type DrawMode = 'polyline' | 'freehand' | 'form';
 
@@ -65,7 +68,7 @@ export type SketchAction =
   | { type: 'strokeStart'; point: Position }
   | { type: 'strokeMove'; point: Position }
   /** outline: the loop already cleaned up on screen. null means it was too small. Left out, the stroke is simplified on the ground. */
-  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean } | null }
+  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean; rigid?: Position[] | null } | null }
   /** 3D sketch: strokes stay on screen until the building they show is built. */
   | { type: 'addStroke'; stroke: InkPoint[]; view: HeldView }
   | { type: 'undoStroke' }
@@ -130,10 +133,21 @@ const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { chan
 
 export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
 
-/** Squares up a drawn ring. A drawn curve stays a curve: squaring it up would flatten it into facets. */
-export function squareUp(ring: Position[], curved: boolean): { ring: Position[]; snap?: Snap } {
+/** Squares up a drawn ring, to its rigid shape if it has one. Any other curve stays a curve: squaring it up would flatten it into facets. */
+export function squareUp(ring: Position[], curved: boolean, rigid?: Position[] | null): { ring: Position[]; snap?: Snap } {
+  if (rigid) return { ring: rigid, snap: { original: ring, kind: rigid.length === 4 ? 'rectangle' : 'squared' } };
   const snapped = curved ? null : rationalise(ring);
   return snapped?.changed && snapped.kind !== 'none' ? { ring: snapped.ring, snap: { original: ring, kind: snapped.kind } } : { ring };
+}
+
+/** Corners placed one by one are all meant, so squaring may move them but not remove any. */
+function squarePlaced(points: Position[]): { ring: Position[]; snap?: Snap } {
+  const rigid = rigidOutline(points, RIGID_PLACED);
+  if (rigid?.length !== points.length) return squareUp(points, false);
+  const { project } = localProjector(points[0]);
+  const corners = rigid.map(project);
+  const moved = points.map(project).some((p) => corners.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > SNAP_UNCHANGED_M));
+  return moved ? squareUp(points, false, rigid) : { ring: points };
 }
 
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
@@ -178,7 +192,8 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'finish':
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
-        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...pickerOf(state) };
+        const { ring, snap } = squarePlaced(state.points);
+        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
       }
       return state;
     case 'strokeStart':
@@ -194,7 +209,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const drawn = outline === undefined ? simplifyStroke(state.points) : (outline?.ring ?? null);
       const simplified = drawn && polygonAreaM2(drawn) >= MIN_OUTLINE_AREA_M2 ? drawn : null;
       if (simplified) {
-        const { ring, snap } = squareUp(simplified, !!outline?.curved);
+        const { ring, snap } = squareUp(simplified, !!outline?.curved, outline?.rigid);
         return {
           kind: 'closed',
           buildingType: state.buildingType,

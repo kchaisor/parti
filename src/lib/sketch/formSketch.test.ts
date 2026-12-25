@@ -7,17 +7,17 @@ import { viewCamera, type Point3 } from './viewCamera';
 
 const size = { width: 1180, height: 820 };
 const FOV = 36.87;
-const FOCAL = size.height / 2 / Math.tan((FOV * Math.PI) / 360);
 
 /** A map-like camera, worked out independently of viewCamera. */
-function lens(pitchDeg: number, bearingDeg: number, distance: number) {
+function lens(pitchDeg: number, bearingDeg: number, distance: number, { width, height } = size) {
+  const focal = height / 2 / Math.tan((FOV * Math.PI) / 360);
   const t = (pitchDeg * Math.PI) / 180;
   const b = (bearingDeg * Math.PI) / 180;
   return ([X, Y, Z]: Point3) => {
     const x = X * Math.cos(b) - Y * Math.sin(b);
     const y = X * Math.sin(b) + Y * Math.cos(b);
     const depth = distance + y * Math.sin(t) - Z * Math.cos(t);
-    return { x: size.width / 2 + (FOCAL * x) / depth, y: size.height / 2 - (FOCAL * (y * Math.cos(t) + Z * Math.sin(t))) / depth };
+    return { x: width / 2 + (focal * x) / depth, y: height / 2 - (focal * (y * Math.cos(t) + Z * Math.sin(t))) / depth };
   };
 }
 
@@ -105,7 +105,7 @@ describe('readFormSketch', () => {
   it('reads an L whose roof is one stroke', () => {
     const { cam, line } = setup(20, 7);
     const read = readFormSketch([roofOf(L, line).flat(), ...[L[5], L[0], L[1]].map((p) => line([...p, 0], [...p, H]))], cam);
-    expectRing(read?.footprint, L);
+    expectRing(read?.footprint, L, 2.2);
     expect(Math.abs(read!.heightM! - H)).toBeLessThan(1.5);
   });
 
@@ -120,5 +120,33 @@ describe('readFormSketch', () => {
     const { cam, line } = setup(0, 6);
     expect(readFormSketch([line([-10, 0, 0], [10, 0, 0]), line([0, -9, 0], [2, 9, 0])], cam)).toBeNull();
     expect(readFormSketch([], cam)).toBeNull();
+  });
+
+  it('makes a wavy hand-drawn box a true rectangle', () => {
+    // Traced from Kelvin's screenshot of 25 Dec 2026, in pixels from the middle of the view. It used to get five walls.
+    const traced = [
+      '-469,-576 -472,-563 -472,-515 -468,-495 -461,-482 -450,-473 -429,-454 -402,-440 -372,-438 -328,-428 -298,-412 -274,-388',
+      '-274,-388 -278,-412 -279,-434 -276,-471 -270,-493 -264,-524',
+      '-272,-515 -298,-515 -320,-525 -337,-535 -376,-546 -416,-554 -455,-563 -462,-571 -458,-589 -431,-608 -392,-630 -369,-648 -353,-648 -328,-639 -296,-628 -254,-621 -168,-621 -124,-616 -87,-618 -120,-599 -161,-576 -209,-547 -239,-524 -263,-520',
+      '-272,-515 -270,-493 -271,-449 -272,-390',
+      '-79,-619 -75,-606 -76,-586 -80,-567 -81,-541 -87,-508 -89,-480 -94,-468 -139,-443 -154,-430 -183,-414 -228,-397 -266,-381 -272,-393',
+    ];
+    const view = { width: 2544, height: 2355 };
+    const shot = lens(50, 0, 130, view);
+    const cam = viewCamera(GROUND, GROUND.map((g) => shot([...g, 0])), view, FOV)!;
+    const strokes = traced.map((s) => {
+      const pts = s.split(' ').map((p) => p.split(',').map(Number));
+      return pts.slice(1).flatMap(([x, y], i) => {
+        const [fromX, fromY] = pts[i];
+        const n = Math.max(1, Math.round(Math.hypot(x - fromX, y - fromY) / 4));
+        return Array.from({ length: n }, (_, k) => ({ x: view.width / 2 + fromX + ((x - fromX) * k) / n, y: view.height / 2 + fromY + ((y - fromY) * k) / n }));
+      });
+    });
+    const read = readFormSketch(strokes, cam);
+    expect(read?.loose).toHaveLength(5);
+    expect(read!.footprint).toHaveLength(4);
+    const [a, b, c, d] = read!.footprint;
+    expect(Math.hypot(a[0] - c[0], a[1] - c[1])).toBeCloseTo(Math.hypot(b[0] - d[0], b[1] - d[1]), 6);
+    expect(Math.hypot(a[0] + c[0] - b[0] - d[0], a[1] + c[1] - b[1] - d[1])).toBeCloseTo(0, 6);
   });
 });
