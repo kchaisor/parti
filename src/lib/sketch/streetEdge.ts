@@ -1,6 +1,7 @@
 import type { PolygonGeometry } from '../geo';
 import { parcelCentre, type Frame } from './measure';
 import { localProjector, type Metres } from './projection';
+import { signedAreaM } from './clip';
 import { isStackedOn } from './stacked';
 
 export type StreetEdgeMethod = 'unshared-edge' | 'longest-edge';
@@ -71,18 +72,40 @@ function shared(edge: Segment, neighbourSegments: Segment[]): boolean {
   return true;
 }
 
-export function streetEdgeBearing(parcel: PolygonGeometry, neighbours: PolygonGeometry[]): StreetEdge | null {
+export interface ParcelEdge {
+  a: Metres;
+  b: Metres;
+  lengthM: number;
+  /** No loaded neighbour shares this edge, so it is a street, lane or reserve. */
+  free: boolean;
+  /** Compass direction the edge faces, away from the lot. */
+  facingDeg: number;
+}
+
+/** The edges of the parcel's largest ring, in metres around the parcel centre. */
+export function parcelEdges(parcel: PolygonGeometry, neighbours: PolygonGeometry[]): ParcelEdge[] {
   const { project } = localProjector(parcelCentre(parcel));
   const rings = polygonsOf(parcel).map((poly) => openRing(poly[0].map((c) => project([c[0], c[1]]))));
   const outer = rings.reduce<Metres[] | null>((best, r) => (best === null || areaOf(r) > areaOf(best) ? r : best), null);
-  if (!outer || outer.length < 3 || areaOf(outer) === 0) return null;
-
-  const edges = segmentsOf(outer).filter((e) => lengthOf(e) > 0);
-  if (edges.length === 0) return null;
+  if (!outer || outer.length < 3 || areaOf(outer) === 0) return [];
   const neighbourSegments = neighbours.filter((g) => !isStackedOn(parcel, g)).flatMap((g) =>
     polygonsOf(g).flatMap((poly) => poly.flatMap((ring) => segmentsOf(ring.map((c) => project([c[0], c[1]]))))),
   );
+  const turn = signedAreaM(outer) > 0 ? 1 : -1;
+  return segmentsOf(outer)
+    .filter((e) => lengthOf(e) > 0)
+    .map((e) => ({
+      a: e[0],
+      b: e[1],
+      lengthM: lengthOf(e),
+      free: !shared(e, neighbourSegments),
+      facingDeg: ((Math.atan2(turn * (e[1][1] - e[0][1]), -turn * (e[1][0] - e[0][0])) * 180) / Math.PI + 360) % 360,
+    }));
+}
 
+export function streetEdgeBearing(parcel: PolygonGeometry, neighbours: PolygonGeometry[]): StreetEdge | null {
+  const all = parcelEdges(parcel, neighbours);
+  if (all.length === 0) return null;
   const longest = (list: Segment[]) =>
     list.reduce((best, e) => {
       const d = lengthOf(e) - lengthOf(best);
@@ -91,9 +114,9 @@ export function streetEdgeBearing(parcel: PolygonGeometry, neighbours: PolygonGe
       return lineAngle(directionOf(e)) < lineAngle(directionOf(best)) ? e : best;
     });
 
-  const free = edges.filter((e) => !shared(e, neighbourSegments));
-  const usable = free.length > 0 && free.length < edges.length;
-  const chosen = longest(usable ? free : edges);
+  const free = all.filter((e) => e.free);
+  const usable = free.length > 0 && free.length < all.length;
+  const chosen = longest((usable ? free : all).map((e): Segment => [e.a, e.b]));
   return {
     angleRad: lineAngle(directionOf(chosen)),
     method: usable ? 'unshared-edge' : 'longest-edge',

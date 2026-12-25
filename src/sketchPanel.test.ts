@@ -4,70 +4,67 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CodesNote } from './CodesNote';
-import { SetbackFlagView, SketchPanel } from './SketchPanel';
+import { SketchPanel } from './SketchPanel';
+import { StandardsView } from './StandardsView';
 import type { Footprint } from './lib/sketch/clip';
 import { BUILDING_TYPES } from './lib/sketch/buildingTypes';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch } from './lib/sketch/measure';
-import { MEASURE_BASIS_COPY, dimsNote, dimsView, flagSummary, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, dimsNote, dimsView, notesCollapsed, outsideMessage, outsideTail, pointsWord, snapNote } from './lib/sketch/panelCopy';
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
-import type { SetbackRule } from './lib/sketch/rules';
+import type { FitPlan } from './lib/sketch/fitStandards';
+import type { StandardsResult } from './lib/sketch/standardChecks';
 import type { SketchState } from './lib/sketch/state';
 
 const TYPE = BUILDING_TYPES[0].id;
 const parcel = parcelRect(0, 0, 40, 60);
 const ring = ringAt([[10, 10], [30, 10], [30, 40], [10, 40]]);
 const measure = measureSketch(ring, true, parcel)!;
-const LONG_COPY = 'Indicative only, not survey-grade. Vicmap Property accuracy is about 0.1–25 m.';
-
-const flag = (initialOpen: boolean) =>
-  renderToString(createElement(SetbackFlagView, { buildingTypeId: TYPE, zones: ['NRZ1'], measure, initialOpen }));
 
 const panel = (state: SketchState) =>
-  renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+  renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: null, standards: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
 
-describe('setback flag collapse', () => {
-  it('collapsed shows the title, a short summary and a more toggle, and hides the long copy', () => {
-    const html = flag(false);
-    expect(html).toContain('Clause 55/57 setback flag (guide only)');
-    expect(html).toContain("No rule in Parti&#x27;s table yet");
+describe('housing standards box', () => {
+  const result: StandardsResult = {
+    state: 'checked',
+    code: { clause: '55', name: 'Clause 55', version: 'VC315' },
+    checks: [
+      { id: 'height', label: 'Height', status: 'over', detail: '12.0 m, 4 storeys.', sourceUrl: 'https://planning-schemes.app.planning.vic.gov.au/x' },
+      { id: 'coverage', label: 'Site coverage', status: 'meets', detail: '25% of the lot.', sourceUrl: 'https://planning-schemes.app.planning.vic.gov.au/x' },
+    ],
+  };
+  const box = (initialOpen: boolean, r: StandardsResult = result) => renderToString(createElement(StandardsView, { result: r, initialOpen }));
+
+  it('collapsed names what misses in one line and hides the detail', () => {
+    const html = box(false);
+    expect(html).toContain('Misses: height.');
+    expect(html).toContain('data-misses="true"');
     expect(html).toMatch(/aria-expanded="false"[^>]*>more</);
-    expect(html).not.toContain(LONG_COPY);
-    expect(html).not.toContain('planning-schemes.app.planning.vic.gov.au');
-    expect(html).not.toContain('flag-detail');
+    expect(html).not.toContain('standards-detail');
   });
 
-  it('expanded shows the full copy and the planning scheme link behind a less toggle', () => {
-    const html = flag(true);
+  it('expanded lists every check with its source, and says what is not covered', () => {
+    const html = box(true);
     expect(html).toMatch(/aria-expanded="true"[^>]*>less</);
-    expect(html).toContain(LONG_COPY);
-    expect(html).toContain('https://planning-schemes.app.planning.vic.gov.au/');
-    expect(html).toContain('so no pass or fail is shown');
+    expect(html).toContain('data-check="coverage"');
+    expect(html).toContain('href="https://planning-schemes.app.planning.vic.gov.au/x"');
+    expect(html).toContain('Overshadowing and overlooking are not checked');
+    expect(html).toContain('Vicmap Property accuracy is about 0.1–25 m');
+    expect(html).not.toContain('standards-summary');
   });
 
-  it('does not repeat the one-line summary once the flag is expanded', () => {
-    const html = flag(true);
-    expect(html).not.toContain('flag-summary');
-    expect(html).not.toContain("No rule in Parti&#x27;s table yet");
-    expect(html).toContain('flag-detail');
-    const collapsed = flag(false);
-    expect(collapsed).toContain('flag-summary');
-    expect(collapsed).toContain("No rule in Parti&#x27;s table yet");
-    expect(collapsed).not.toContain('flag-detail');
+  it('offers Fit with what it would change, or says why it cannot', () => {
+    const withFit = (fit: FitPlan | null) => renderToString(createElement(StandardsView, { result, fit }));
+    expect(withFit({ kind: 'fit', form: { ring, storeys: 3 }, summary: '4 to 3 storeys.' })).toMatch(/data-testid="fit"[^>]*>Fit to standard<.*4 to 3 storeys\./);
+    expect(withFit({ kind: 'cannot', reason: 'Too small.' })).toContain('Too small.');
+    expect(withFit({ kind: 'cannot', reason: 'Too small.' })).not.toContain('data-testid="fit"');
+    expect(withFit(null)).not.toContain('Fit to standard');
   });
-});
 
-describe('flagSummary', () => {
-  const m = (v: number) => `${v} m`;
-  it('summarises every state in a few words', () => {
-    expect(flagSummary({ state: 'no-rule' }, m)).toBe("No rule in Parti's table yet");
-    expect(flagSummary({ state: 'zone-unknown' }, m)).toBe('Zone not available yet');
-    expect(flagSummary({ state: 'outside' }, m)).toBe('Sketch is outside the parcel');
-    const rule: SetbackRule = { id: 'r', clause: 'Clause 55', buildingTypeIds: [], zonePrefixes: [], minBoundaryM: 3, sourceUrl: 'u' };
-    expect(flagSummary({ state: 'meets', rule }, m)).toBe('Meets Clause 55 figure of 3 m');
-    expect(flagSummary({ state: 'too-close', rule }, m)).toBe('Too close to Clause 55 figure of 3 m');
+  it('shows no verdict without a zone', () => {
+    expect(box(false, { state: 'no-zone' })).toContain('Waiting for the zone.');
   });
 });
 
@@ -95,7 +92,7 @@ describe('dimsView and the panel rows', () => {
     ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring: r, suggestions: defaultSuggestions(), confirmed: false }) as SketchState;
   const render = (r: typeof ring) => {
     const m = measureSketch(r, true, parcel, street)!;
-    const html = renderToString(createElement(SketchPanel, { state: closedOf(r), dispatch: () => {}, measure: m, footprint: null, zones: null, frame: { ...street, edgeLengthM: 40 }, notesOpen: true, onToggleNotes: () => {} }));
+    const html = renderToString(createElement(SketchPanel, { state: closedOf(r), dispatch: () => {}, measure: m, footprint: null, standards: null, frame: { ...street, edgeLengthM: 40 }, notesOpen: true, onToggleNotes: () => {} }));
     return { m, html, view: dimsView(m, street, r) };
   };
 
@@ -189,7 +186,7 @@ describe('outside-parcel message', () => {
         dispatch: () => {},
         measure: outsideMeasure,
         footprint: null,
-        zones: null,
+        standards: null,
         frame: null,
         notesOpen: false,
         onToggleNotes: () => {},
@@ -258,7 +255,7 @@ describe('snap note and Undo snap', () => {
     expect(head).toContain('Snapped to rectangle');
     expect(head).toContain('Undo snap');
     expect(html.indexOf('outline-head')).toBeLessThan(html.indexOf('data-testid="measure"'));
-    const between = html.slice(html.indexOf('data-testid="flag-summary"'), html.indexOf('data-testid="suggestions"'));
+    const between = html.slice(html.indexOf('data-testid="measure-basis"'), html.indexOf('data-testid="suggestions"'));
     expect(between).not.toContain('snap');
   });
 
@@ -287,7 +284,7 @@ describe('panel spacing and drawing buttons', () => {
       dispatch: () => {},
       measure,
       footprint: null,
-      zones: null,
+      standards: null,
       frame: null,
       notesOpen: false,
       onToggleNotes: () => {},
@@ -323,7 +320,7 @@ describe('panel spacing and drawing buttons', () => {
         dispatch: () => {},
         measure,
         footprint: null,
-        zones: null,
+        standards: null,
         frame: null,
         notesOpen: false,
         onToggleNotes: () => {},
@@ -336,7 +333,7 @@ describe('panel spacing and drawing buttons', () => {
 describe('notes behind one details link', () => {
   const drawing = (mode: 'polyline' | 'freehand'): SketchState => ({ kind: 'drawing', buildingType: TYPE, mode, points: ringAt([[10, 10], [20, 10], [20, 20]]) }) as SketchState;
   const render = (state: SketchState, notesOpen: boolean, fp: Footprint | null = null) =>
-    renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen, onToggleNotes: () => {} }));
+    renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, standards: null, frame: null, notesOpen, onToggleNotes: () => {} }));
   const closedState = (confirmed = false) =>
     ({ kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed }) as SketchState;
   const fp: Footprint = { kind: 'ok', areaM2: 600, untrimmedAreaM2: 600, trimmed: false, rings: [ring] } as Footprint;
@@ -387,7 +384,7 @@ describe('Mass stat row', () => {
   const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
   const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: { ...defaultSuggestions(), trim: true }, confirmed: true } as SketchState;
   const fp = { kind: 'ok', areaM2: 600, untrimmedAreaM2: 650, trimmed: true, rings: [ring] } as Footprint;
-  const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+  const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, standards: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
   const mass = html.slice(html.indexOf('data-testid="mass"'));
 
   it('shows Footprint, Height and GFA in that order with the existing test ids, and no Untrimmed or Total height', () => {
@@ -408,7 +405,7 @@ describe('Mass stat row', () => {
   });
 
   it('keeps Untrimmed in the pre-confirm footprint list when Trim is on', () => {
-    const pre = renderToString(createElement(SketchPanel, { state: { ...state, confirmed: false } as SketchState, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    const pre = renderToString(createElement(SketchPanel, { state: { ...state, confirmed: false } as SketchState, dispatch: () => {}, measure, footprint: fp, standards: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
     expect(pre).toContain('untrimmed-area');
     expect(pre).toMatch(/Footprint(<!-- -->)? \(trimmed\)/);
   });
@@ -453,13 +450,13 @@ describe('measure basis line', () => {
       expect(html).toContain('data-testid="measure"');
       expect(html).toMatch(/<\/dl><p class="muted" data-testid="measure-basis">Measured along the street edge<\/p>/);
     }
-    const open = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure, footprint: null, zones: null, frame: null, notesOpen: true, onToggleNotes: () => {} }));
+    const open = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure, footprint: null, standards: null, frame: null, notesOpen: true, onToggleNotes: () => {} }));
     expect(open).toContain('data-testid="measure-basis"');
     expect(MEASURE_BASIS_COPY).toBe('Measured along the street edge');
   });
 
   it('is absent when there is no measure block', () => {
-    const html = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure: null, footprint: null, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    const html = renderToString(createElement(SketchPanel, { state: closed, dispatch: () => {}, measure: null, footprint: null, standards: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
     expect(html).not.toContain('measure-basis');
   });
 
@@ -480,7 +477,7 @@ describe('GFA row spacing', () => {
   it('puts the mass block last in the suggestions when the notes paragraph is hidden', () => {
     const state = { kind: 'closed', buildingType: TYPE, mode: 'polyline', ring, suggestions: defaultSuggestions(), confirmed: true } as SketchState;
     const fp: Footprint = { kind: 'ok', rings: [ring], areaM2: 600, untrimmedAreaM2: 600, trimmed: false };
-    const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, zones: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
+    const html = renderToString(createElement(SketchPanel, { state, dispatch: () => {}, measure, footprint: fp, standards: null, frame: null, notesOpen: false, onToggleNotes: () => {} }));
     expect(html).toMatch(/data-testid="gfa"[^>]*>[^<]*<\/dd><\/div><\/dl><\/div>/);
   });
 });

@@ -1,9 +1,10 @@
 import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
-import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
+import { DEFAULT_STOREYS, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
+import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
@@ -88,13 +89,16 @@ export type SketchAction =
   | ({ type: 'pullStart' } & PullStart)
   | { type: 'pullMove'; point: Position; parcel: PolygonGeometry | null }
   | { type: 'pullEnd' }
-  | { type: 'pullCancel' };
+  | { type: 'pullCancel' }
+  | { type: 'applyFit'; form: FittedForm };
 
 export const initialSketch: SketchState = { kind: 'none' };
 
 type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 
 type Closed = Extract<SketchState, { kind: 'closed' }>;
+
+const guessedStoreys = (s: { buildingType: string }) => findBuildingType(s.buildingType)?.storeys ?? DEFAULT_STOREYS;
 
 const isEditable = (s: SketchState): s is Closed => s.kind === 'closed' && s.confirmed;
 
@@ -146,7 +150,10 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode };
       if ((state.kind === 'drawing' || state.kind === 'closed') && state.changingType) {
         const { changingType: _open, ...rest } = state;
-        return { ...rest, buildingType: action.id };
+        const next = { ...rest, buildingType: action.id };
+        // The storeys are still Parti's guess, so guess again for the new type.
+        if (next.kind !== 'closed' || next.suggestions.edited.storeys || next.suggestions.drawn || action.id === state.buildingType) return next;
+        return { ...next, suggestions: { ...next.suggestions, storeys: guessedStoreys(next) } };
       }
       return state;
     case 'openTypePicker':
@@ -171,7 +178,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'finish':
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
-        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(), confirmed: false, ...pickerOf(state) };
+        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...pickerOf(state) };
       }
       return state;
     case 'strokeStart':
@@ -193,7 +200,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
           buildingType: state.buildingType,
           mode: 'freehand',
           ring,
-          suggestions: defaultSuggestions(),
+          suggestions: defaultSuggestions(guessedStoreys(state)),
           confirmed: false,
           ...(snap ? { snap } : {}),
           ...pickerOf(state),
@@ -228,7 +235,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'buildForm': {
       if (state.kind !== 'drawing' || !state.ink?.form || state.ink.reading) return state;
       const { ring, heightM, snap } = state.ink.form;
-      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
+      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM, guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
     }
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
@@ -324,6 +331,14 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'pullCancel':
       return isEditable(state) && state.pull ? withoutPull(state) : state;
+    case 'applyFit': {
+      if (!isEditable(state) || state.pull) return state;
+      const { snap: _snap, splitting: _splitting, ...rest } = withoutSelection(state);
+      const { ring, split, storeys } = action.form;
+      const { suggestions } = state;
+      const lowered = storeys === suggestions.storeys ? suggestions : { ...suggestions, storeys, edited: { ...suggestions.edited, storeys: true } };
+      return { ...rest, ring, suggestions: lowered, ...(split ? { split } : {}) };
+    }
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }

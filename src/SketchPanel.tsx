@@ -7,9 +7,9 @@ import { isSplit } from './lib/sketch/blocks';
 import type { BuiltBlock } from './useSketch';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
-import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
-import { assessSetback } from './lib/sketch/rules';
-import { MEASURE_BASIS_COPY, blockName, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import type { StandardsReport } from './useStandards';
+import { StandardsView } from './StandardsView';
+import { MEASURE_BASIS_COPY, blockName, dimsView, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -19,7 +19,7 @@ interface Props {
   measure: Measure | null;
   footprint: Footprint | null;
   blocks?: BuiltBlock[] | null;
-  zones: string[] | null;
+  standards: StandardsReport | null;
   frame: StreetEdge | null;
   notesOpen: boolean;
   onToggleNotes: () => void;
@@ -45,7 +45,7 @@ const MODE_HELP: Record<DrawMode, string> = {
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
 
-export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, zones, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, standards, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -123,7 +123,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
           <h3>Drawing ({MODE_LABEL[state.mode]})</h3>
           {state.ink && (
             <p className="muted" data-testid="form-status" aria-live="polite">
-              {formStatus(state.ink)}
+              {formStatus(state.ink, type?.storeys)}
             </p>
           )}
           <div className="row">
@@ -146,7 +146,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
               Cancel sketch
             </button>
           </div>
-          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
+          {measure && <OutlineMeasure state={state} measure={measure} standards={standards} dispatch={dispatch} frame={frame} notesOpen={notesOpen} />}
         </>
       )}
 
@@ -166,7 +166,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
               </p>
             )}
           </div>
-          {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
+          {measure && <OutlineMeasure state={state} measure={measure} standards={standards} dispatch={dispatch} frame={frame} notesOpen={notesOpen} />}
           <Suggestions state={state} footprint={footprint} blocks={blocks} dispatch={dispatch} notesOpen={notesOpen} />
         </>
       )}
@@ -186,13 +186,15 @@ type WithType = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 function OutlineMeasure({
   state,
   measure,
-  zones,
+  standards,
+  dispatch,
   frame,
   notesOpen,
 }: {
   state: WithType;
   measure: Measure;
-  zones: string[] | null;
+  standards: StandardsReport | null;
+  dispatch: Dispatch<SketchAction>;
   frame: StreetEdge | null;
   notesOpen: boolean;
 }) {
@@ -236,59 +238,8 @@ function OutlineMeasure({
           })}
         </p>
       )}
-      <SetbackFlagView buildingTypeId={state.buildingType} zones={zones} measure={measure} />
+      {standards && <StandardsView {...standards} onFit={(form) => dispatch({ type: 'applyFit', form })} />}
     </>
-  );
-}
-
-export function SetbackFlagView({
-  buildingTypeId,
-  zones,
-  measure,
-  initialOpen = false,
-}: {
-  buildingTypeId: string;
-  zones: string[] | null;
-  measure: Measure;
-  initialOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(initialOpen);
-  const flag = assessSetback({ buildingTypeId, zones, measure });
-  return (
-    <div className="flag" data-testid="setback-flag" data-state={flag.state} data-open={open}>
-      <div className="flag-head">
-        <strong>Clause 55/57 setback flag (guide only)</strong>
-        <button type="button" className="link" data-testid="flag-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'less' : 'more'}
-        </button>
-      </div>
-      {!open && <p data-testid="flag-summary">{flagSummary(flag, m1)}</p>}
-      {open && (
-        <div data-testid="flag-detail">
-          {flag.state === 'no-rule' && (
-            <p>No rule in Parti's rules table yet for this building type and zone, so no pass or fail is shown. The live boundary distance above still applies.</p>
-          )}
-          {flag.state === 'zone-unknown' && <p>Zone not available yet, so the rules table cannot be checked.</p>}
-          {flag.state === 'outside' && <p>The sketch is outside the parcel, so the setback cannot be assessed.</p>}
-          {(flag.state === 'meets' || flag.state === 'too-close') && (
-            <p>
-              {flag.state === 'meets' ? 'Meets' : 'Too close to'} the {flag.rule.clause} figure of {m1(flag.rule.minBoundaryM)} from the rules table (
-              <a href={flag.rule.sourceUrl} target="_blank" rel="noreferrer">
-                source
-              </a>
-              ), measured to the nearest boundary.
-            </p>
-          )}
-          <p className="muted">
-            Indicative only, not survey-grade. Vicmap Property accuracy is about 0.1–25 m. Check the{' '}
-            <a href={PLANNING_SCHEMES_URL} target="_blank" rel="noreferrer">
-              planning scheme
-            </a>
-            .
-          </p>
-        </div>
-      )}
-    </div>
   );
 }
 
