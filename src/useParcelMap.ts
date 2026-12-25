@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Map as MapLibreMap, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
-import { geometryBounds, type PolygonGeometry } from './lib/geo';
-import { ParcelStore } from './lib/parcelStore';
+import { geometryBounds, type Bounds, type PolygonGeometry } from './lib/geo';
+import { ParcelStore, type LotsNear } from './lib/parcelStore';
 import { fetchParcelTile } from './lib/net/parcels';
 import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
@@ -44,6 +44,8 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
   const [mapError, setMapError] = useState<string | null>(null);
   const clearRef = useRef<() => void>(() => {});
   const retryRef = useRef<() => void>(() => {});
+  const storeRef = useRef<ParcelStore | null>(null);
+  const lotsNear = useCallback((bounds: Bounds): LotsNear => storeRef.current?.near(bounds) ?? { lots: [], complete: false }, []);
 
   useEffect(() => {
     if (!container.current) return;
@@ -65,6 +67,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
 
     const store = new ParcelStore(fetchParcelTile);
+    storeRef.current = store;
     let tileAbort = new AbortController();
     let lookupAbort = new AbortController();
     let selectedPfi: string | null = null;
@@ -226,5 +229,6 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     mapError,
     clearSelection: () => clearRef.current(),
     retryLookup: () => retryRef.current(),
+    lotsNear,
   };
 }

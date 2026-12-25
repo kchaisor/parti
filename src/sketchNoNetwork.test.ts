@@ -26,6 +26,9 @@ const sketchFiles = [
   join(SRC, 'map', 'mapCamera.ts'),
   join(SRC, 'map', 'blockOverlay.ts'),
   join(SRC, 'SketchPanel.tsx'),
+  join(SRC, 'map', 'shadow.ts'),
+  join(SRC, 'useSun.ts'),
+  join(SRC, 'SunCard.tsx'),
 ];
 
 const networkUses = (file: string) => networkUsesOf(readFileSync(file, 'utf8'), file);
