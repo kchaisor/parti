@@ -14,9 +14,11 @@ const sketchFiles = [
   join(SRC, 'map', 'snapPill.ts'),
   join(SRC, 'map', 'pullEdge.ts'),
   join(SRC, 'map', 'rhinoNav.ts'),
+  join(SRC, 'map', 'touchInput.ts'),
   join(SRC, 'CodesNote.tsx'),
   join(SRC, 'lib', 'contrast.ts'),
   join(SRC, 'useSketch.ts'),
+  join(SRC, 'usePenOnly.ts'),
   join(SRC, 'SketchPanel.tsx'),
 ];
 

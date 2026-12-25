@@ -29,6 +29,11 @@ export const EDGE_HIT_MIN_LENGTH_PX = 0.5;
 export const EDGE_LABEL_FLIP_DISTANCE_M = 1;
 export const VERTEX_HIT_RADIUS_PX = 12;
 export const EDGE_HINGE_ZONE_PX = 28;
+/** Pencil and finger targets: 44 px across, the size Parti uses for its main buttons. */
+export const TOUCH_HIT_RADIUS_PX = 22;
+export const TOUCH_HINGE_ZONE_PX = 56;
+export const TOUCH_VERTEX_EDGE_FRACTION = 0.3;
+export const PEN_DRAG_START_PX = 10;
 export const EDGE_HINGE_ZONE_FRACTION = 0.25;
 export const HANDLE_HIT_MIN_PX = 24;
 export const EDGE_PARALLEL_MIN_PX = 16;

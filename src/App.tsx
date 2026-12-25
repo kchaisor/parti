@@ -47,7 +47,7 @@ export function App() {
       <div className="status" role="status">
         {tileStatus.state === 'zoom' && 'Zoom in to street level to see Vicmap Property parcels.'}
         {tileStatus.state === 'loading' && 'Loading Vicmap Property parcels…'}
-        {tileStatus.state === 'ready' && `${tileStatus.count} parcels loaded. Hover to highlight, click to select.`}
+        {tileStatus.state === 'ready' && `${tileStatus.count} parcels loaded. Tap or click one to select it.`}
         {tileStatus.state === 'failed' && <span className="error">Parcels: {tileStatus.message}</span>}
         {mapError && <span className="error"> {mapError}</span>}
       </div>
@@ -93,6 +93,8 @@ export function App() {
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
+              penOnly={sketch.penOnly}
+              onPenOnly={sketch.setPenOnly}
             />
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>

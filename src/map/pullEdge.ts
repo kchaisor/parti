@@ -6,6 +6,7 @@ import { canPushPullEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
 import { setParcelHoverLocked } from './hover';
 import { setOverlayHoverVertex } from './edgeOverlay';
+import type { DirectGesture } from './touchInput';
 import { EDGE_HIGHLIGHT_COLOURS, EDGE_HIGHLIGHT_STYLE } from '../theme';
 
 export const EDGE_HIGHLIGHT_SOURCE = 'edge-highlight';
@@ -110,25 +111,30 @@ export interface PullEdgeOptions {
   getParcel: () => PolygonGeometry | null;
   dispatch: (action: SketchAction) => void;
   win?: Target;
+  /** Skip mouse events the browser makes up after a finger or Pencil touch. */
+  ignoreMouse?: () => boolean;
 }
 
 export interface PullEdgeHandle {
   detach: () => void;
   sync: () => void;
+  /** Start a Pencil or finger pull at this point, if an edge or corner is there. */
+  begin: (point: { x: number; y: number }) => DirectGesture | null;
 }
 
-export function attachPullEdge({ map, getState, getParcel, dispatch, win = window }: PullEdgeOptions): PullEdgeHandle {
+export function attachPullEdge({ map, getState, getParcel, dispatch, win = window, ignoreMouse = () => false }: PullEdgeOptions): PullEdgeHandle {
   let hover: EditHit | null = null;
   let pulling = false;
+  let direct = false;
   let secondaryDown = 0;
 
   const editable = () => {
     const s = getState();
     return s.kind === 'closed' && s.confirmed ? s : null;
   };
-  const hitAt = (point: { x: number; y: number }): EditHit | null => {
+  const hitAt = (point: { x: number; y: number }, touch = false): EditHit | null => {
     const s = editable();
-    return s ? hitTestEdit(s.ring.map((p) => map.project(p)), point) : null;
+    return s ? hitTestEdit(s.ring.map((p) => map.project(p)), point, touch) : null;
   };
   const hoverEdge = () => (hover && hover.kind !== 'vertex' ? hover.edge : null);
   const sync = () => {
@@ -157,49 +163,73 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
   };
   const finish = (action: 'pullEnd' | 'pullCancel') => {
     pulling = false;
+    direct = false;
     setParcelHoverLocked(map, false);
     map.dragPan.enable();
     dispatch({ type: action });
     sync();
   };
 
-  const onMapDown = (e: MapMouse) => {
-    if (!startsPull(e.originalEvent) || pulling) return;
+  const start = (at: { x: number; y: number }, point: Position, touch: boolean): boolean => {
     const s = editable();
-    if (!s || s.pull) return;
-    const hit = hitAt(e.point);
-    if (!hit || (hit.kind === 'parallel' && !canPushPullEdge(s.ring, hit.edge))) return;
+    if (!s || s.pull || pulling) return false;
+    const hit = hitAt(at, touch);
+    if (!hit || (hit.kind === 'parallel' && !canPushPullEdge(s.ring, hit.edge))) return false;
     pulling = true;
     hover = null;
     setParcelHoverLocked(map, true);
     map.dragPan.disable();
-    const point: Position = [e.lngLat.lng, e.lngLat.lat];
     if (hit.kind === 'vertex') dispatch({ type: 'pullStart', kind: 'vertex', vertex: hit.vertex, point });
     else if (hit.kind === 'hinge') dispatch({ type: 'pullStart', kind: 'hinge', edge: hit.edge, vertex: hit.vertex, point });
     else dispatch({ type: 'pullStart', kind: 'parallel', edge: hit.edge, point });
     sync();
+    return true;
+  };
+  const moveTo = (x: number, y: number) => {
+    const ll = map.unproject([x, y]);
+    if (!Number.isFinite(ll.lng) || !Number.isFinite(ll.lat)) return;
+    dispatch({ type: 'pullMove', point: [ll.lng, ll.lat], parcel: getParcel() });
+  };
+  const begin = (at: { x: number; y: number }): DirectGesture | null => {
+    const ll = map.unproject([at.x, at.y]);
+    if (!start(at, [ll.lng, ll.lat], true)) return null;
+    direct = true;
+    const ifPulling = (fn: () => void) => () => {
+      if (pulling && direct) fn();
+    };
+    return {
+      move: (points) => {
+        const p = points[points.length - 1];
+        if (pulling && direct && p) moveTo(p.x, p.y);
+      },
+      end: ifPulling(() => finish('pullEnd')),
+      cancel: ifPulling(() => finish('pullCancel')),
+    };
+  };
+
+  const onMapDown = (e: MapMouse) => {
+    if (!startsPull(e.originalEvent) || ignoreMouse()) return;
+    start(e.point, [e.lngLat.lng, e.lngLat.lat], false);
   };
   const onMapMove = (e: MapMouse) => {
-    if (pulling) return;
+    if (pulling || ignoreMouse()) return;
     setHover(hasModifier(e.originalEvent) ? null : hitAt(e.point));
   };
   const onWinDown = (ev: Event) => {
     if (!isPrimaryButton(ev as MouseEvent)) secondaryDown++;
   };
   const onWinMove = (ev: Event) => {
-    if (!pulling || secondaryDown > 0) return;
+    if (!pulling || direct || secondaryDown > 0) return;
     const e = ev as MouseEvent;
     const r = map.getCanvasContainer().getBoundingClientRect();
-    const ll = map.unproject([e.clientX - r.left, e.clientY - r.top]);
-    if (!Number.isFinite(ll.lng) || !Number.isFinite(ll.lat)) return;
-    dispatch({ type: 'pullMove', point: [ll.lng, ll.lat], parcel: getParcel() });
+    moveTo(e.clientX - r.left, e.clientY - r.top);
   };
   const onWinUp = (ev: Event) => {
     if (!isPrimaryButton(ev as MouseEvent)) {
       secondaryDown = Math.max(0, secondaryDown - 1);
       return;
     }
-    if (pulling) finish('pullEnd');
+    if (pulling && !direct) finish('pullEnd');
   };
   const onBlur = () => {
     secondaryDown = 0;
@@ -237,5 +267,5 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
       dispatch({ type: 'pullCancel' });
     }
   };
-  return { detach, sync };
+  return { detach, sync, begin };
 }

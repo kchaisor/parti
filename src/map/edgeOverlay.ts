@@ -21,6 +21,9 @@ const overlays = new WeakMap<MapLibreMap, Parts>();
 const vertexHandles = new WeakMap<MapLibreMap, HTMLElement[]>();
 const brightVertices = new WeakMap<MapLibreMap, Set<number>>();
 const hoveredVertex = new WeakMap<MapLibreMap, number | null>();
+const TOUCH_HANDLE_SCALE = 1.6;
+/** Handles are drawn bigger where a finger or Pencil is the main pointer. */
+const handleScale = () => (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_HANDLE_SCALE : 1);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const base = (testId: string): HTMLElement => {
@@ -71,7 +74,7 @@ function create(part: Part): HTMLElement {
     return el;
   }
   const el = base(EDGE_HANDLE_TESTID);
-  const d = EDGE_HIGHLIGHT_STYLE.handleDiameterPx;
+  const d = handleScale() * EDGE_HIGHLIGHT_STYLE.handleDiameterPx;
   Object.assign(el.style, {
     boxSizing: 'border-box',
     width: `${d}px`,
@@ -102,7 +105,7 @@ function place(map: MapLibreMap, part: Part, visible: boolean): HTMLElement | nu
 function vertexHandle(index: number): HTMLElement {
   const el = base(VERTEX_HANDLE_TESTID);
   el.dataset.vertex = String(index);
-  const d = EDGE_HIGHLIGHT_STYLE.vertexHandleSizePx;
+  const d = handleScale() * EDGE_HIGHLIGHT_STYLE.vertexHandleSizePx;
   Object.assign(el.style, {
     boxSizing: 'border-box',
     width: `${d}px`,
@@ -137,7 +140,7 @@ function syncVertexHandles(map: MapLibreMap, ring: Px[] | null, clampedVertex: n
     handles.push(el);
   }
   vertexHandles.set(map, handles);
-  const r = EDGE_HIGHLIGHT_STYLE.vertexHandleSizePx / 2;
+  const r = handleScale() * EDGE_HIGHLIGHT_STYLE.vertexHandleSizePx / 2;
   ring?.forEach((p, i) => {
     handles[i].style.transform = `translate(${p.x - r}px, ${p.y - r}px)`;
     handles[i].style.borderColor = i === clampedVertex ? EDGE_HIGHLIGHT_COLOURS.clamped : EDGE_HIGHLIGHT_COLOURS.vertexHandleBorder;
@@ -203,7 +206,7 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
 
   const handle = place(map, 'handle', show);
   if (handle) {
-    const r = EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2;
+    const r = handleScale() * EDGE_HIGHLIGHT_STYLE.handleDiameterPx / 2;
     handle.style.transform = `translate(${mid.x - r}px, ${mid.y - r}px)`;
   }
 

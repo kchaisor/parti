@@ -1,7 +1,7 @@
 # Parti SPEC
 
 Product name: Parti. Repo (agreed 30 Nov 2026): kchaisor/parti.
-Web only. Not CityCut. Not iPhone. Not kchaisor/citycut.
+Web only, on desktop and iPad (Kelvin, 25 Dec 2026: web app, Pencil first). Not CityCut. Not iPhone. Not kchaisor/citycut.
 Kelvin's feature asks, preferences and decisions live in this file. Keep it current.
 
 ## What it is
@@ -94,7 +94,7 @@ Kelvin (t795u) wants Rhino-style perspective navigation.
 - Orbit is around the ground point under the cursor when the drag started, held fixed on screen. Zoom also keeps that pivot. Pan follows the cursor. Pitch stays within the map's min and max (max 70).
 - The context menu is suppressed on the map only, not on the panel, search or footer. The sketch ignores the right button, so a right-drag cannot add a vertex, start a stroke or finish one.
 - Hint in the credit footer: "Navigation: Rhino", with the mapping in its title: "Right-drag orbit · Shift-pan · Ctrl-zoom · scroll zooms at the cursor." No tooltip on touch.
-- Limits: no custom touch or trackpad handling (MapLibre defaults). Ctrl on macOS is Control, not Command; Control-click is also a context-menu click there, which is suppressed on the map. A pivot aimed at the sky at a very high pitch can fall back to the centre.
+- Limits: no custom trackpad handling (MapLibre defaults). Touch is covered under iPad slice 1. Ctrl on macOS is Control, not Command; Control-click is also a context-menu click there, which is suppressed on the map. A pivot aimed at the sky at a very high pitch can fall back to the centre.
 
 ## Draft B: push/pull edges (merged to main 5 Dec 2026, PR #8, live at https://kchaisor.github.io/parti/)
 Kelvin (3 Dec 2026, t793u): "allow me to select edges to push and pull". Approved defaults below. Ground edges only.
@@ -115,6 +115,21 @@ Kelvin (3 Dec 2026, t793u): "allow me to select edges to push and pull". Approve
    - After Confirm every corner has a square; only the active corners are at full opacity, the others are dim until hovered.
    - The neighbouring lot does not light up mid-drag (parcel hover is locked for the gesture).
 9. Limits. Ground edges only: no top-face or height pull, no chamfer, no 3D box sketch (B2 and C stay out of scope). No undo beyond Escape during a pull and Redraw. Holes in the parcel are ignored by the clamp. Setbacks are a guide. An edge hidden behind the mass can still be picked. At a very steep pitch near the horizon a small mouse move is a large ground move. A pull on an edge whose neighbours are nearly parallel to it is refused. A corner or hinge edit can leave unequal, non-orthogonal edges; nothing re-snaps them, and Undo snap is cleared after a real move.
+
+## iPad (web app, Pencil first)
+Kelvin (25 Dec 2026) wants Parti usable on iPad, with interaction like Planimetric (planimetric.app), but higher-level design and more editability. Kelvin chose a web app, Pencil first, over an App Store or native app.
+
+### iPad slice 1: Pencil and touch input (draft PR, not merged)
+1. The Pencil draws and edits; fingers move the map. One finger pans, two fingers zoom, turn and tilt (MapLibre defaults).
+2. Freehand: draw with the Pencil, or one finger if no Pencil has been used. A second finger cancels the stroke and moves the map.
+3. Polyline: tap corners. With the Pencil, dragging draws the edge live with its length and snap guide, and lifting places the corner. Tapping the first corner closes the outline.
+4. After Confirm, edges, corners and hinges pull by Pencil or finger, with the same clamps as the mouse. Targets are 44 px across, and handles are drawn bigger where touch is the main pointer. Corner targets shrink on short edges so the edge stays reachable.
+5. Palm: once a Pencil has been used, fingers no longer draw or edit. A palm that lands during a Pencil stroke, or stays down after it, is ignored. A "Pencil only" checkbox then shows in the panel, to let fingers draw again.
+6. Mouse and Rhino navigation are unchanged.
+7. Limits. Tested with simulated touch and Pencil in Chromium only, not yet on a real iPad. Pencil squeeze, double-tap and pressure are not used. There is no way to switch the snap off by touch (Alt on desktop). The panel layout is not adapted to iPad yet.
+
+### Next iPad slices (proposed, not built)
+2. iPad layout: folding panel, toolbar at the selection, one-tap Plan / Axo / 3D. 3. Undo, redo and save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Drafts B2 and C.
 
 ## Draft B2: 3D box sketch (next, not built)
 Not built. No implementation, ideas only. Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Parti recognises it as a box, the mass conforms to it (footprint plus height), and Parti asks the user when it is unsure.
