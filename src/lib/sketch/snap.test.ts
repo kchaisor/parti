@@ -37,6 +37,9 @@ const closedOf = (s: SketchState) => {
   return s;
 };
 
+const polyline = (corners: Metres[]) =>
+  run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, ...ringAt(corners).map((point): SketchAction => ({ type: 'addVertex', point })), { type: 'finish' }]);
+
 const crookedRect: Metres[] = [[0.4, -0.3], [20.3, 0.5], [19.8, 12.4], [-0.3, 11.6]];
 const polylineRect: Metres[] = [[0, 0], [20.4, 0.3], [20, 12], [0.2, 12.3]];
 
@@ -94,21 +97,30 @@ describe('snap in the reducer', () => {
     expect(sketchReducer(s, { type: 'cancel' })).toBe(s);
   });
 
-  it('polyline closes never carry a snap, however square they are', () => {
-    const s = run([
-      { type: 'parcelSelected' }, { type: 'chooseType', id: TYPE },
-      ...ringAt(polylineRect).map((point): SketchAction => ({ type: 'addVertex', point })), { type: 'finish' },
-    ]);
-    expect(closedOf(s).mode).toBe('polyline');
-    expect('snap' in s).toBe(false);
-    expect(closedOf(s).ring).toEqual(ringAt(polylineRect));
+  it('a polyline that is nearly a rectangle closes as a true one, and undo gives back the placed corners', () => {
+    const s = closedOf(polyline(polylineRect));
+    expect(s.mode).toBe('polyline');
+    expect(s.snap?.kind).toBe('rectangle');
+    expect(rationalise(s.ring).changed).toBe(false);
+    expect(closedOf(sketchReducer(s, { type: 'undoSnap' })).ring).toEqual(ringAt(polylineRect));
+  });
+
+  it('a polyline that is already square, clearly angled, or has a small notch keeps its corners', () => {
+    const square: Metres[] = [[0, 0], [20, 0], [20, 12], [0, 12]];
+    const angled: Metres[] = [[0, 0], [20, 0], [28, 12], [0, 12]];
+    for (const corners of [square, angled]) {
+      const s = closedOf(polyline(corners));
+      expect(s.snap).toBeUndefined();
+      expect(s.ring).toEqual(ringAt(corners));
+    }
+    expect(closedOf(polyline([[0, 0], [20, 0], [20, 11], [19, 11], [19, 12], [0, 12]])).ring).toHaveLength(6);
   });
 });
 
 describe('snap/undo state machine table', () => {
   const crooked = freehand(crookedRect);
   const plain = freehand([[0, 0], [24, 3], [9, 17]]);
-  const polyline = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, ...ringAt(polylineRect).map((point): SketchAction => ({ type: 'addVertex', point })), { type: 'finish' }]);
+  const placed = polyline([[0, 0], [24, 3], [9, 17]]);
   const drawing = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, { type: 'addVertex', point: at(0, 0) }]);
   const idle = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }]);
 
@@ -119,7 +131,7 @@ describe('snap/undo state machine table', () => {
       expect(closedOf(n).ring).toEqual(closedOf(p).snap!.original);
     }],
     ['closed no snap (freehand), undoSnap', plain, { type: 'undoSnap' }, (n, p) => expect(n).toBe(p)],
-    ['closed no snap (polyline), undoSnap', polyline, { type: 'undoSnap' }, (n, p) => expect(n).toBe(p)],
+    ['closed no snap (polyline), undoSnap', placed, { type: 'undoSnap' }, (n, p) => expect(n).toBe(p)],
     ['drawing, undoSnap', drawing, { type: 'undoSnap' }, (n, p) => expect(n).toBe(p)],
     ['idle, undoSnap', idle, { type: 'undoSnap' }, (n, p) => expect(n).toBe(p)],
     ['needType, undoSnap', { kind: 'needType' }, { type: 'undoSnap' }, (n, p) => expect(n).toBe(p)],
@@ -178,8 +190,11 @@ describe('snap property test (seeded) over noisy rectangles, L-shapes and triang
         expect(sketchReducer(s, { type: 'undoSnap' })).toBe(s);
       }
 
-      const poly = run([{ type: 'parcelSelected' }, { type: 'chooseType', id: TYPE }, ...ringAt(ordered).map((point): SketchAction => ({ type: 'addVertex', point })), { type: 'finish' }]);
-      if (poly.kind === 'closed') expect('snap' in poly).toBe(false);
+      const poly = polyline(ordered);
+      if (poly.kind !== 'closed') continue;
+      expect(poly.ring).toHaveLength(ordered.length);
+      expect(ringSelfIntersects(poly.ring.map(project))).toBe(false);
+      if (poly.snap) expect(poly.snap.original).toEqual(ringAt(ordered));
     }
     expect(snaps).toBeGreaterThan(40);
   });

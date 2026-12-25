@@ -29,7 +29,7 @@ export function readFormWhenIdle(map: MapLibreMap, strokes: InkPoint[][], onRead
         const step = reader.next();
         if (!step.done) continue;
         const read = step.value;
-        onRead(read && { ...squareUp(read.footprint.map(local.unproject), read.curved), heightM: read.heightM });
+        onRead(read && { ...squareUp((read.loose ?? read.footprint).map(local.unproject), read.curved, read.loose && read.footprint.map(local.unproject)), heightM: read.heightM });
         return;
       }
       timer = setTimeout(slice, 0);

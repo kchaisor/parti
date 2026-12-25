@@ -7,6 +7,7 @@ import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import type { SketchState } from './lib/sketch/state';
+import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { blocksOf, type Block } from './lib/sketch/blocks';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
@@ -91,7 +92,8 @@ export function useSketch(
     };
     const endStroke = (stroke: Px[]) => {
       const outline = outlineFromStroke(stroke);
-      act({ type: 'strokeEnd', outline: outline && { ring: outline.points.map(geoAt), curved: outline.curved } });
+      const ring = outline?.points.map(geoAt);
+      act({ type: 'strokeEnd', outline: outline && ring && { ring, curved: outline.curved, rigid: rigidOutline(ring, RIGID_FREEHAND, (p) => map.project([p[0], p[1]])) } });
     };
 
     /** 3D sketch: the stroke is drawn on screen as it happens and joins the others on lift. */
