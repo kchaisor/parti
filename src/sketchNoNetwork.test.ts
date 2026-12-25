@@ -19,6 +19,8 @@ const sketchFiles = [
   join(SRC, 'lib', 'contrast.ts'),
   join(SRC, 'useSketch.ts'),
   join(SRC, 'usePenOnly.ts'),
+  join(SRC, 'BuildingToolbar.tsx'),
+  join(SRC, 'map', 'massRise.ts'),
   join(SRC, 'SketchPanel.tsx'),
 ];
 

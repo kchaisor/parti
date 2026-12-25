@@ -2,15 +2,18 @@ import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
-import { backspaceUndoes, isPrimaryButton } from './lib/sketch/keys';
+import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
-import { initialSketch, sketchReducer, type SketchAction, type SketchState } from './lib/sketch/state';
+import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
+import type { SketchState } from './lib/sketch/state';
+import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import type { Position } from './lib/geo';
 import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from './lib/sketch/tolerances';
 import { addDrawingLayers } from './map/drawingLayers';
 import { attachMassView, setMassData } from './map/mass';
+import { finishRise, startRise } from './map/massRise';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
@@ -36,11 +39,14 @@ export function useSketch(
   geometry: PolygonGeometry | null,
   neighbours: PolygonGeometry[],
 ) {
-  const [state, dispatch] = useReducer(sketchReducer, initialSketch);
+  const [design, dispatch] = useReducer(designReducer, initialDesign);
+  const state = design.sketch;
   const [live, setCursor] = useState<OrthoSnap | null>(null);
   const cursor = live?.point ?? null;
   const stateRef = useRef(state);
   stateRef.current = state;
+  const designRef = useRef(design);
+  designRef.current = design;
   const liveRef = useRef<OrthoSnap | null>(null);
   const pullRef = useRef<PullEdgeHandle | null>(null);
   const touchRef = useRef<TouchInputHandle | null>(null);
@@ -60,12 +66,23 @@ export function useSketch(
     addDrawingLayers(map);
 
     // Keeps stateRef ahead of the render, so two events in one frame never act on an old state.
-    const act = (action: SketchAction) => {
-      stateRef.current = sketchReducer(stateRef.current, action);
+    const act = (action: DesignAction) => {
+      designRef.current = designReducer(designRef.current, action);
+      stateRef.current = designRef.current.sketch;
       dispatch(action);
     };
 
+    const geoAt = (p: Px): Position => {
+      const ll = map.unproject([p.x, p.y]);
+      return [ll.lng, ll.lat];
+    };
+    const endStroke = (stroke: Px[]) => {
+      const outline = outlineFromStroke(stroke);
+      act({ type: 'strokeEnd', outline: outline && { ring: outline.points.map(geoAt), curved: outline.curved } });
+    };
+
     let lastScreen: Px | null = null;
+    let mouseStroke: Px[] = [];
     type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
     const snapFor = (s: Extract<SketchState, { kind: 'drawing' }>, e: PointerEvent, closing: boolean): OrthoSnap =>
       orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
@@ -88,6 +105,7 @@ export function useSketch(
       const s = stateRef.current;
       if (s.kind !== 'idle' || s.mode !== 'freehand') return;
       lastScreen = e.point;
+      mouseStroke = [e.point];
       act({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseMove = (e: PointerEvent) => {
@@ -100,12 +118,22 @@ export function useSketch(
       }
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
       lastScreen = e.point;
+      mouseStroke.push(e.point);
       act({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
-      if (isPrimaryButton(e)) act({ type: 'strokeEnd' });
+      const s = stateRef.current;
+      if (isPrimaryButton(e) && s.kind === 'drawing' && s.mode === 'freehand') endStroke(mouseStroke);
     };
     const onKey = (e: KeyboardEvent) => {
+      const history = historyKey(e, e.target as HTMLElement | null);
+      if (history) {
+        e.preventDefault();
+        // While drawing corners, undo takes back the last one.
+        const drawing = stateRef.current.kind === 'drawing';
+        act({ type: history === 'undo' && drawing ? 'undoVertex' : history });
+        return;
+      }
       if (e.key === 'Escape') act({ type: 'cancel' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
@@ -113,22 +141,20 @@ export function useSketch(
       }
     };
 
-    const geoAt = (p: Px): Position => {
-      const ll = map.unproject([p.x, p.y]);
-      return [ll.lng, ll.lat];
-    };
     const freehandStroke = (at: Px): DirectGesture => {
       let prev = at;
+      const stroke = [at];
       act({ type: 'strokeStart', point: geoAt(at) });
       return {
         move: (points) => {
           for (const p of points) {
             if (Math.hypot(p.x - prev.x, p.y - prev.y) < MIN_STROKE_STEP_PX) continue;
             prev = p;
+            stroke.push(p);
             act({ type: 'strokeMove', point: geoAt(p) });
           }
         },
-        end: () => act({ type: 'strokeEnd' }),
+        end: () => endStroke(stroke),
         cancel: () => act({ type: 'cancel' }),
       };
     };
@@ -268,5 +294,15 @@ export function useSketch(
     }
   }, [mapRef, mapReady, state, footprint]);
 
-  return { state, dispatch, measure, footprint, frame, penOnly, setPenOnly };
+  // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
+  const hasBuilding = state.kind === 'closed';
+  const justDrawn = hasBuilding && (design.lastEdit === 'strokeEnd' || design.lastEdit === 'finish');
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !justDrawn) return;
+    startRise(map);
+    return () => finishRise(map);
+  }, [mapRef, mapReady, justDrawn]);
+
+  return { state, dispatch, measure, footprint, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

@@ -56,7 +56,8 @@ export type SketchAction =
   | { type: 'finish' }
   | { type: 'strokeStart'; point: Position }
   | { type: 'strokeMove'; point: Position }
-  | { type: 'strokeEnd' }
+  /** outline: the loop already cleaned up on screen. null means it was too small. Left out, the stroke is simplified on the ground. */
+  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean } | null }
   | { type: 'cancel' }
   | { type: 'setStoreys'; value: number }
   | { type: 'setFloorHeight'; value: number }
@@ -145,15 +146,18 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'drawing' && state.mode === 'freehand' ? { ...state, points: [...state.points, action.point] } : state;
     case 'strokeEnd': {
       if (state.kind !== 'drawing' || state.mode !== 'freehand') return state;
-      const simplified = simplifyStroke(state.points);
+      const { outline } = action;
+      const drawn = outline === undefined ? simplifyStroke(state.points) : (outline?.ring ?? null);
+      const simplified = drawn && polygonAreaM2(drawn) >= MIN_OUTLINE_AREA_M2 ? drawn : null;
       if (simplified) {
-        const snapped = rationalise(simplified);
-        const snap: Snap | undefined = snapped.changed && snapped.kind !== 'none' ? { original: simplified, kind: snapped.kind } : undefined;
+        // A drawn curve stays a curve: squaring it up would flatten it into facets.
+        const snapped = outline?.curved ? null : rationalise(simplified);
+        const snap: Snap | undefined = snapped?.changed && snapped.kind !== 'none' ? { original: simplified, kind: snapped.kind } : undefined;
         return {
           kind: 'closed',
           buildingType: state.buildingType,
           mode: 'freehand',
-          ring: snap ? snapped.ring : simplified,
+          ring: snap && snapped ? snapped.ring : simplified,
           suggestions: defaultSuggestions(),
           confirmed: false,
           ...(snap ? { snap } : {}),

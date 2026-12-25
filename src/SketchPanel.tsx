@@ -100,8 +100,8 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
           </div>
           <p className="muted">
             {state.mode === 'polyline'
-              ? 'Tap or click corners on the lot. Tap the first point or press Close outline to finish. Esc cancels.'
-              : 'Press, drag around the building, release. The stroke is simplified to corners when you release.'}
+              ? 'Tap or click corners on the lot. Tap the first point or press Close outline to make the building. Esc cancels.'
+              : 'Draw a rough loop around the building. It appears in 3D when you lift.'}
           </p>
           {state.notice && <p className="error">{state.notice}</p>}
         </>
