@@ -14,7 +14,9 @@
 html, body, #root, .app { height: 100%; margin: 0; }
 body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .app { position: relative; overflow: hidden; }
-.map { position: absolute; inset: 0; }
+.map { position: absolute; inset: 0; -webkit-user-select: none; user-select: none; }
+/* MapLibre hands touches back to the browser while its drag pan is off, which would end a Pencil stroke. */
+.map .maplibregl-canvas-container, .map .maplibregl-canvas { touch-action: none !important; }
 .topbar, .panel, .status, .credit {
   position: absolute;
   background: #fff;
@@ -159,6 +161,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   margin: 0;
 }
 .sketch .suggest input[aria-invalid='true'] { border-color: var(--error); }
+.sketch .pen-only { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .sketch .suggest .check {
   display: flex;
   align-items: center;

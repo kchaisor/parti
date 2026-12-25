@@ -19,6 +19,9 @@ interface Props {
   frame: StreetEdge | null;
   notesOpen: boolean;
   onToggleNotes: () => void;
+  /** null until a Pencil has been used. */
+  penOnly?: boolean | null;
+  onPenOnly?: (on: boolean) => void;
 }
 
 const MODES: { id: DrawMode; label: string }[] = [
@@ -29,7 +32,7 @@ const MODES: { id: DrawMode; label: string }[] = [
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -97,7 +100,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
           </div>
           <p className="muted">
             {state.mode === 'polyline'
-              ? 'Click corners on the lot. Click the first point or press Close outline to finish. Esc cancels.'
+              ? 'Tap or click corners on the lot. Tap the first point or press Close outline to finish. Esc cancels.'
               : 'Press, drag around the building, release. The stroke is simplified to corners when you release.'}
           </p>
           {state.notice && <p className="error">{state.notice}</p>}
@@ -145,6 +148,13 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
           <Suggestions state={state} footprint={footprint} dispatch={dispatch} notesOpen={notesOpen} />
         </>
+      )}
+
+      {penOnly !== null && (
+        <label className="pen-only">
+          <input type="checkbox" data-testid="pen-only" checked={penOnly} onChange={(e) => onPenOnly?.(e.target.checked)} />
+          Pencil only: fingers just move the map
+        </label>
       )}
     </section>
   );

@@ -5,20 +5,28 @@ import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { backspaceUndoes, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
-import { initialSketch, sketchReducer, type SketchState } from './lib/sketch/state';
+import { initialSketch, sketchReducer, type SketchAction, type SketchState } from './lib/sketch/state';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
-import { SNAP_ORTHO_TOLERANCE_DEG } from './lib/sketch/tolerances';
+import type { Position } from './lib/geo';
+import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from './lib/sketch/tolerances';
 import { addDrawingLayers } from './map/drawingLayers';
 import { attachMassView, setMassData } from './map/mass';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
+import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
+import { attachTouchInput, type DirectGesture, type DirectKind, type TouchInputHandle } from './map/touchInput';
 
 const MIN_STROKE_STEP_PX = 2;
 
 export const isSketching = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing';
 export const locksParcelSelection = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing' || s.kind === 'closed';
+
+type Px = { x: number; y: number };
+
+/** Freehand strokes and pulls own the mouse drag, so the map's own drag pan is off for them. */
+const ownsMouseDrag = (s: SketchState) => (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && !!s.pull);
 
 export function useSketch(
   mapRef: RefObject<MapLibreMap | null>,
@@ -35,6 +43,8 @@ export function useSketch(
   stateRef.current = state;
   const liveRef = useRef<OrthoSnap | null>(null);
   const pullRef = useRef<PullEdgeHandle | null>(null);
+  const touchRef = useRef<TouchInputHandle | null>(null);
+  const { penOnly, penOnlyRef, setPenOnly } = usePenOnly();
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
@@ -49,29 +59,39 @@ export function useSketch(
     if (!map || !mapReady) return;
     addDrawingLayers(map);
 
-    let lastScreen: { x: number; y: number } | null = null;
+    // Keeps stateRef ahead of the render, so two events in one frame never act on an old state.
+    const act = (action: SketchAction) => {
+      stateRef.current = sketchReducer(stateRef.current, action);
+      dispatch(action);
+    };
+
+    let lastScreen: Px | null = null;
     type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
     const snapFor = (s: Extract<SketchState, { kind: 'drawing' }>, e: PointerEvent, closing: boolean): OrthoSnap =>
       orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
     const onClick = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent)) return;
+      const pointer = touch.lastPointer();
+      // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
+      if (pointer === 'pen' || (pointer === 'touch' && penOnlyRef.current)) return;
       const s = stateRef.current;
       if (!isSketching(s) || s.mode !== 'polyline') return;
-      const closing = s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point);
+      const closing = s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point, pointer === 'touch' ? TOUCH_HIT_RADIUS_PX : undefined);
       if (s.kind === 'drawing' && closing) {
-        dispatch({ type: 'finish' });
+        act({ type: 'finish' });
         return;
       }
-      dispatch({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
+      act({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseDown = (e: PointerEvent) => {
-      if (!isPrimaryButton(e.originalEvent)) return;
+      if (!isPrimaryButton(e.originalEvent) || touch.lastPointer() !== 'mouse') return;
       const s = stateRef.current;
       if (s.kind !== 'idle' || s.mode !== 'freehand') return;
       lastScreen = e.point;
-      dispatch({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
+      act({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseMove = (e: PointerEvent) => {
+      if (touch.lastPointer() === 'touch') return;
       const s = stateRef.current;
       if (s.kind !== 'drawing') return;
       if (s.mode === 'polyline') {
@@ -80,20 +100,92 @@ export function useSketch(
       }
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
       lastScreen = e.point;
-      dispatch({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
+      act({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
-      if (isPrimaryButton(e)) dispatch({ type: 'strokeEnd' });
+      if (isPrimaryButton(e)) act({ type: 'strokeEnd' });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dispatch({ type: 'cancel' });
+      if (e.key === 'Escape') act({ type: 'cancel' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
-        dispatch({ type: 'undoVertex' });
+        act({ type: 'undoVertex' });
       }
     };
 
-    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, dispatch });
+    const geoAt = (p: Px): Position => {
+      const ll = map.unproject([p.x, p.y]);
+      return [ll.lng, ll.lat];
+    };
+    const freehandStroke = (at: Px): DirectGesture => {
+      let prev = at;
+      act({ type: 'strokeStart', point: geoAt(at) });
+      return {
+        move: (points) => {
+          for (const p of points) {
+            if (Math.hypot(p.x - prev.x, p.y - prev.y) < MIN_STROKE_STEP_PX) continue;
+            prev = p;
+            act({ type: 'strokeMove', point: geoAt(p) });
+          }
+        },
+        end: () => act({ type: 'strokeEnd' }),
+        cancel: () => act({ type: 'cancel' }),
+      };
+    };
+    /** Pencil polyline: a tap places a corner; a drag draws the edge live and places it on lift. */
+    const penLine = (at: Px): DirectGesture => {
+      const s = stateRef.current;
+      const points = s.kind === 'drawing' ? s.points : [];
+      const from = points.length ? points[points.length - 1] : geoAt(at);
+      let started = points.length > 0;
+      const closes = (p: Px) => points.length >= 3 && nearFirstVertex(map, points[0], p, TOUCH_HIT_RADIUS_PX);
+      const snapped = (p: Px) => orthoSnap(from, geoAt(p), geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closes(p));
+      if (started) setCursor(snapped(at));
+      return {
+        move: (moved) => {
+          const p = moved[moved.length - 1];
+          if (!p) return;
+          if (!started) {
+            if (Math.hypot(p.x - at.x, p.y - at.y) < PEN_DRAG_START_PX) return;
+            started = true;
+            act({ type: 'addVertex', point: from });
+          }
+          setCursor(snapped(p));
+        },
+        end: (p) => {
+          setCursor(null);
+          if (!started) act({ type: 'addVertex', point: from });
+          else if (closes(p)) act({ type: 'finish' });
+          else act({ type: 'addVertex', point: snapped(p).point });
+        },
+        cancel: () => {
+          setCursor(null);
+          if (started && points.length === 0) act({ type: 'undoVertex' });
+        },
+      };
+    };
+    const begin = (at: Px, kind: DirectKind): DirectGesture | null => {
+      if (kind === 'touch' && penOnlyRef.current) return null;
+      const s = stateRef.current;
+      if (!isSketching(s)) return pull.begin(at);
+      if (s.mode === 'freehand') return s.kind === 'idle' ? freehandStroke(at) : null;
+      return kind === 'pen' ? penLine(at) : null;
+    };
+    const touch = attachTouchInput({
+      container: map.getCanvasContainer(),
+      begin,
+      stopMap: () => map.stop(),
+      onNavigate: () => map.dragPan.enable(),
+      onMouse: () => {
+        if (ownsMouseDrag(stateRef.current)) map.dragPan.disable();
+      },
+      onPen: () => {
+        if (penOnlyRef.current === null) setPenOnly(true);
+      },
+    });
+    touchRef.current = touch;
+
+    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, dispatch: act, ignoreMouse: () => touch.lastPointer() === 'touch' });
     pullRef.current = pull;
     const detachMassView = attachMassView(map);
 
@@ -103,6 +195,8 @@ export function useSketch(
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('keydown', onKey);
     return () => {
+      touch.detach();
+      touchRef.current = null;
       pull.detach();
       detachMassView();
       pullRef.current = null;
@@ -118,8 +212,7 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const sketching = isSketching(state);
-    const freehand = sketching && state.mode === 'freehand';
-    if (freehand || (state.kind === 'closed' && state.pull)) map.dragPan.disable();
+    if (ownsMouseDrag(state) && !touchRef.current?.navigating()) map.dragPan.disable();
     else map.dragPan.enable();
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
@@ -175,5 +268,5 @@ export function useSketch(
     }
   }, [mapRef, mapReady, state, footprint]);
 
-  return { state, dispatch, measure, footprint, frame };
+  return { state, dispatch, measure, footprint, frame, penOnly, setPenOnly };
 }

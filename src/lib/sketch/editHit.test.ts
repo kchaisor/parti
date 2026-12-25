@@ -126,3 +126,17 @@ describe('hover cursors', () => {
     expect(editCursor(square, { kind: 'parallel', edge: 0 })).toBe('ns-resize');
   });
 });
+
+describe('Pencil and finger targets', () => {
+  const square = [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }];
+  it('reaches 20 px from an edge or corner by touch, not by mouse', () => {
+    expect(hitTestEdit(square, { x: 100, y: -20 })).toBeNull();
+    expect(hitTestEdit(square, { x: 100, y: -20 }, true)).toEqual({ kind: 'parallel', edge: 0 });
+    expect(hitTestEdit(square, { x: -14, y: -14 }, true)).toEqual({ kind: 'vertex', vertex: 0 });
+    expect(hitTestEdit(square, { x: 40, y: 0 }, true)).toMatchObject({ kind: 'hinge', edge: 0, vertex: 0 });
+  });
+  it('keeps the middle of a short edge reachable by touch', () => {
+    const small = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }];
+    expect(hitTestEdit(small, { x: 25, y: 0 }, true)).toEqual({ kind: 'parallel', edge: 0 });
+  });
+});

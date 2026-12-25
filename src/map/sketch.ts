@@ -218,7 +218,7 @@ export function syncSnapPill(map: MapLibreMap, state: SketchState, cursor: Posit
   else removeSnapPill(map);
 }
 
-export function nearFirstVertex(map: MapLibreMap, first: Position, screen: { x: number; y: number }): boolean {
+export function nearFirstVertex(map: MapLibreMap, first: Position, screen: { x: number; y: number }, radiusPx = CLOSE_RADIUS_PX): boolean {
   const p = map.project(first);
-  return Math.hypot(p.x - screen.x, p.y - screen.y) <= CLOSE_RADIUS_PX;
+  return Math.hypot(p.x - screen.x, p.y - screen.y) <= radiusPx;
 }
