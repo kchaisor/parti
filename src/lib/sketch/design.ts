@@ -1,0 +1,71 @@
+import { initialSketch, sketchReducer, type SketchAction, type SketchState } from './state';
+
+/** The sketch plus its undo history. Finishing an outline makes the building at once; undo is the way back. */
+export interface Design {
+  sketch: SketchState;
+  /** The last state worth returning to: no half-drawn outline, no pull in progress. */
+  settled: SketchState;
+  past: SketchState[];
+  future: SketchState[];
+  /** The action behind the newest history step, so typing or stepping one number is one undo. */
+  lastEdit: SketchAction['type'] | null;
+}
+
+export type DesignAction = SketchAction | { type: 'undo' } | { type: 'redo' };
+
+export const initialDesign: Design = { sketch: initialSketch, settled: initialSketch, past: [], future: [], lastEdit: null };
+
+export const MAX_UNDO_STEPS = 100;
+const MERGED_EDITS: ReadonlySet<SketchAction['type']> = new Set(['setStoreys', 'setFloorHeight']);
+
+const isBusy = (s: SketchState) => s.kind === 'drawing' || (s.kind === 'closed' && !!s.pull);
+
+export const canUndo = (d: Design) => d.past.length > 0 && !isBusy(d.sketch);
+export const canRedo = (d: Design) => d.future.length > 0 && !isBusy(d.sketch);
+
+function sameDesign(a: SketchState, b: SketchState): boolean {
+  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.buildingType === b.buildingType;
+  return a.kind === b.kind;
+}
+
+/** What to keep of a state in history: the design, not the selection or an open picker. */
+function forHistory(s: SketchState): SketchState {
+  if (s.kind === 'closed') {
+    const { selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, ...rest } = s;
+    return rest;
+  }
+  if (s.kind === 'idle') return { kind: 'idle', buildingType: s.buildingType, mode: s.mode };
+  return s;
+}
+
+const restore = (sketch: SketchState, past: SketchState[], future: SketchState[]): Design => ({ sketch, settled: sketch, past, future, lastEdit: null });
+
+function step(sketch: SketchState, action: SketchAction): SketchState {
+  const next = sketchReducer(sketch, action);
+  if (next === sketch) return sketch;
+  // A rough loop is the quickest way in, so it is the mode that opens.
+  if (sketch.kind === 'needType' && next.kind === 'idle') return { ...next, mode: 'freehand' };
+  if (next.kind === 'closed' && !next.confirmed) return sketchReducer(next, { type: 'confirm' });
+  return next;
+}
+
+export function designReducer(d: Design, action: DesignAction): Design {
+  if (action.type === 'undo') {
+    if (!canUndo(d)) return d;
+    return restore(d.past[d.past.length - 1], d.past.slice(0, -1), [forHistory(d.settled), ...d.future]);
+  }
+  if (action.type === 'redo') {
+    if (!canRedo(d)) return d;
+    return restore(d.future[0], [...d.past, forHistory(d.settled)], d.future.slice(1));
+  }
+  const sketch = step(d.sketch, action);
+  if (sketch === d.sketch) return d;
+  if (sketch.kind === 'none' || sketch.kind === 'needType' || d.settled.kind === 'none' || d.settled.kind === 'needType') {
+    return { sketch, settled: sketch, past: [], future: [], lastEdit: null };
+  }
+  if (isBusy(sketch)) return { ...d, sketch };
+  if (sameDesign(d.settled, sketch)) return { ...d, sketch, settled: sketch };
+  const merge = MERGED_EDITS.has(action.type) && d.lastEdit === action.type;
+  const past = merge ? d.past : [...d.past, forHistory(d.settled)].slice(-MAX_UNDO_STEPS);
+  return { sketch, settled: sketch, past, future: [], lastEdit: action.type };
+}

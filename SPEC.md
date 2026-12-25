@@ -22,7 +22,7 @@ An architect (then builders) picks a Victorian parcel on a map, sketches a build
   1. Polyline: click-to-click, CAD-like, live width and length. Reliable path.
   2. Freehand: loose stroke, immediately simplified to that same outline, then the same live dims, setback flag and pen-up suggestions.
 - While drawing: instant distance to the boundary, plus an indicative Clause 55/57 setback flag labelled as a guide, not survey-grade. Vicmap Property accuracy is about 0.1–25 m.
-- On pen-up: recommend width and length, an offset if too close, single vs double loaded, and storeys. User confirms, then the mass appears. AI proposes and does not decide. No mid-stroke cloud AI.
+- On pen-up: recommend width and length, an offset if too close, single vs double loaded, and storeys. The mass appears as soon as the outline is finished, with storeys marked as a guess to edit, and undo is the way back (Kelvin, 25 Dec 2026; this replaces the Confirm step). AI proposes and does not decide. No mid-stroke cloud AI.
 - Export to Rhino.
 
 ### Data and legal
@@ -119,7 +119,7 @@ Kelvin (3 Dec 2026, t793u): "allow me to select edges to push and pull". Approve
 ## iPad (web app, Pencil first)
 Kelvin (25 Dec 2026) wants Parti usable on iPad, with interaction like Planimetric (planimetric.app), but higher-level design and more editability. Kelvin chose a web app, Pencil first, over an App Store or native app.
 
-### iPad slice 1: Pencil and touch input (draft PR, not merged)
+### iPad slice 1: Pencil and touch input (merged to main 25 Dec 2026, PR #12, squash b461e26)
 1. The Pencil draws and edits; fingers move the map. One finger pans, two fingers zoom, turn and tilt (MapLibre defaults).
 2. Freehand: draw with the Pencil, or one finger if no Pencil has been used. A second finger cancels the stroke and moves the map.
 3. Polyline: tap corners. With the Pencil, dragging draws the edge live with its length and snap guide, and lifting places the corner. Tapping the first corner closes the outline.
@@ -128,8 +128,17 @@ Kelvin (25 Dec 2026) wants Parti usable on iPad, with interaction like Planimetr
 6. Mouse and Rhino navigation are unchanged.
 7. Limits. Tested with simulated touch and Pencil in Chromium only, not yet on a real iPad. Pencil squeeze, double-tap and pressure are not used. There is no way to switch the snap off by touch (Alt on desktop). The panel layout is not adapted to iPad yet.
 
+### Loop to building (draft PR, not merged)
+Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and the whole building appearing like the example ... Make sure it best represents the 3d sketch".
+1. Freehand is the mode that opens. Lifting the pen, finger or mouse makes the building at once; it rises out of the ground in about a third of a second (not with reduced motion). Closing a polyline does the same. There is no Confirm button. Where older sections say "after Confirm", read "once the building is made".
+2. The loop is cleaned up in screen pixels, not metres, because a wobble of a few pixels in the tilted view can be metres on the ground. Overshoots and small gaps at the ends are closed, hand-rounded corners become one sharp corner, and each wall is the best-fit line through what was drawn. Angled walls and cut corners stay. The squaring from Draft A still follows, with Undo snap.
+3. A loop drawn as a curve stays a curve, as short straight walls (about 10 to 24), and is never squared.
+4. Undo and Redo sit at the bottom of the map (Ctrl or Cmd + Z, with Shift to redo). They cover drawing, Redraw, pulls, storeys, floor height, trim and snap. A run of storey changes is one step. History is dropped on a new parcel and on reload.
+5. A small toolbar beside the building has storeys up and down, and Redraw. It hides during a pull.
+6. Limits. One building per lot. A small notch or a chamfer about the size of a hand-rounded corner is read as a plain corner. Editing a curve moves one short wall at a time.
+
 ### Next iPad slices (proposed, not built)
-2. iPad layout: folding panel, toolbar at the selection, one-tap Plan / Axo / 3D. 3. Undo, redo and save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Drafts B2 and C.
+2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Drafts B2 and C.
 
 ## Draft B2: 3D box sketch (next, not built)
 Not built. No implementation, ideas only. Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Parti recognises it as a box, the mass conforms to it (footprint plus height), and Parti asks the user when it is unsure.

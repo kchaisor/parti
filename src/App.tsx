@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BuildingToolbar } from './BuildingToolbar';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { CodesNote } from './CodesNote';
@@ -98,17 +99,6 @@ export function App() {
             />
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
-            {sketch.state.kind === 'closed' && !sketch.state.confirmed && (
-              <button
-                type="button"
-                className="primary"
-                data-testid="confirm"
-                disabled={sketch.footprint === null || sketch.footprint.kind !== 'ok'}
-                onClick={() => sketch.dispatch({ type: 'confirm' })}
-              >
-                Confirm
-              </button>
-            )}
             <div className="pair">
               {sketch.state.kind === 'closed' && (
                 <button type="button" className="redraw" onClick={() => sketch.dispatch({ type: 'redraw' })}>
@@ -122,6 +112,8 @@ export function App() {
           </div>
         </aside>
       )}
+
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©

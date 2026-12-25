@@ -161,6 +161,17 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   margin: 0;
 }
 .sketch .suggest input[aria-invalid='true'] { border-color: var(--error); }
+/* Undo and redo, and the tools beside the building. */
+.tools { position: absolute; display: flex; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 10px #0002; overflow: hidden; -webkit-user-select: none; user-select: none; }
+.tools button { min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; background: #fff; color: var(--ink); font: inherit; cursor: pointer; touch-action: manipulation; }
+.tools button:disabled { color: #8A939E; cursor: not-allowed; }
+.tools.history { left: 50%; bottom: 84px; transform: translateX(-50%); }
+.tools.history button + button { border-left: 1px solid var(--line); }
+.tools.beside { left: 0; top: 0; flex-direction: column; }
+.tools.beside button:first-child, .tools.beside button[data-testid='storey-down'] { font-size: 20px; }
+.tools.beside button[data-testid='toolbar-redraw'] { border-top: 1px solid var(--line); }
+.tools .storeys { padding: 2px 10px; text-align: center; font-size: 12px; color: var(--muted); }
+.tools .storeys strong { display: block; font-size: 16px; color: var(--ink); }
 .sketch .pen-only { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .sketch .suggest .check {
   display: flex;
