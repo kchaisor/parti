@@ -221,3 +221,27 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+/* How the building breaks into apartments. */
+.sketch .apartments { margin: 12px 0; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+.sketch .apartments h3 { margin: 0; }
+.sketch .apartments p { margin: 2px 0; }
+.sketch .apartments-head { display: flex; align-items: center; justify-content: space-between; }
+.sketch .apartments-head label { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: -10px 0; cursor: pointer; }
+.panel .apartments dl.stats { grid-template-columns: repeat(3, 1fr); gap: 6px 12px; margin: 8px 0; }
+.panel .apartments dl.stats dt { font-size: 12px; line-height: 16px; }
+.panel .apartments dl.stats dd { font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.sketch .mix { list-style: none; margin: 0; padding: 0; }
+.sketch .mix li { display: grid; grid-template-columns: 14px 1fr auto 32px; gap: 8px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.sketch .mix strong { text-align: right; }
+.sketch .swatch { width: 14px; height: 14px; border: 1px solid #0003; border-radius: 2px; }
+.sketch .cut { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; border: 1px solid var(--line); border-radius: 4px; }
+.panel .sketch .cut button { min-width: 44px; min-height: 44px; margin: 0; border: 0; font-size: 20px; }
+.panel .sketch .cut button:disabled { color: #8A939E; cursor: not-allowed; }
+.sketch .floor { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; }
+.sketch .floor-head { display: flex; justify-content: space-between; }
+.sketch .floor summary { display: flex; align-items: center; min-height: 44px; margin: -8px 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.sketch .floor table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sketch .floor th { color: var(--muted); font-weight: 400; }
+.sketch .floor th, .sketch .floor td { padding: 2px 0; text-align: right; }
+.sketch .floor th:nth-child(-n + 2), .sketch .floor td:nth-child(-n + 2) { text-align: left; }

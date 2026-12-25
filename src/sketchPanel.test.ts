@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { ApartmentsView } from './ApartmentsView';
 import { CodesNote } from './CodesNote';
+import { planApartments } from './lib/sketch/apartments';
 import { SketchPanel } from './SketchPanel';
 import { StandardsView } from './StandardsView';
 import type { Footprint } from './lib/sketch/clip';
@@ -65,6 +67,30 @@ describe('housing standards box', () => {
 
   it('shows no verdict without a zone', () => {
     expect(box(false, { state: 'no-zone' })).toContain('Waiting for the zone.');
+  });
+});
+
+describe('apartments box', () => {
+  const box = (plan: ReturnType<typeof planApartments>) => renderToString(createElement(ApartmentsView, { plan, shown: true, setShown: () => {}, floor: 4, tallest: 4, setFloor: () => {} })).replace(/<!-- -->/g, '');
+
+  it('puts the count, areas, loading, lifts, stairs and every apartment in the side bar', () => {
+    const outline = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
+    const plan = planApartments(outline, [{ path: '', ring: outline, storeys: 4 }], 3);
+    if (plan.kind !== 'ok') throw new Error(plan.reason);
+    const html = box(plan);
+    const each = plan.floors[0].homes.length;
+    expect(html).toContain(`data-testid="homes">${each * 4}<`);
+    expect(html).toContain('Double loaded</strong>, 18.0 m deep');
+    expect(html).toContain(`data-testid="stairs">${plan.stairs}<`);
+    expect(html).toContain(`data-testid="lifts">${plan.lifts}<`);
+    expect(html).toMatch(/data-testid="efficiency">\d\d%</);
+    expect(html).toContain('Showing floor 4 of 4');
+    expect(html.match(/<tr>/g)).toHaveLength(each + 1);
+    expect(html).toContain('Parti&#x27;s guesses');
+  });
+
+  it('gives the reason when there is no plan', () => {
+    expect(box({ kind: 'none', reason: 'Too narrow.' })).toContain('Too narrow.');
   });
 });
 

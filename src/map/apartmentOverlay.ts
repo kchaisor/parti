@@ -1,0 +1,199 @@
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { Position } from '../lib/geo';
+import { homeSize } from '../lib/sketch/apartmentRules';
+import type { FloorPlan } from '../lib/sketch/apartments';
+import { blockAt } from '../lib/sketch/blocks';
+import { insideRing } from '../lib/sketch/clip';
+import type { Metres } from '../lib/sketch/projection';
+import type { SketchState } from '../lib/sketch/state';
+import { PLAN_COLOURS } from '../theme';
+import { blockView, shownBlocks } from './blockOverlay';
+
+export const APARTMENTS_TESTID = 'apartment-lines';
+const SVG = 'http://www.w3.org/2000/svg';
+const STAIR_TREADS = 6;
+const SAMPLES = 10;
+const LINE_PX = 13;
+
+interface Px {
+  x: number;
+  y: number;
+}
+type Closed = Extract<SketchState, { kind: 'closed' }>;
+interface Overlay {
+  svg: SVGSVGElement;
+  walls: SVGPathElement;
+  symbols: SVGPathElement;
+  selected: SVGPathElement;
+  labels: SVGGElement;
+}
+
+const overlays = new WeakMap<MapLibreMap, Overlay>();
+
+function overlayFor(map: MapLibreMap): Overlay {
+  const made = overlays.get(map);
+  if (made) return made;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.dataset.testid = APARTMENTS_TESTID;
+  Object.assign(svg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' });
+  const path = (colour: string, width: number) => {
+    const el = document.createElementNS(SVG, 'path');
+    el.setAttribute('fill', 'none');
+    el.setAttribute('stroke', colour);
+    el.setAttribute('stroke-width', String(width));
+    el.setAttribute('stroke-linecap', 'round');
+    svg.append(el);
+    return el;
+  };
+  const walls = path(PLAN_COLOURS.line, 1.25);
+  const symbols = path(PLAN_COLOURS.coreLine, 1);
+  const selected = path(PLAN_COLOURS.selected, 3);
+  const labels = document.createElementNS(SVG, 'g');
+  for (const [name, value] of Object.entries({ 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif', 'font-size': '11', fill: PLAN_COLOURS.text, stroke: PLAN_COLOURS.halo, 'stroke-width': '3', 'stroke-linejoin': 'round', 'paint-order': 'stroke' })) labels.setAttribute(name, value);
+  svg.append(labels);
+  const overlay = { svg, walls, symbols, selected, labels };
+  overlays.set(map, overlay);
+  map.getContainer().querySelector('.maplibregl-canvas-container')?.after(svg);
+  return overlay;
+}
+
+type Segment = [Position, Position];
+const edges = (ring: Position[]): Segment[] => ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
+const between = (a: Position, b: Position, t: number): Position => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+/** Treads across the short way of a stair. */
+function treads([a, b, c, d]: Position[], wide: boolean): Segment[] {
+  return Array.from({ length: STAIR_TREADS - 1 }, (_, i): Segment => {
+    const t = (i + 1) / STAIR_TREADS;
+    return wide ? [between(a, b, t), between(d, c, t)] : [between(a, d, t), between(b, c, t)];
+  });
+}
+
+interface Label {
+  at: Px;
+  lines: string[];
+  /** Turned to run along a corridor. */
+  angleDeg?: number;
+  /** Room on screen. */
+  width: number;
+  height: number;
+}
+
+const LOADING_LABEL = { double: 'Double loaded', single: 'Single loaded' } as const;
+
+/** Draws the plan of the top floor shown on each block: walls, stairs, lifts and labels. */
+export function syncApartments(map: MapLibreMap, state: SketchState, floors: FloorPlan[] | null, top: number): void {
+  const s: Closed | null = state.kind === 'closed' ? state : null;
+  const view = s && floors ? blockView(map, s) : null;
+  if (!s || !floors || !view) {
+    const o = overlays.get(map);
+    if (o) o.svg.style.display = 'none';
+    return;
+  }
+  const o = overlayFor(map);
+  o.svg.style.display = '';
+  const blocks = shownBlocks(s, top);
+  const rings = blocks.map((b) => b.ring.map(view.project));
+  const lone = blocks.length === 1;
+  const paths = { walls: '', symbols: '' };
+  const labels: Label[] = [];
+  const ownerOf = (m: Metres) => rings.findIndex((r) => insideRing(m, r));
+
+  for (const storeys of new Set(blocks.map((b) => b.storeys))) {
+    const plan = floors.find((f) => storeys >= f.from && storeys <= f.to);
+    if (!plan) continue;
+    const roof = view.flat ? 0 : storeys * view.floorHeightM;
+    const px = (p: Position) => view.cam.project([...view.project(p), roof]);
+    /** On a roof at this height, and not behind a taller block. */
+    const seen = (p: Position) => {
+      if (lone) return true;
+      const m = view.project(p);
+      const near = [m, [m[0] + 0.05, m[1]], [m[0] - 0.05, m[1]], [m[0], m[1] + 0.05], [m[0], m[1] - 0.05]] as Metres[];
+      const on = new Set(near.map(ownerOf).filter((i) => i >= 0));
+      if (![...on].some((i) => blocks[i].storeys === storeys) || [...on].some((i) => blocks[i].storeys > storeys)) return false;
+      const front = blockAt(blocks, px(p), view);
+      return front === null || [...on].some((i) => blocks[i].path === front);
+    };
+    const lengthM = ([a, b]: Segment) => {
+      const [m, n] = [view.project(a), view.project(b)];
+      return Math.hypot(n[0] - m[0], n[1] - m[1]);
+    };
+    const longer = (a: Segment, b: Segment) => (lengthM(a) >= lengthM(b) ? a : b);
+    const draw = (segments: Segment[]) =>
+      segments
+        .map(([a, b]) => {
+          if (lone) {
+            const [p, q] = [px(a), px(b)];
+            return `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+          }
+          let d = '';
+          let pen = false;
+          for (let i = 0; i <= SAMPLES; i++) {
+            const at = between(a, b, i / SAMPLES);
+            const shown = seen(at);
+            const p = px(at);
+            if (shown) d += `${pen ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+            pen = shown;
+          }
+          return d;
+        })
+        .join('');
+    paths.walls += draw([...plan.homes.map((h) => h.ring), ...plan.corridors, ...plan.cores.map((c) => c.ring)].flatMap(edges));
+    paths.symbols += draw(
+      plan.cores.flatMap((c) => {
+        const [a, b, , d] = c.stair;
+        const wide = lengthM([a, b]) > lengthM([a, d]);
+        return [...edges(c.stair), ...treads(c.stair, wide), ...c.lifts.flatMap((l) => [...edges(l), [l[0], l[2]] as Segment, [l[1], l[3]] as Segment])];
+      }),
+    );
+    const room = (ring: Position[]) => {
+      const p = ring.map(px);
+      return { width: Math.max(...p.map((q) => q.x)) - Math.min(...p.map((q) => q.x)), height: Math.max(...p.map((q) => q.y)) - Math.min(...p.map((q) => q.y)) };
+    };
+    plan.wings.forEach((w, i) => {
+      if (w.loading === 'none') return;
+      const [p, q, r, t] = plan.corridors[i];
+      const [from, to] = longer([between(p, t, 0.5), between(q, r, 0.5)], [between(p, q, 0.5), between(r, t, 0.5)]);
+      const at = [0.5, 0.3, 0.7, 0.15, 0.85].map((share) => between(from, to, share)).find(seen);
+      if (!at) return;
+      const [m, n] = [px(from), px(to)];
+      const angle = (Math.atan2(n.y - m.y, n.x - m.x) * 180) / Math.PI;
+      labels.push({ at: px(at), lines: [LOADING_LABEL[w.loading]], angleDeg: angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle, width: Math.hypot(n.x - m.x, n.y - m.y), height: LINE_PX });
+    });
+    plan.homes.forEach((h, i) => {
+      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²`], ...room(h.ring) });
+    });
+  }
+  o.walls.setAttribute('d', paths.walls);
+  o.symbols.setAttribute('d', paths.symbols);
+
+  const chosen = s.split ? blocks.find((b) => b.path === s.selectedBlock) : undefined;
+  const outline = chosen?.ring.map((p) => view.cam.project([...view.project(p), view.flat ? 0 : chosen.storeys * view.floorHeightM])) ?? [];
+  o.selected.setAttribute('d', outline.length ? `M${outline.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}Z` : '');
+
+  const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  o.labels.replaceChildren(
+    ...labels.flatMap(({ at, lines, angleDeg, width, height }) => {
+      const wide = Math.max(...lines.map((l) => l.length)) * 6.2;
+      const tall = lines.length * LINE_PX;
+      if (width < wide || height < tall) return [];
+      const box = { x0: at.x - wide / 2, x1: at.x + wide / 2, y0: at.y - tall / 2, y1: at.y + tall / 2 };
+      if (angleDeg === undefined && placed.some((p) => p.x0 < box.x1 && p.x1 > box.x0 && p.y0 < box.y1 && p.y1 > box.y0)) return [];
+      if (angleDeg === undefined) placed.push(box);
+      return lines.map((line, i) => {
+        const text = document.createElementNS(SVG, 'text');
+        text.setAttribute('x', at.x.toFixed(1));
+        text.setAttribute('y', (box.y0 + LINE_PX * (i + 0.78)).toFixed(1));
+        if (i === 0) text.setAttribute('font-weight', '600');
+        if (angleDeg !== undefined) text.setAttribute('transform', `rotate(${angleDeg.toFixed(1)} ${at.x.toFixed(1)} ${at.y.toFixed(1)})`);
+        text.textContent = line;
+        return text;
+      });
+    }),
+  );
+}
+
+export function removeApartments(map: MapLibreMap): void {
+  overlays.get(map)?.svg.remove();
+  overlays.delete(map);
+}

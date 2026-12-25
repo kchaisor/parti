@@ -37,7 +37,7 @@ export function App() {
       el.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, [selection, sketch.state, sketch.measure, sketch.footprint, standards, notesOpen]);
+  }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen]);
 
   return (
     <div className="app">
@@ -93,6 +93,7 @@ export function App() {
               measure={sketch.measure}
               footprint={sketch.footprint}
               blocks={sketch.blocks}
+              apartments={sketch.apartments}
               standards={standards}
               frame={sketch.frame}
               notesOpen={notesOpen}

@@ -62,6 +62,24 @@ export const MASS_COLOURS = {
 /** The block picked for a height change, one tint per storey tone. */
 export const MASS_SELECTED_COLOURS = { toneA: '#A9CBF2', toneB: '#8DB8EA' };
 
+/** Homes by size, two tints each so neighbours and storeys read apart. */
+export const HOME_COLOURS = {
+  studio: ['#E8B49C', '#DDA389'],
+  one: ['#F1D88F', '#E7CA78'],
+  two: ['#AFD3A4', '#9CC591'],
+  three: ['#94C6CB', '#80B5BB'],
+} as const;
+export const PLAN_COLOURS = {
+  corridor: ['#FFFDF5', '#F4EFE0'],
+  core: ['#5E6A77', '#536070'],
+  spare: ['#C9CED4', '#BCC2C9'],
+  line: '#36414D',
+  coreLine: '#FFFFFF',
+  selected: '#1A73E8',
+  text: '#1B2430',
+  halo: '#FFFFFF',
+} as const;
+
 export const MASS_STYLE = {
   opacity: 0.9,
   verticalGradient: true,

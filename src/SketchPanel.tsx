@@ -8,6 +8,8 @@ import type { BuiltBlock } from './useSketch';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import type { StandardsReport } from './useStandards';
+import { ApartmentsView } from './ApartmentsView';
+import type { Apartments } from './useApartments';
 import { StandardsView } from './StandardsView';
 import { MEASURE_BASIS_COPY, blockName, dimsView, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
@@ -19,6 +21,7 @@ interface Props {
   measure: Measure | null;
   footprint: Footprint | null;
   blocks?: BuiltBlock[] | null;
+  apartments?: Apartments | null;
   standards: StandardsReport | null;
   frame: StreetEdge | null;
   notesOpen: boolean;
@@ -45,7 +48,7 @@ const MODE_HELP: Record<DrawMode, string> = {
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
 
-export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, standards, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, apartments = null, standards, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -152,6 +155,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
 
       {state.kind === 'closed' && (
         <>
+          {apartments && <ApartmentsView {...apartments} />}
           <div className="outline-head">
             <h3>Outline ({MODE_LABEL[state.mode]})</h3>
             {state.snap && (
