@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { cornerCuts, isSplit, type Block } from './lib/sketch/blocks';
 import type { DesignAction } from './lib/sketch/design';
+import { blockName, storeyRange } from './lib/sketch/panelCopy';
 import type { SketchState } from './lib/sketch/state';
 
 const GAP_PX = 36;
@@ -9,13 +11,14 @@ const EDGE_PX = 12;
 interface Props {
   mapRef: RefObject<MapLibreMap | null>;
   state: SketchState;
+  blocks: Block[] | null;
   canUndo: boolean;
   canRedo: boolean;
   dispatch: Dispatch<DesignAction>;
 }
 
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const building = state.kind === 'closed' && !state.pull ? state : null;
   const ring = building?.ring;
@@ -40,11 +43,16 @@ export function BuildingToolbar({ mapRef, state, canUndo, canRedo, dispatch }: P
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring]);
+  }, [mapRef, ring, building?.splitting]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
-  const storeys = building?.suggestions.storeys ?? 0;
+  const all = blocks ?? [];
+  const chosen = all.findIndex((b) => b.path === building?.selectedBlock);
+  const active = chosen >= 0 ? [all[chosen]] : all;
+  const range = storeyRange(active.map((b) => b.storeys));
+  const split = isSplit(building?.split);
+  const corners = building?.splitting ? cornerCuts(building.ring, building.split ?? { storeys: building.suggestions.storeys }) : [];
   return (
     <>
       <div className="tools history" role="toolbar" aria-label="History">
@@ -62,18 +70,43 @@ export function BuildingToolbar({ mapRef, state, canUndo, canRedo, dispatch }: P
       </div>
       {building && (
         <div ref={ref} className="tools beside" role="toolbar" aria-label="Building" data-testid="building-toolbar">
-          <button type="button" aria-label="Add a storey" data-testid="storey-up" onClick={() => dispatch({ type: 'setStoreys', value: storeys + 1 })}>
-            +
-          </button>
-          <span className="storeys" aria-live="polite">
-            <strong>{storeys}</strong> {storeys === 1 ? 'storey' : 'storeys'}
-          </span>
-          <button type="button" aria-label="Remove a storey" data-testid="storey-down" disabled={storeys <= 1} onClick={() => dispatch({ type: 'setStoreys', value: storeys - 1 })}>
-            −
-          </button>
-          <button type="button" data-testid="toolbar-redraw" onClick={() => dispatch({ type: 'redraw' })}>
-            Redraw
-          </button>
+          {building.splitting ? (
+            <>
+              <span className="tool-note">Draw a line across the building</span>
+              {corners.length > 0 && (
+                <button type="button" data-testid="split-corners" onClick={() => dispatch({ type: 'addCuts', cuts: corners })}>
+                  At corners
+                </button>
+              )}
+              <button type="button" data-testid="split-done" onClick={() => dispatch({ type: 'endSplit' })}>
+                Done
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" aria-label="Add a storey" data-testid="storey-up" onClick={() => dispatch({ type: 'stepStoreys', by: 1 })}>
+                +
+              </button>
+              <span className="storeys" aria-live="polite">
+                {split && <span className="which">{chosen >= 0 ? blockName(chosen) : 'All blocks'}</span>}
+                <strong>{range}</strong> {range === '1' ? 'storey' : 'storeys'}
+              </span>
+              <button type="button" aria-label="Remove a storey" data-testid="storey-down" disabled={active.every((b) => b.storeys <= 1)} onClick={() => dispatch({ type: 'stepStoreys', by: -1 })}>
+                −
+              </button>
+              <button type="button" className="ruled" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
+                Split
+              </button>
+              {split && (
+                <button type="button" data-testid="join" onClick={() => dispatch({ type: 'joinBlocks' })}>
+                  Join all
+                </button>
+              )}
+              <button type="button" data-testid="toolbar-redraw" onClick={() => dispatch({ type: 'redraw' })}>
+                Redraw
+              </button>
+            </>
+          )}
         </div>
       )}
     </>

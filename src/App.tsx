@@ -90,6 +90,7 @@ export function App() {
               dispatch={sketch.dispatch}
               measure={sketch.measure}
               footprint={sketch.footprint}
+              blocks={sketch.blocks}
               zones={zones}
               frame={sketch.frame}
               notesOpen={notesOpen}
@@ -113,7 +114,7 @@ export function App() {
         </aside>
       )}
 
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©

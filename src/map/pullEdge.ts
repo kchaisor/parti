@@ -120,6 +120,8 @@ export interface PullEdgeHandle {
   sync: () => void;
   /** Start a Pencil or finger pull at this point, if an edge or corner is there. */
   begin: (point: { x: number; y: number }) => DirectGesture | null;
+  /** Whether a pull would start here. */
+  hits: (point: { x: number; y: number }, touch: boolean) => boolean;
 }
 
 export function attachPullEdge({ map, getState, getParcel, dispatch, win = window, ignoreMouse = () => false }: PullEdgeOptions): PullEdgeHandle {
@@ -130,7 +132,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
 
   const editable = () => {
     const s = getState();
-    return s.kind === 'closed' && s.confirmed ? s : null;
+    return s.kind === 'closed' && s.confirmed && !s.splitting ? s : null;
   };
   const hitAt = (point: { x: number; y: number }, touch = false): EditHit | null => {
     const s = editable();
@@ -267,5 +269,5 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
       dispatch({ type: 'pullCancel' });
     }
   };
-  return { detach, sync, begin };
+  return { detach, sync, begin, hits: (point, touch) => hitAt(point, touch) !== null };
 }

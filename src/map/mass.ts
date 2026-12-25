@@ -1,12 +1,21 @@
-import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
-import { MASS_COLOURS, MASS_STYLE } from '../theme';
+import { MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE } from '../theme';
 
 export const MASS_SOURCE = 'mass';
 export const MASS_LAYER = 'mass-extrusion';
 export const MASS_PLAN_SOURCE = 'mass-plan';
 export const MASS_PLAN_LAYER = 'mass-plan-fill';
+
+export const MASS_COLOUR: ExpressionSpecification = [
+  'case',
+  ['==', ['get', 'selected'], true],
+  ['case', ['==', ['get', 'tone'], 1], MASS_SELECTED_COLOURS.toneB, MASS_SELECTED_COLOURS.toneA],
+  ['==', ['get', 'tone'], 1],
+  MASS_COLOURS.toneB,
+  MASS_COLOURS.toneA,
+];
 
 interface MassFeature {
   type: 'Feature';
@@ -80,7 +89,7 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
         type: 'fill',
         source: MASS_PLAN_SOURCE,
         layout: { visibility: 'none' },
-        paint: { 'fill-color': ['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA], 'fill-opacity': MASS_STYLE.planFillOpacity, 'fill-antialias': false },
+        paint: { 'fill-color': MASS_COLOUR, 'fill-opacity': MASS_STYLE.planFillOpacity, 'fill-antialias': false },
       },
       planBeforeId && map.getLayer(planBeforeId) ? planBeforeId : undefined,
     );
@@ -91,7 +100,7 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
     type: 'fill-extrusion',
     source: MASS_SOURCE,
     paint: {
-      'fill-extrusion-color': ['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA],
+      'fill-extrusion-color': MASS_COLOUR,
       'fill-extrusion-height': ['get', 'height'],
       'fill-extrusion-base': ['get', 'base'],
       'fill-extrusion-opacity': MASS_STYLE.opacity,
@@ -100,7 +109,22 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   });
 }
 
-export function setMassData(map: MapLibreMap, rings: Position[][] | null, storeys: number, floorHeightM: number): void {
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massCollection(rings, storeys, floorHeightM));
-  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanCollection(rings, storeys, floorHeightM));
+/** One block of the building: its footprint pieces and how many storeys it has. */
+export interface MassPart {
+  rings: Position[][];
+  storeys: number;
+  selected?: boolean;
+}
+
+function joinParts<F extends { properties: object }>(parts: MassPart[], collect: (part: MassPart) => { features: F[] }) {
+  const features = parts.flatMap((part) => collect(part).features.map((f) => (part.selected ? { ...f, properties: { ...f.properties, selected: true } } : f)));
+  return { type: 'FeatureCollection' as const, features };
+}
+
+export const massParts = (parts: MassPart[], floorHeightM: number) => joinParts(parts, (p) => massCollection(p.rings, p.storeys, floorHeightM));
+export const massPlanParts = (parts: MassPart[], floorHeightM: number) => joinParts(parts, (p) => massPlanCollection(p.rings, p.storeys, floorHeightM));
+
+export function setMassData(map: MapLibreMap, parts: MassPart[], floorHeightM: number): void {
+  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massParts(parts, floorHeightM));
+  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanParts(parts, floorHeightM));
 }

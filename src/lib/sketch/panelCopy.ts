@@ -102,5 +102,13 @@ export function snapNote(kind: SnapKind): string {
   return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up';
 }
 
+export const blockName = (index: number) => `Block ${String.fromCharCode(65 + (index % 26))}`;
+
+/** '3', or '2–5' when the blocks differ. */
+export function storeyRange(storeys: number[]): string {
+  const [low, high] = [Math.min(...storeys), Math.max(...storeys)];
+  return low === high ? `${low}` : `${low}–${high}`;
+}
+
 export const typeChosen = (state: SketchState) => state.kind !== 'none' && state.kind !== 'needType';
 export const notesCollapsed = (state: SketchState, open: boolean) => typeChosen(state) && !open;

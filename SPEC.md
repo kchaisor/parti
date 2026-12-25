@@ -137,17 +137,29 @@ Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and th
 5. A small toolbar beside the building has storeys up and down, and Redraw. It hides during a pull.
 6. Limits. One building per lot. A small notch or a chamfer about the size of a hand-rounded corner is read as a plain corner. Editing a curve moves one short wall at a time.
 
-### 3D sketch (draft PR, not merged; replaces Draft B2, the 3D box sketch)
+### 3D sketch (merged to main 25 Dec 2026, PR #14, squash 64b4722; replaces Draft B2, the 3D box sketch)
 Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not just a plan sketch".
 1. "3D sketch" is a third drawing mode. Draw the building in the tilted view: roof lines, upright edges and the walls at the ground, in any order. Strokes stay on screen. Freehand is still the mode that opens.
 2. When the pen rests, Parti reads the lines and shows the building under them. The panel says what it read: a height, a flat outline, or that it can't read the lines yet. Nothing is built until Build is pressed.
 3. How it reads: the camera is known, so closed shapes in the strokes are tried as roof and as base over a range of heights, and the building whose edges best match the strokes wins. No AI, no network. Hidden back edges and missing ground lines are allowed.
 4. The drawn height becomes whole storeys near 3 m, with the floor height set to match. A flat outline has no height, so Parti says so and uses the usual default.
 5. The view holds still while strokes are on screen, because they only make sense from that angle. Undo and redo work a stroke at a time. Undo after Build or Cancel brings the strokes and their view back.
-6. Limits. One footprint, one height, a flat roof: no pitched roofs, step-backs or wings of different heights yet. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
+6. Limits. One footprint, one height, a flat roof: no pitched roofs or step-backs. Wings of different heights come from splitting, below. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
+
+### Split into blocks (draft PR, not merged)
+Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can have multiple heights in the same floor plan. Like the l shape plan split into 3 blocks can have different heights".
+1. Split, in the toolbar beside the building, turns on a cutting line. Draw across the building where it shows on screen; the cut appears as you draw and is made on lift. It turns to run along or square to the walls when within 12 degrees, and lands on an inner corner when close.
+2. "At corners" extends the walls at every inner corner in one tap: an L becomes three blocks, a U five.
+3. Tap a block, on the building or in the panel, then + and - change its storeys. With no block picked they change all blocks together. All blocks share one floor height.
+4. Footprint and GFA add up per block; the panel shows the tallest height. Trim applies to each block.
+5. Walls can still be pulled. The blocks beside them change shape and keep their heights. A wall pulled past a cut drops that block, and pulling it back restores it.
+6. Join all makes it one block again, at the tallest height. Cuts, heights and joining can all be undone.
+7. How it is stored: the outline, plus a tree of cut lines with storeys at the ends (`split` in the sketch state). `blocksOf` in `src/lib/sketch/blocks.ts` turns that into block outlines.
+8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
+9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground.
 
 ### Next iPad slices (proposed, not built)
-2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Draft C.
+2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, several masses on a lot. 5. Draft C.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
