@@ -8,6 +8,7 @@ import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import type { SketchState } from './lib/sketch/state';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
+import { blocksOf, type Block } from './lib/sketch/blocks';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import type { Position } from './lib/geo';
@@ -15,6 +16,7 @@ import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from
 import { addDrawingLayers } from './map/drawingLayers';
 import { readFormWhenIdle } from './map/formReading';
 import { holdView, removeInk, syncInk } from './map/inkOverlay';
+import { cutsBetween, pickBlock, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
 import { attachMassView, setMassData } from './map/mass';
 import { finishRise, startRise } from './map/massRise';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
@@ -25,6 +27,13 @@ import { removeSnapPill } from './map/snapPill';
 import { attachTouchInput, type DirectGesture, type DirectKind, type TouchInputHandle } from './map/touchInput';
 
 const MIN_STROKE_STEP_PX = 2;
+/** Shorter than this, a line drawn with the split tool is a tap. */
+const MIN_CUT_PX = 12;
+
+/** A block with its footprint on the lot, after any trim. */
+export interface BuiltBlock extends Block {
+  footprint: Footprint;
+}
 
 export const isSketching = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing';
 export const locksParcelSelection = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing' || s.kind === 'closed';
@@ -33,7 +42,7 @@ type Px = { x: number; y: number };
 
 /** Freehand strokes and pulls own the mouse drag, so the map's own drag pan is off for them. */
 const drawsForm = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'form';
-const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && !!s.pull);
+const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && (!!s.pull || !!s.splitting));
 
 export function useSketch(
   mapRef: RefObject<MapLibreMap | null>,
@@ -114,7 +123,52 @@ export function useSketch(
       };
     };
 
-    let mouseForm: DirectGesture | null = null;
+    const cutStroke = (at: Px): DirectGesture => {
+      map.stop();
+      let to = at;
+      const closed = () => (stateRef.current.kind === 'closed' ? stateRef.current : null);
+      const show = (line: [Px, Px] | null) => {
+        const s = closed();
+        if (s) showCutPreview(map, s, line);
+      };
+      return {
+        move: (points) => {
+          to = points[points.length - 1] ?? to;
+          show([at, to]);
+        },
+        end: () => {
+          show(null);
+          const s = closed();
+          if (!s) return;
+          if (Math.hypot(to.x - at.x, to.y - at.y) < MIN_CUT_PX) {
+            const path = s.split ? pickBlock(map, s, at) : null;
+            if (path !== null) act({ type: 'selectBlock', path });
+          } else act({ type: 'addCuts', cuts: cutsBetween(map, s, at, to) });
+        },
+        cancel: () => show(null),
+      };
+    };
+    /** A Pencil tap on a block picks it. Fingers and the mouse do this through the map's click. */
+    const blockTap = (at: Px): DirectGesture | null => {
+      const s = stateRef.current;
+      const path = s.kind === 'closed' && s.split ? pickBlock(map, s, at) : null;
+      if (path === null) return null;
+      let tap = true;
+      return {
+        move: (points) => {
+          if (points.some((p) => Math.hypot(p.x - at.x, p.y - at.y) >= MIN_CUT_PX)) tap = false;
+        },
+        end: () => {
+          if (tap) act({ type: 'selectBlock', path });
+        },
+        cancel: () => {},
+      };
+    };
+    const splitting = () => stateRef.current.kind === 'closed' && !!stateRef.current.splitting;
+
+    let mouseGesture: DirectGesture | null = null;
+    /** True from a press that was a pull or a cut until the click the browser sends after it. */
+    let pressUsed = false;
     let lastScreen: Px | null = null;
     let mouseStroke: Px[] = [];
     type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
@@ -123,6 +177,11 @@ export function useSketch(
     const onClick = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent)) return;
       const pointer = touch.lastPointer();
+      const built = stateRef.current;
+      if (built.kind === 'closed') {
+        if (built.split && !built.splitting && !pressUsed && !pull.hits(e.point, pointer !== 'mouse')) act({ type: 'selectBlock', path: pickBlock(map, built, e.point) });
+        return;
+      }
       // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
       if (pointer === 'pen' || (pointer === 'touch' && penOnlyRef.current)) return;
       const s = stateRef.current;
@@ -137,8 +196,13 @@ export function useSketch(
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent) || touch.lastPointer() !== 'mouse') return;
       const s = stateRef.current;
+      pressUsed = splitting() || (s.kind === 'closed' && pull.hits(e.point, false));
+      if (splitting()) {
+        mouseGesture = cutStroke(e.point);
+        return;
+      }
       if (drawsForm(s)) {
-        mouseForm = formStroke(e.point);
+        mouseGesture = formStroke(e.point);
         return;
       }
       if (s.kind !== 'idle' || s.mode !== 'freehand') return;
@@ -147,8 +211,8 @@ export function useSketch(
       act({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseMove = (e: PointerEvent) => {
-      if (mouseForm) {
-        mouseForm.move([e.point]);
+      if (mouseGesture) {
+        mouseGesture.move([e.point]);
         return;
       }
       if (touch.lastPointer() === 'touch') return;
@@ -164,9 +228,9 @@ export function useSketch(
       act({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
-      if (mouseForm && isPrimaryButton(e)) {
-        mouseForm.end({ x: 0, y: 0 });
-        mouseForm = null;
+      if (mouseGesture && isPrimaryButton(e)) {
+        mouseGesture.end({ x: 0, y: 0 });
+        mouseGesture = null;
         return;
       }
       const s = stateRef.current;
@@ -181,7 +245,7 @@ export function useSketch(
         act({ type: history === 'undo' && drawing ? 'undoVertex' : history });
         return;
       }
-      if (e.key === 'Escape') act({ type: 'cancel' });
+      if (e.key === 'Escape') act({ type: splitting() ? 'endSplit' : 'cancel' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
         act({ type: 'undoVertex' });
@@ -240,7 +304,9 @@ export function useSketch(
     const begin = (at: Px, kind: DirectKind): DirectGesture | null => {
       if (kind === 'touch' && penOnlyRef.current) return null;
       const s = stateRef.current;
-      if (!isSketching(s)) return pull.begin(at);
+      pressUsed = false;
+      if (splitting()) return cutStroke(at);
+      if (!isSketching(s)) return pull.begin(at) ?? (kind === 'pen' ? blockTap(at) : null);
       if (drawsForm(s)) return formStroke(at);
       if (s.mode === 'freehand') return s.kind === 'idle' ? freehandStroke(at) : null;
       return kind === 'pen' ? penLine(at) : null;
@@ -290,17 +356,21 @@ export function useSketch(
     else map.dragPan.enable();
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
-    map.getCanvas().style.cursor = sketching ? 'crosshair' : '';
+    map.getCanvas().style.cursor = sketching || (state.kind === 'closed' && state.splitting) ? 'crosshair' : '';
     pullRef.current?.sync();
     if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
     liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
+    syncBlockCuts(map, state);
   }, [mapRef, mapReady, state, live, geometry]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const relabel = () => setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
+    const relabel = () => {
+      setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
+      syncBlockCuts(map, stateRef.current);
+    };
     map.on('move', relabel);
     return () => {
       map.off('move', relabel);
@@ -313,6 +383,7 @@ export function useSketch(
     return () => {
       removeSnapPill(map);
       removeEdgeOverlay(map);
+      removeBlockOverlay(map);
     };
   }, [mapRef, mapReady]);
 
@@ -331,6 +402,12 @@ export function useSketch(
     () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim) : null),
     [state, geometry],
   );
+
+  const blocks: BuiltBlock[] | null = useMemo(() => {
+    if (state.kind !== 'closed') return null;
+    const { ring, split, suggestions } = state;
+    return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
+  }, [state, geometry]);
 
   const ink = state.kind === 'drawing' ? state.ink : undefined;
   const strokes = ink?.strokes;
@@ -363,13 +440,15 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (preview) {
-      setMassData(map, preview.rings, preview.storeys, preview.floorHeightM);
+      setMassData(map, [preview], preview.floorHeightM);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
-      setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM);
+      const selected = state.split ? state.selectedBlock : undefined;
+      const parts = (blocks ?? []).flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys, selected: b.path === selected }] : []));
+      setMassData(map, parts, state.suggestions.floorHeightM);
     } else {
-      setMassData(map, null, 0, 0);
+      setMassData(map, [], 0);
     }
-  }, [mapRef, mapReady, state, footprint, preview]);
+  }, [mapRef, mapReady, state, footprint, blocks, preview]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';
@@ -381,5 +460,5 @@ export function useSketch(
     return () => finishRise(map);
   }, [mapRef, mapReady, justDrawn]);
 
-  return { state, dispatch, measure, footprint, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
+  return { state, dispatch, measure, footprint, blocks, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

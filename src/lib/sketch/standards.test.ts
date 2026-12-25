@@ -20,7 +20,7 @@ function check(kind: BuildingKind, zone: string, ring: Metres[], storeys: number
   const parcel = over.parcel ?? lot;
   const result = checkStandards({
     kind, zones: [zone], parcel, edges: parcelEdges(parcel, neighbours),
-    blocks: [{ ring: ringAt(ring), storeys, floorHeightM: 3 }], footprintM2: area(ring), within: true, ...over,
+    blocks: [{ ring: ringAt(ring), storeys, floorHeightM: 3 }], outline: ringAt(ring), footprintM2: area(ring), within: true, ...over,
   });
   const byId = Object.fromEntries((result.state === 'no-zone' ? [] : result.checks).map((c) => [c.id, c]));
   return { result, byId };

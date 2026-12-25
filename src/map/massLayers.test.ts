@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { addMassLayers, attachMassView, isPlanPitch, massCollection, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
+import { addMassLayers, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
-import { MASS_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
+import { MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
 import { MASS_STOREY_GAP_M } from '../lib/sketch/mass';
 
 function fakeMap() {
@@ -23,6 +23,17 @@ function fakeMap() {
     }),
   };
 }
+
+const SELECTED_TONE = ['case', ['==', ['get', 'tone'], 1], MASS_SELECTED_COLOURS.toneB, MASS_SELECTED_COLOURS.toneA];
+
+describe('massParts', () => {
+  it('stacks each block to its own height and marks only the selected one', () => {
+    const square: [number, number][] = [[0, 0], [1, 0], [1, 1]];
+    const { features } = massParts([{ rings: [square], storeys: 1 }, { rings: [square], storeys: 3, selected: true }], 3);
+    expect(features.map((f) => f.properties.height)).toEqual([3, 3, 6, 9]);
+    expect(features.map((f) => 'selected' in f.properties)).toEqual([false, true, true, true]);
+  });
+});
 
 describe('addMassLayers', () => {
   it('can run twice on the same map (React StrictMode remounts the effect)', () => {
@@ -49,7 +60,7 @@ describe('addMassLayers', () => {
     expect(layer).toMatchObject({ id: MASS_LAYER, type: 'fill-extrusion', source: MASS_SOURCE });
     expect(layer.paint['fill-extrusion-base']).toEqual(['get', 'base']);
     expect(layer.paint['fill-extrusion-height']).toEqual(['get', 'height']);
-    expect(layer.paint['fill-extrusion-color']).toEqual(['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
+    expect(layer.paint['fill-extrusion-color']).toEqual(['case', ['==', ['get', 'selected'], true], SELECTED_TONE, ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
     expect(layer.paint['fill-extrusion-opacity']).toBe(MASS_STYLE.opacity);
     expect(layer.paint['fill-extrusion-vertical-gradient']).toBe(true);
     expect(MASS_STYLE.opacity).toBeGreaterThanOrEqual(0.9);
@@ -127,7 +138,7 @@ describe('plan view: flat fill of the exact ring instead of the extrusion', () =
     const fill = map.addLayer.mock.calls.map((c) => c[0]).find((l: { id: string }) => l.id === MASS_PLAN_LAYER) as unknown as { type: string; source: string; layout: Record<string, unknown>; paint: Record<string, unknown> };
     expect(fill).toMatchObject({ type: 'fill', source: MASS_PLAN_SOURCE, layout: { visibility: 'none' } });
     expect(fill.paint['fill-opacity']).toBe(1);
-    expect(fill.paint['fill-color']).toEqual(['case', ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
+    expect(fill.paint['fill-color']).toEqual(['case', ['==', ['get', 'selected'], true], SELECTED_TONE, ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
     for (const key of Object.keys(fill.paint)) expect(key).not.toMatch(/translate|outline|pattern/);
   });
 

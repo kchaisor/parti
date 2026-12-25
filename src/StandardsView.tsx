@@ -1,10 +1,18 @@
 import { useState } from 'react';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
+import type { FitPlan, FittedForm } from './lib/sketch/fitStandards';
 import { standardsSummary, type CheckStatus, type StandardsResult } from './lib/sketch/standardChecks';
 
 const STATUS_LABEL: Record<CheckStatus, string> = { meets: 'Meets', over: 'Misses', check: 'Check by hand' };
 
-export function StandardsView({ result, initialOpen = false }: { result: StandardsResult; initialOpen?: boolean }) {
+interface Props {
+  result: StandardsResult;
+  fit?: FitPlan | null;
+  onFit?: (form: FittedForm) => void;
+  initialOpen?: boolean;
+}
+
+export function StandardsView({ result, fit = null, onFit, initialOpen = false }: Props) {
   const [open, setOpen] = useState(initialOpen);
   const checks = result.state === 'no-zone' ? [] : result.checks;
   return (
@@ -16,6 +24,15 @@ export function StandardsView({ result, initialOpen = false }: { result: Standar
         </button>
       </div>
       {(!open || result.state !== 'checked') && <p data-testid="standards-summary">{standardsSummary(result)}</p>}
+      {fit?.kind === 'fit' && (
+        <div className="fit">
+          <button type="button" data-testid="fit" onClick={() => onFit?.(fit.form)}>
+            Fit to standard
+          </button>
+          <span data-testid="fit-summary">{fit.summary}</span>
+        </div>
+      )}
+      {fit?.kind === 'cannot' && <p data-testid="fit-cannot">{fit.reason}</p>}
       {open && (
         <div data-testid="standards-detail">
           {result.state === 'checked' && <p>{result.code.name}</p>}

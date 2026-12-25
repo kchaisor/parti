@@ -48,6 +48,8 @@ export interface StandardsInput {
   parcel: PolygonGeometry;
   edges: ParcelEdge[];
   blocks: CheckBlock[];
+  /** The whole building's outline. Walls between blocks are inside it. */
+  outline: Position[];
   /** Ground covered, after any trim. null while the outline is still open. */
   footprintM2: number | null;
   within: boolean;
@@ -56,7 +58,7 @@ export interface StandardsInput {
 export type StandardsResult = { state: 'no-zone' } | { state: 'no-code'; reason: string; checks: StandardCheck[] } | { state: 'checked'; code: Code; checks: StandardCheck[] };
 
 /** Rounding only. Vicmap boundaries are far less exact than this. */
-const EPS_M = 0.05;
+export const EPS_M = 0.05;
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
@@ -65,7 +67,7 @@ export function parcelAreaM2(parcel: PolygonGeometry): number {
   return polygons.reduce((sum, [outer, ...holes]) => sum + polygonAreaM2(outer as Position[]) - holes.reduce((h, r) => h + polygonAreaM2(r as Position[]), 0), 0);
 }
 
-const heightOf = (b: CheckBlock) => b.storeys * b.floorHeightM;
+export const heightOf = (b: CheckBlock) => b.storeys * b.floorHeightM;
 
 function heightCheck(blocks: CheckBlock[], limit: HeightLimit): StandardCheck {
   const h = Math.max(...blocks.map(heightOf));
@@ -83,7 +85,7 @@ function heightCheck(blocks: CheckBlock[], limit: HeightLimit): StandardCheck {
   return { ...base, status: 'check', detail: `${now}. The limit is ${cap(limit.m, limit.storeys)} or ${cap(topM, topStoreys)}, depending on the zone's schedule.` };
 }
 
-type Wall = [Metres, Metres];
+export type Wall = [Metres, Metres];
 interface Placed {
   walls: Wall[];
   heightM: number;
@@ -104,35 +106,39 @@ function streetCheck(code: Code, blocks: Placed[], streets: ParcelEdge[]): Stand
   return { ...base, status: 'check', detail: `${m1(d)}. It should match the neighbours' front walls, up to ${m1(STREET_MATCH_NEIGHBOUR_MAX_M)}. Parti can't see those.` };
 }
 
-const sameWay = (a: ParcelEdge, b: ParcelEdge) => {
+/** On a corner lot the streets face different ways. */
+export const sameWay = (a: ParcelEdge, b: ParcelEdge) => {
   const d = Math.abs(a.facingDeg - b.facingDeg) % 360;
   return Math.min(d, 360 - d) <= 45;
 };
 
 /** How much of the walls runs along this boundary, on or within 200 mm of it. */
-function lengthOnBoundary(walls: Wall[], e: ParcelEdge): number {
+export function lengthOnBoundary(walls: Wall[], e: ParcelEdge): number {
   const edge: Wall = [e.a, e.b];
   return walls
     .filter(([p, q]) => pointSegmentDistance(p, edge) <= BOUNDARY_WALL.withinM + EPS_M && pointSegmentDistance(q, edge) <= BOUNDARY_WALL.withinM + EPS_M)
     .reduce((sum, [p, q]) => sum + Math.hypot(q[0] - p[0], q[1] - p[1]), 0);
 }
 
+export const facesSouth = (e: ParcelEdge) => Math.abs(e.facingDeg - 180) <= SOUTH_WITHIN_DEG;
+
+export const boundaryWallAllowedM = (e: ParcelEdge) => BOUNDARY_WALL.freeLengthM + BOUNDARY_WALL.extraShare * Math.max(0, e.lengthM - BOUNDARY_WALL.freeLengthM);
+
 function sidesCheck(code: Code, blocks: Placed[], sides: ParcelEdge[]): StandardCheck {
   const base = { id: 'sides' as const, label: 'Side and rear setbacks', sourceUrl: clauseUrl(`${code.clause}.02`) };
-  const { withinM, maxHeightM, freeLengthM, extraShare } = BOUNDARY_WALL;
+  const { withinM, maxHeightM } = BOUNDARY_WALL;
   const near = sides.flatMap((edge) => blocks.map((b) => ({ edge, block: b, d: distanceTo(b.walls, edge) })));
   const onBoundary = near.filter((n) => n.d <= withinM + EPS_M);
   const tooHigh = onBoundary.find((n) => n.block.heightM > maxHeightM + EPS_M);
   if (tooHigh) return { ...base, status: 'over', detail: `A wall on the boundary is ${m1(tooHigh.block.heightM)} high. It can be ${m1(maxHeightM)} there.` };
   for (const edge of new Set(onBoundary.map((n) => n.edge))) {
     const length = lengthOnBoundary(blocks.flatMap((b) => b.walls), edge);
-    const allowed = freeLengthM + extraShare * Math.max(0, edge.lengthM - freeLengthM);
+    const allowed = boundaryWallAllowedM(edge);
     if (length > allowed + EPS_M) return { ...base, status: 'over', detail: `${m1(length)} of wall is on one boundary. It can be ${m1(allowed)}, unless the neighbour's wall there is longer.` };
   }
   const setBack = near.filter((n) => !onBoundary.includes(n));
-  const south = (e: ParcelEdge) => Math.abs(e.facingDeg - 180) <= SOUTH_WITHIN_DEG;
   const options = SIDE_SETBACKS[code.clause].map((rule) =>
-    setBack.map((n) => ({ ...n, need: rule.needM(n.block.heightM, south(n.edge)) })).reduce<{ d: number; need: number } | null>((worst, n) => (worst === null || n.d - n.need < worst.d - worst.need ? n : worst), null),
+    setBack.map((n) => ({ ...n, need: rule.needM(n.block.heightM, facesSouth(n.edge)) })).reduce<{ d: number; need: number } | null>((worst, n) => (worst === null || n.d - n.need < worst.d - worst.need ? n : worst), null),
   );
   const best = options.reduce((a, b) => (a && b && b.d - b.need > a.d - a.need ? b : a), options[0] ?? null);
   if (!best) return { ...base, status: 'meets', detail: `Walls on the boundary are under ${m1(maxHeightM)} high.` };
@@ -140,8 +146,8 @@ function sidesCheck(code: Code, blocks: Placed[], sides: ParcelEdge[]): Standard
   return { ...base, status: meets ? 'meets' : 'over', detail: `${m1(best.d)} at the tightest boundary. It needs ${m1(best.need)} at this height.` };
 }
 
-function plateCheck(clause: string, rings: Metres[][], floorHeightM: number): StandardCheck {
-  const depth = Math.max(...rings.map(plateDepthM));
+function plateCheck(clause: string, outline: Metres[], floorHeightM: number): StandardCheck {
+  const depth = plateDepthM(outline);
   const room = floorHeightM > ROOM_DEPTH.openPlanCeilingM ? ROOM_DEPTH.openPlanM : ROOM_DEPTH.timesCeiling * floorHeightM;
   const base = { id: 'plate' as const, label: 'Floor plate', sourceUrl: clauseUrl(clause) };
   const { oneBedM, twoBedM } = LIVING_WIDTH;
@@ -195,7 +201,7 @@ export function checkStandards(input: StandardsInput): StandardsResult {
     });
   }
   const roomClause = ROOM_CLAUSE[code.clause];
-  if (closed && roomClause) checks.push(plateCheck(roomClause, rings, Math.min(...blocks.map((b) => b.floorHeightM))));
+  if (closed && roomClause) checks.push(plateCheck(roomClause, input.outline.map(project), Math.min(...blocks.map((b) => b.floorHeightM))));
   return { state: 'checked', code, checks };
 }
 

@@ -73,6 +73,23 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     let lastClick: { lng: number; lat: number } | null = null;
     let moveTimer: number | undefined;
 
+    let drawnCount = 0;
+    const drawParcels = () => {
+      const source = map.getSource(PARCEL_SOURCE) as GeoJSONSource | undefined;
+      const parcels = store.collection();
+      source?.setData(parcels);
+      drawnCount = parcels.features.length;
+      if (selectedPfi) {
+        map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
+        const pfi = selectedPfi;
+        const neighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
+        if (neighbours.length !== selectedNeighbours.length) {
+          selectedNeighbours = neighbours;
+          setSelection((cur) => (cur && cur.pfi === pfi ? { ...cur, neighbours } : cur));
+        }
+      }
+    };
+
     const syncTiles = async () => {
       if (map.getZoom() < PARCEL_MIN_ZOOM) {
         setTileStatus({ state: 'zoom' });
@@ -88,23 +105,16 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       tileAbort = new AbortController();
       const signal = tileAbort.signal;
       if (tiles.every((t) => store.has(t))) {
-        setTileStatus({ state: 'ready', count: store.collection().features.length });
+        const count = store.collection().features.length;
+        // A request overtaken by the next move still stores its parcels, but has not drawn them.
+        if (count !== drawnCount) drawParcels();
+        setTileStatus({ state: 'ready', count });
         return;
       }
       setTileStatus({ state: 'loading' });
       const result = await store.ensure(tiles, signal);
       if (signal.aborted) return;
-      const source = map.getSource(PARCEL_SOURCE) as GeoJSONSource | undefined;
-      source?.setData(store.collection());
-      if (selectedPfi) {
-        map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
-        const pfi = selectedPfi;
-        const neighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
-        if (neighbours.length !== selectedNeighbours.length) {
-          selectedNeighbours = neighbours;
-          setSelection((cur) => (cur && cur.pfi === pfi ? { ...cur, neighbours } : cur));
-        }
-      }
+      drawParcels();
       if (result.failed.length) {
         setTileStatus({
           state: 'failed',

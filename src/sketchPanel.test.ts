@@ -14,6 +14,7 @@ import { MEASURE_BASIS_COPY, dimsNote, dimsView, notesCollapsed, outsideMessage,
 import { parcelRect, ringAt } from './lib/sketch/testGeo';
 import { rotate } from './lib/sketch/testShapes';
 import { edgeLabels, formatEdgeM } from './lib/sketch/edgeLabels';
+import type { FitPlan } from './lib/sketch/fitStandards';
 import type { StandardsResult } from './lib/sketch/standardChecks';
 import type { SketchState } from './lib/sketch/state';
 
@@ -52,6 +53,14 @@ describe('housing standards box', () => {
     expect(html).toContain('Overshadowing and overlooking are not checked');
     expect(html).toContain('Vicmap Property accuracy is about 0.1–25 m');
     expect(html).not.toContain('standards-summary');
+  });
+
+  it('offers Fit with what it would change, or says why it cannot', () => {
+    const withFit = (fit: FitPlan | null) => renderToString(createElement(StandardsView, { result, fit }));
+    expect(withFit({ kind: 'fit', form: { ring, storeys: 3 }, summary: '4 to 3 storeys.' })).toMatch(/data-testid="fit"[^>]*>Fit to standard<.*4 to 3 storeys\./);
+    expect(withFit({ kind: 'cannot', reason: 'Too small.' })).toContain('Too small.');
+    expect(withFit({ kind: 'cannot', reason: 'Too small.' })).not.toContain('data-testid="fit"');
+    expect(withFit(null)).not.toContain('Fit to standard');
   });
 
   it('shows no verdict without a zone', () => {

@@ -145,10 +145,22 @@ Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not jus
 3. How it reads: the camera is known, so closed shapes in the strokes are tried as roof and as base over a range of heights, and the building whose edges best match the strokes wins. No AI, no network. Hidden back edges and missing ground lines are allowed.
 4. The drawn height becomes whole storeys near 3 m, with the floor height set to match. A flat outline has no height, so Parti says so and uses the usual default.
 5. The view holds still while strokes are on screen, because they only make sense from that angle. Undo and redo work a stroke at a time. Undo after Build or Cancel brings the strokes and their view back.
-6. Limits. One footprint, one height, a flat roof: no pitched roofs, step-backs or wings of different heights yet. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
+6. Limits. One footprint, one height, a flat roof: no pitched roofs or step-backs. Wings of different heights come from splitting, below. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
+
+### Split into blocks (merged to main 25 Dec 2026, PR #15, squash 92efc24)
+Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can have multiple heights in the same floor plan. Like the l shape plan split into 3 blocks can have different heights".
+1. Split, in the toolbar beside the building, turns on a cutting line. Draw across the building where it shows on screen; the cut appears as you draw and is made on lift. It turns to run along or square to the walls when within 12 degrees, and lands on an inner corner when close.
+2. "At corners" extends the walls at every inner corner in one tap: an L becomes three blocks, a U five.
+3. Tap a block, on the building or in the panel, then + and - change its storeys. With no block picked they change all blocks together. All blocks share one floor height.
+4. Footprint and GFA add up per block; the panel shows the tallest height. Trim applies to each block.
+5. Walls can still be pulled. The blocks beside them change shape and keep their heights. A wall pulled past a cut drops that block, and pulling it back restores it.
+6. Join all makes it one block again, at the tallest height. Cuts, heights and joining can all be undone.
+7. How it is stored: the outline, plus a tree of cut lines with storeys at the ends (`split` in the sketch state). `blocksOf` in `src/lib/sketch/blocks.ts` turns that into block outlines.
+8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
+9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground.
 
 ### Next iPad slices (proposed, not built)
-2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Draft C.
+2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, several masses on a lot. 5. Draft C.
 
 ## Housing standards (draft PR, not merged)
 Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the best plan/volume size at least the minimum requirements ... we would use this as a standard in the app". Research, with sources: https://claude.ai/artifact/G3cfrtewnGuiF5vbN1RX7e
@@ -157,8 +169,17 @@ Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the
 3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
 4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
 5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
-6. Limits. It reports and never changes the drawing. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
-7. Open (asked 25 Dec): only report, offer a one-tap Fit, or fit automatically. A fit waits for the split-into-blocks work, because it changes how the form is stored. `checkStandards` already takes a list of blocks with their own heights.
+6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
+7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
+
+### Fit to standard
+Kelvin (25 Dec 2026) chose "Show it, with one-tap Fit": nothing is reshaped until Fit is pressed.
+1. The box shows a "Fit to standard" button when something misses, with what it would change ("4 to 3 storeys, footprint 320 m² to 245 m²"). One undo takes it back.
+2. Fit only ever makes the building smaller. It lowers blocks over the height limit, slides back the walls that are too close (each stays parallel to where it was drawn), then pulls the rear wall in if the building covers too much. Where a code gives two setback options it keeps the one with more floor area.
+3. If the walls can't come in far enough, it gives up a storey at a time. A tall block set behind a low one is lowered, because the outline can't move it. Steps and curves are sliced straight along the setback.
+4. It also brings an outline that crosses the boundary back inside, unless Trim is on.
+5. It clears what misses and leaves "Check by hand" items alone. The result is checked again before it is offered, and Parti says so when nothing usable (3.3 m deep or more) would be left.
+6. Limits. It never moves a building sideways or makes it bigger to fill the allowance. It can't bring an outline back inside a lot with an inward corner. A block that lies wholly inside a setback is removed.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

@@ -18,7 +18,7 @@ export function App() {
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
-  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -92,6 +92,7 @@ export function App() {
               dispatch={sketch.dispatch}
               measure={sketch.measure}
               footprint={sketch.footprint}
+              blocks={sketch.blocks}
               standards={standards}
               frame={sketch.frame}
               notesOpen={notesOpen}
@@ -115,7 +116,7 @@ export function App() {
         </aside>
       )}
 
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©
