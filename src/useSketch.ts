@@ -8,10 +8,13 @@ import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import type { SketchState } from './lib/sketch/state';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
+import { formSuggestions, type HeldView } from './lib/sketch/formInk';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import type { Position } from './lib/geo';
 import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from './lib/sketch/tolerances';
 import { addDrawingLayers } from './map/drawingLayers';
+import { readFormWhenIdle } from './map/formReading';
+import { holdView, removeInk, syncInk } from './map/inkOverlay';
 import { attachMassView, setMassData } from './map/mass';
 import { finishRise, startRise } from './map/massRise';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
@@ -29,7 +32,8 @@ export const locksParcelSelection = (s: SketchState) => s.kind === 'idle' || s.k
 type Px = { x: number; y: number };
 
 /** Freehand strokes and pulls own the mouse drag, so the map's own drag pan is off for them. */
-const ownsMouseDrag = (s: SketchState) => (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && !!s.pull);
+const drawsForm = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'form';
+const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && !!s.pull);
 
 export function useSketch(
   mapRef: RefObject<MapLibreMap | null>,
@@ -81,6 +85,36 @@ export function useSketch(
       act({ type: 'strokeEnd', outline: outline && { ring: outline.points.map(geoAt), curved: outline.curved } });
     };
 
+    /** 3D sketch: the stroke is drawn on screen as it happens and joins the others on lift. */
+    const formStroke = (at: Px): DirectGesture => {
+      map.stop();
+      const { clientWidth, clientHeight } = map.getContainer();
+      const fromCentre = (p: Px): Px => ({ x: p.x - clientWidth / 2, y: p.y - clientHeight / 2 });
+      const { lng, lat } = map.getCenter();
+      const view: HeldView = { center: [lng, lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+      const stroke = [fromCentre(at)];
+      const drawn = () => {
+        const s = stateRef.current;
+        return (s.kind === 'drawing' && s.ink?.strokes) || [];
+      };
+      return {
+        move: (points) => {
+          for (const p of points.map(fromCentre)) {
+            const prev = stroke[stroke.length - 1];
+            if (Math.hypot(p.x - prev.x, p.y - prev.y) >= MIN_STROKE_STEP_PX) stroke.push(p);
+          }
+          syncInk(map, [...drawn(), stroke]);
+        },
+        // A tap leaves no line.
+        end: () => {
+          if (stroke.length > 2) act({ type: 'addStroke', stroke, view });
+          else syncInk(map, drawn());
+        },
+        cancel: () => syncInk(map, drawn()),
+      };
+    };
+
+    let mouseForm: DirectGesture | null = null;
     let lastScreen: Px | null = null;
     let mouseStroke: Px[] = [];
     type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
@@ -103,12 +137,20 @@ export function useSketch(
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent) || touch.lastPointer() !== 'mouse') return;
       const s = stateRef.current;
+      if (drawsForm(s)) {
+        mouseForm = formStroke(e.point);
+        return;
+      }
       if (s.kind !== 'idle' || s.mode !== 'freehand') return;
       lastScreen = e.point;
       mouseStroke = [e.point];
       act({ type: 'strokeStart', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseMove = (e: PointerEvent) => {
+      if (mouseForm) {
+        mouseForm.move([e.point]);
+        return;
+      }
       if (touch.lastPointer() === 'touch') return;
       const s = stateRef.current;
       if (s.kind !== 'drawing') return;
@@ -122,6 +164,11 @@ export function useSketch(
       act({ type: 'strokeMove', point: [e.lngLat.lng, e.lngLat.lat] });
     };
     const onMouseUp = (e: MouseEvent) => {
+      if (mouseForm && isPrimaryButton(e)) {
+        mouseForm.end({ x: 0, y: 0 });
+        mouseForm = null;
+        return;
+      }
       const s = stateRef.current;
       if (isPrimaryButton(e) && s.kind === 'drawing' && s.mode === 'freehand') endStroke(mouseStroke);
     };
@@ -130,7 +177,7 @@ export function useSketch(
       if (history) {
         e.preventDefault();
         // While drawing corners, undo takes back the last one.
-        const drawing = stateRef.current.kind === 'drawing';
+        const drawing = stateRef.current.kind === 'drawing' && !drawsForm(stateRef.current);
         act({ type: history === 'undo' && drawing ? 'undoVertex' : history });
         return;
       }
@@ -194,6 +241,7 @@ export function useSketch(
       if (kind === 'touch' && penOnlyRef.current) return null;
       const s = stateRef.current;
       if (!isSketching(s)) return pull.begin(at);
+      if (drawsForm(s)) return formStroke(at);
       if (s.mode === 'freehand') return s.kind === 'idle' ? freehandStroke(at) : null;
       return kind === 'pen' ? penLine(at) : null;
     };
@@ -274,7 +322,7 @@ export function useSketch(
     if (!geometry) return null;
     const f = frame ?? AXIS_FRAME;
     if (state.kind === 'closed') return measureSketch(state.ring, true, geometry, f);
-    if (state.kind !== 'drawing') return null;
+    if (state.kind !== 'drawing' || state.mode === 'form') return null;
     const path = state.mode === 'polyline' && cursor ? [...state.points, cursor] : state.points;
     return measureSketch(path, false, geometry, f);
   }, [state, cursor, geometry, frame]);
@@ -284,15 +332,44 @@ export function useSketch(
     [state, geometry],
   );
 
+  const ink = state.kind === 'drawing' ? state.ink : undefined;
+  const strokes = ink?.strokes;
+  const view = strokes?.length ? ink?.view : undefined;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !view) return;
+    return holdView(map, view);
+  }, [mapRef, mapReady, view]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !strokes?.length) return;
+    syncInk(map, strokes);
+    const stop = readFormWhenIdle(map, strokes, (form) => dispatch({ type: 'readForm', form }));
+    return () => {
+      stop();
+      removeInk(map);
+    };
+  }, [mapRef, mapReady, strokes]);
+
+  // The building the strokes show so far, drawn under them until it is built.
+  const form = ink?.form ?? null;
+  const preview = useMemo(() => {
+    if (form?.heightM == null) return null;
+    const shown = footprintOf(form.ring, geometry, false);
+    return shown.kind === 'ok' ? { rings: shown.rings, ...formSuggestions(form.heightM) } : null;
+  }, [form, geometry]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
+    if (preview) {
+      setMassData(map, preview.rings, preview.storeys, preview.floorHeightM);
+    } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       setMassData(map, footprint.rings, state.suggestions.storeys, state.suggestions.floorHeightM);
     } else {
       setMassData(map, null, 0, 0);
     }
-  }, [mapRef, mapReady, state, footprint]);
+  }, [mapRef, mapReady, state, footprint, preview]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';

@@ -20,8 +20,10 @@ const MERGED_EDITS: ReadonlySet<SketchAction['type']> = new Set(['setStoreys', '
 
 const isBusy = (s: SketchState) => s.kind === 'drawing' || (s.kind === 'closed' && !!s.pull);
 
-export const canUndo = (d: Design) => d.past.length > 0 && !isBusy(d.sketch);
-export const canRedo = (d: Design) => d.future.length > 0 && !isBusy(d.sketch);
+const inkOf = (s: SketchState) => (s.kind === 'drawing' ? s.ink : undefined);
+
+export const canUndo = (d: Design) => (inkOf(d.sketch)?.strokes.length ?? 0) > 0 || (d.past.length > 0 && (!isBusy(d.sketch) || !!inkOf(d.sketch)));
+export const canRedo = (d: Design) => (inkOf(d.sketch)?.undone.length ?? 0) > 0 || (d.future.length > 0 && (!isBusy(d.sketch) || !!inkOf(d.sketch)));
 
 function sameDesign(a: SketchState, b: SketchState): boolean {
   if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.buildingType === b.buildingType;
@@ -52,10 +54,13 @@ function step(sketch: SketchState, action: SketchAction): SketchState {
 export function designReducer(d: Design, action: DesignAction): Design {
   if (action.type === 'undo') {
     if (!canUndo(d)) return d;
+    // In a 3D sketch, undo takes strokes back one at a time first.
+    if (inkOf(d.sketch)?.strokes.length) return { ...d, sketch: step(d.sketch, { type: 'undoStroke' }) };
     return restore(d.past[d.past.length - 1], d.past.slice(0, -1), [forHistory(d.settled), ...d.future]);
   }
   if (action.type === 'redo') {
     if (!canRedo(d)) return d;
+    if (inkOf(d.sketch)?.undone.length) return { ...d, sketch: step(d.sketch, { type: 'redoStroke' }) };
     return restore(d.future[0], [...d.past, forHistory(d.settled)], d.future.slice(1));
   }
   const sketch = step(d.sketch, action);
@@ -63,7 +68,11 @@ export function designReducer(d: Design, action: DesignAction): Design {
   if (sketch.kind === 'none' || sketch.kind === 'needType' || d.settled.kind === 'none' || d.settled.kind === 'needType') {
     return { sketch, settled: sketch, past: [], future: [], lastEdit: null };
   }
-  if (isBusy(sketch)) return { ...d, sketch };
+  if (isBusy(sketch)) return { ...d, sketch, future: action.type === 'addStroke' ? [] : d.future };
+  // Building or clearing a 3D sketch keeps its strokes in history, so undo brings the drawing back.
+  if (inkOf(d.sketch)?.strokes.length) {
+    return { sketch, settled: sketch, past: [...d.past, d.sketch].slice(-MAX_UNDO_STEPS), future: [], lastEdit: action.type };
+  }
   if (sameDesign(d.settled, sketch)) return { ...d, sketch, settled: sketch };
   const merge = MERGED_EDITS.has(action.type) && d.lastEdit === action.type;
   const past = merge ? d.past : [...d.past, forHistory(d.settled)].slice(-MAX_UNDO_STEPS);

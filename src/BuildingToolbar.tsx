@@ -43,6 +43,7 @@ export function BuildingToolbar({ mapRef, state, canUndo, canRedo, dispatch }: P
   }, [mapRef, ring]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
+  const ink = state.kind === 'drawing' ? state.ink : undefined;
   const storeys = building?.suggestions.storeys ?? 0;
   return (
     <>
@@ -53,6 +54,11 @@ export function BuildingToolbar({ mapRef, state, canUndo, canRedo, dispatch }: P
         <button type="button" data-testid="design-redo" disabled={!canRedo} onClick={() => dispatch({ type: 'redo' })}>
           Redo
         </button>
+        {ink && (
+          <button type="button" className="build" data-testid="toolbar-build" disabled={!ink.form || ink.reading} onClick={() => dispatch({ type: 'buildForm' })}>
+            Build
+          </button>
+        )}
       </div>
       {building && (
         <div ref={ref} className="tools beside" role="toolbar" aria-label="Building" data-testid="building-toolbar">

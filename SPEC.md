@@ -18,7 +18,7 @@ An architect (then builders) picks a Victorian parcel on a map, sketches a build
 
 ### Sketch (later slices)
 - Pick building type first (e.g. multi-storey apartment).
-- Two drawing modes, both producing the same ground outline. Sketch on the ground of the 3D lot, not volumes in the air.
+- Three drawing modes: polyline and freehand draw the ground outline; 3D sketch draws the building itself in the tilted view (see iPad).
   1. Polyline: click-to-click, CAD-like, live width and length. Reliable path.
   2. Freehand: loose stroke, immediately simplified to that same outline, then the same live dims, setback flag and pen-up suggestions.
 - While drawing: instant distance to the boundary, plus an indicative Clause 55/57 setback flag labelled as a guide, not survey-grade. Vicmap Property accuracy is about 0.1–25 m.
@@ -33,7 +33,7 @@ An architect (then builders) picks a Victorian parcel on a map, sketches a build
 - When an external endpoint fails, abort or fall back. Never invent data. Surface the failure.
 
 ### Out of v1
-Mid-stroke AI, aerials and paid basemaps (CIP commercial licences paused until a review due around April 2027), LiDAR, building footprints, encoding every overlay schedule, iPhone, drawing volumes in the air.
+Mid-stroke AI, aerials and paid basemaps (CIP commercial licences paused until a review due around April 2027), LiDAR, building footprints, encoding every overlay schedule, iPhone.
 
 ### Open, do not block
 How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits are unpublished. Overlay schedule numbers that change setbacks or height still have to be read by hand. Weakest risk: a wrong too-close or loading suggestion on a real lot.
@@ -114,7 +114,7 @@ Kelvin (3 Dec 2026, t793u): "allow me to select edges to push and pull". Approve
    - One number per mode: metres for a parallel slide, degrees for a hinge, none for a corner. When at the boundary, only the "At boundary" pill shows, inside the site, never together with the delta or angle.
    - After Confirm every corner has a square; only the active corners are at full opacity, the others are dim until hovered.
    - The neighbouring lot does not light up mid-drag (parcel hover is locked for the gesture).
-9. Limits. Ground edges only: no top-face or height pull, no chamfer, no 3D box sketch (B2 and C stay out of scope). No undo beyond Escape during a pull and Redraw. Holes in the parcel are ignored by the clamp. Setbacks are a guide. An edge hidden behind the mass can still be picked. At a very steep pitch near the horizon a small mouse move is a large ground move. A pull on an edge whose neighbours are nearly parallel to it is refused. A corner or hinge edit can leave unequal, non-orthogonal edges; nothing re-snaps them, and Undo snap is cleared after a real move.
+9. Limits. Ground edges only: no top-face or height pull, no chamfer, no chamfer stroke (C stays out of scope). No undo beyond Escape during a pull and Redraw. Holes in the parcel are ignored by the clamp. Setbacks are a guide. An edge hidden behind the mass can still be picked. At a very steep pitch near the horizon a small mouse move is a large ground move. A pull on an edge whose neighbours are nearly parallel to it is refused. A corner or hinge edit can leave unequal, non-orthogonal edges; nothing re-snaps them, and Undo snap is cleared after a real move.
 
 ## iPad (web app, Pencil first)
 Kelvin (25 Dec 2026) wants Parti usable on iPad, with interaction like Planimetric (planimetric.app), but higher-level design and more editability. Kelvin chose a web app, Pencil first, over an App Store or native app.
@@ -128,7 +128,7 @@ Kelvin (25 Dec 2026) wants Parti usable on iPad, with interaction like Planimetr
 6. Mouse and Rhino navigation are unchanged.
 7. Limits. Tested with simulated touch and Pencil in Chromium only, not yet on a real iPad. Pencil squeeze, double-tap and pressure are not used. There is no way to switch the snap off by touch (Alt on desktop). The panel layout is not adapted to iPad yet.
 
-### Loop to building (draft PR, not merged)
+### Loop to building (merged to main 25 Dec 2026, PR #13, squash 00350ba)
 Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and the whole building appearing like the example ... Make sure it best represents the 3d sketch".
 1. Freehand is the mode that opens. Lifting the pen, finger or mouse makes the building at once; it rises out of the ground in about a third of a second (not with reduced motion). Closing a polyline does the same. There is no Confirm button. Where older sections say "after Confirm", read "once the building is made".
 2. The loop is cleaned up in screen pixels, not metres, because a wobble of a few pixels in the tilted view can be metres on the ground. Overshoots and small gaps at the ends are closed, hand-rounded corners become one sharp corner, and each wall is the best-fit line through what was drawn. Angled walls and cut corners stay. The squaring from Draft A still follows, with Undo snap.
@@ -137,11 +137,17 @@ Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and th
 5. A small toolbar beside the building has storeys up and down, and Redraw. It hides during a pull.
 6. Limits. One building per lot. A small notch or a chamfer about the size of a hand-rounded corner is read as a plain corner. Editing a curve moves one short wall at a time.
 
-### Next iPad slices (proposed, not built)
-2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Drafts B2 and C.
+### 3D sketch (draft PR, not merged; replaces Draft B2, the 3D box sketch)
+Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not just a plan sketch".
+1. "3D sketch" is a third drawing mode. Draw the building in the tilted view: roof lines, upright edges and the walls at the ground, in any order. Strokes stay on screen. Freehand is still the mode that opens.
+2. When the pen rests, Parti reads the lines and shows the building under them. The panel says what it read: a height, a flat outline, or that it can't read the lines yet. Nothing is built until Build is pressed.
+3. How it reads: the camera is known, so closed shapes in the strokes are tried as roof and as base over a range of heights, and the building whose edges best match the strokes wins. No AI, no network. Hidden back edges and missing ground lines are allowed.
+4. The drawn height becomes whole storeys near 3 m, with the floor height set to match. A flat outline has no height, so Parti says so and uses the usual default.
+5. The view holds still while strokes are on screen, because they only make sense from that angle. Undo and redo work a stroke at a time. Undo after Build or Cancel brings the strokes and their view back.
+6. Limits. One footprint, one height, a flat roof: no pitched roofs, step-backs or wings of different heights yet. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
 
-## Draft B2: 3D box sketch (next, not built)
-Not built. No implementation, ideas only. Kelvin's perspective box idea: pen-draw a box directly in the tilted 3D view, Parti recognises it as a box, the mass conforms to it (footprint plus height), and Parti asks the user when it is unsure.
+### Next iPad slices (proposed, not built)
+2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Draft C.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

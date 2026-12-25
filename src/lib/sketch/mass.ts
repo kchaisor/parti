@@ -5,6 +5,8 @@ export interface Suggestions {
   storeys: number;
   floorHeightM: number;
   trim: boolean;
+  /** The height was drawn in a 3D sketch, not assumed. */
+  drawn?: boolean;
   edited: { storeys: boolean; floorHeightM: boolean };
 }
 
