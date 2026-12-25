@@ -59,6 +59,9 @@ export const MASS_COLOURS = {
   toneB: '#BCC3CB',
 };
 
+/** The block picked for a height change, one tint per storey tone. */
+export const MASS_SELECTED_COLOURS = { toneA: '#A9CBF2', toneB: '#8DB8EA' };
+
 export const MASS_STYLE = {
   opacity: 0.9,
   verticalGradient: true,

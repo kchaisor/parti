@@ -3,6 +3,7 @@ import { findBuildingType } from './buildingTypes';
 import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
+import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
@@ -31,6 +32,11 @@ export type SketchState =
       selectedEdge?: number;
       selectedVertex?: number;
       pull?: EdgePull;
+      /** Set once the building is split into blocks. suggestions.storeys is then the tallest block. */
+      split?: Split;
+      selectedBlock?: string;
+      /** Lines drawn now cut the building. */
+      splitting?: boolean;
     };
 
 interface PullBase {
@@ -67,6 +73,12 @@ export type SketchAction =
   | { type: 'buildForm' }
   | { type: 'cancel' }
   | { type: 'setStoreys'; value: number }
+  | { type: 'stepStoreys'; by: 1 | -1 }
+  | { type: 'startSplit' }
+  | { type: 'endSplit' }
+  | { type: 'addCuts'; cuts: NewCut[] }
+  | { type: 'selectBlock'; path: string | null }
+  | { type: 'joinBlocks' }
   | { type: 'setFloorHeight'; value: number }
   | { type: 'setTrim'; trim: boolean }
   | { type: 'confirm' }
@@ -93,6 +105,18 @@ function withoutPull(s: Closed): Closed {
 
 function withoutSelection(s: Closed): Closed {
   const { selectedEdge: _edge, selectedVertex: _vertex, ...rest } = withoutPull(s);
+  return rest;
+}
+
+/** Stores new block heights, keeping suggestions.storeys at the tallest. */
+function withSplit(s: Closed, split: Split, edited = true): Closed {
+  const storeys = maxStoreys(blocksOf(s.ring, split));
+  const suggestions = { ...s.suggestions, storeys, edited: { ...s.suggestions.edited, storeys: edited || s.suggestions.edited.storeys } };
+  return { ...s, split, suggestions };
+}
+
+function withoutSplitting(s: Closed): Closed {
+  const { splitting: _splitting, ...rest } = s;
   return rest;
 }
 
@@ -209,9 +233,38 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
     case 'setStoreys':
+      if (state.kind === 'closed' && isSplit(state.split) && validStoreys(action.value)) {
+        return withSplit(state, mapStoreys(state.split, () => action.value, state.selectedBlock));
+      }
       return state.kind === 'closed' && validStoreys(action.value)
         ? { ...state, suggestions: { ...state.suggestions, storeys: action.value, edited: { ...state.suggestions.edited, storeys: true } } }
         : state;
+    case 'stepStoreys': {
+      if (state.kind !== 'closed') return state;
+      const step = (n: number) => Math.max(1, n + action.by);
+      if (isSplit(state.split)) return withSplit(state, mapStoreys(state.split, step, state.selectedBlock));
+      return sketchReducer(state, { type: 'setStoreys', value: step(state.suggestions.storeys) });
+    }
+    case 'startSplit':
+      return isEditable(state) && !state.pull ? { ...withoutSelection(state), splitting: true } : state;
+    case 'endSplit':
+      return state.kind === 'closed' && state.splitting ? withoutSplitting(state) : state;
+    case 'addCuts': {
+      if (!isEditable(state) || !action.cuts.length) return state;
+      const split = action.cuts.reduce<Split>(addCut, state.split ?? { storeys: state.suggestions.storeys });
+      const { selectedBlock: _block, ...rest } = state;
+      return { ...rest, split };
+    }
+    case 'selectBlock': {
+      if (!isEditable(state) || !isSplit(state.split) || state.pull) return state;
+      const { selectedBlock: _block, ...rest } = withoutSplitting(withoutSelection(state));
+      return action.path === null ? rest : { ...rest, selectedBlock: action.path };
+    }
+    case 'joinBlocks': {
+      if (!isEditable(state) || !state.split) return state;
+      const { split: _split, selectedBlock: _block, ...rest } = state;
+      return rest;
+    }
     case 'setFloorHeight':
       return state.kind === 'closed' && validFloorHeight(action.value)
         ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } } }

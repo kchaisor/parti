@@ -1,0 +1,98 @@
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import { blockAt, blocksOf, cutsFromLine, visibleCuts, type BlockView, type NewCut, type Split } from '../lib/sketch/blocks';
+import type { SketchState } from '../lib/sketch/state';
+import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
+import { mapCamera } from './mapCamera';
+import { isPlanPitch } from './mass';
+
+export const BLOCK_CUTS_TESTID = 'block-cuts';
+const SVG = 'http://www.w3.org/2000/svg';
+
+interface Px {
+  x: number;
+  y: number;
+}
+type Closed = Extract<SketchState, { kind: 'closed' }>;
+
+const overlays = new WeakMap<MapLibreMap, { svg: SVGSVGElement; cuts: SVGPathElement; preview: SVGPathElement; drawn: SVGPathElement }>();
+
+const splitOf = (s: Closed): Split => s.split ?? { storeys: s.suggestions.storeys };
+
+function blockView(map: MapLibreMap, s: Closed): BlockView | null {
+  const view = mapCamera(map);
+  return view && { cam: view.cam, ...view.local, floorHeightM: s.suggestions.floorHeightM, flat: isPlanPitch(map.getPitch()) };
+}
+
+/** The block at this pixel, or null off the building. */
+export function pickBlock(map: MapLibreMap, s: Closed, at: Px): string | null {
+  const view = blockView(map, s);
+  return view && blockAt(blocksOf(s.ring, splitOf(s)), at, view);
+}
+
+/** The cuts a line drawn between two pixels would make. */
+export function cutsBetween(map: MapLibreMap, s: Closed, from: Px, to: Px): NewCut[] {
+  const view = blockView(map, s);
+  return view ? cutsFromLine(blocksOf(s.ring, splitOf(s)), from, to, view) : [];
+}
+
+function overlayFor(map: MapLibreMap) {
+  const made = overlays.get(map);
+  if (made) return made;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.dataset.testid = BLOCK_CUTS_TESTID;
+  Object.assign(svg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' });
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke-linecap', 'round');
+  const path = (colour: string, width: number, dash = '') => {
+    const el = document.createElementNS(SVG, 'path');
+    el.setAttribute('stroke', colour);
+    el.setAttribute('stroke-width', String(width));
+    if (dash) el.setAttribute('stroke-dasharray', dash);
+    svg.append(el);
+    return el;
+  };
+  const overlay = {
+    svg,
+    cuts: path(SKETCH_COLOURS.confirmedLine, SKETCH_STYLE.lineWidth),
+    drawn: path(SKETCH_COLOURS.line, 1.5, '4 5'),
+    preview: path(SKETCH_COLOURS.line, 3),
+  };
+  overlays.set(map, overlay);
+  map.getContainer().querySelector('.maplibregl-canvas-container')?.after(svg);
+  return overlay;
+}
+
+const pathOf = (lines: Px[][]) => lines.map((l) => `M${l.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}`).join('');
+
+/** Draws the lines between blocks on the roofs. */
+export function syncBlockCuts(map: MapLibreMap, s: SketchState): void {
+  const view = s.kind === 'closed' && s.split ? blockView(map, s) : null;
+  if (s.kind !== 'closed' || !s.split || !view) {
+    overlays.get(map)?.cuts.setAttribute('d', '');
+    return;
+  }
+  overlayFor(map).cuts.setAttribute('d', pathOf(visibleCuts(s.ring, s.split, view)));
+}
+
+/** While a cut is being drawn: the drawn line, and the cuts it would make. */
+export function showCutPreview(map: MapLibreMap, s: Closed, line: [Px, Px] | null): void {
+  const { preview, drawn } = overlayFor(map);
+  const view = line && blockView(map, s);
+  if (!line || !view) {
+    preview.setAttribute('d', '');
+    drawn.setAttribute('d', '');
+    return;
+  }
+  drawn.setAttribute('d', pathOf([line]));
+  const blocks = blocksOf(s.ring, splitOf(s));
+  const lines = cutsFromLine(blocks, line[0], line[1], view).map(({ path, cut }) => {
+    const storeys = blocks.find((b) => b.path === path)?.storeys ?? 0;
+    return cut.map((p) => view.cam.project([...view.project(p), view.flat ? 0 : storeys * view.floorHeightM]));
+  });
+  preview.setAttribute('d', pathOf(lines));
+}
+
+export function removeBlockOverlay(map: MapLibreMap): void {
+  overlays.get(map)?.svg.remove();
+  overlays.delete(map);
+}

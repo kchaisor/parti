@@ -23,6 +23,8 @@ const sketchFiles = [
   join(SRC, 'map', 'massRise.ts'),
   join(SRC, 'map', 'inkOverlay.ts'),
   join(SRC, 'map', 'formReading.ts'),
+  join(SRC, 'map', 'mapCamera.ts'),
+  join(SRC, 'map', 'blockOverlay.ts'),
   join(SRC, 'SketchPanel.tsx'),
 ];
 

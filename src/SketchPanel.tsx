@@ -3,11 +3,13 @@ import type { Footprint } from './lib/sketch/clip';
 import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
+import { isSplit } from './lib/sketch/blocks';
+import type { BuiltBlock } from './useSketch';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
-import { MEASURE_BASIS_COPY, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
+import { MEASURE_BASIS_COPY, blockName, dimsView, flagSummary, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
 import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
@@ -16,6 +18,7 @@ interface Props {
   dispatch: Dispatch<SketchAction>;
   measure: Measure | null;
   footprint: Footprint | null;
+  blocks?: BuiltBlock[] | null;
   zones: string[] | null;
   frame: StreetEdge | null;
   notesOpen: boolean;
@@ -42,7 +45,7 @@ const MODE_HELP: Record<DrawMode, string> = {
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
 
-export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, zones, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -164,7 +167,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
             )}
           </div>
           {measure && <OutlineMeasure state={state} measure={measure} zones={zones} frame={frame} notesOpen={notesOpen} />}
-          <Suggestions state={state} footprint={footprint} dispatch={dispatch} notesOpen={notesOpen} />
+          <Suggestions state={state} footprint={footprint} blocks={blocks} dispatch={dispatch} notesOpen={notesOpen} />
         </>
       )}
 
@@ -342,16 +345,35 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
   );
 }
 
-function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
+function Suggestions({ state, footprint, blocks, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; blocks: BuiltBlock[] | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
   const showNotes = !notesCollapsed(state, notesOpen);
-  const { storeys, floorHeightM, trim, edited } = state.suggestions;
+  const { storeys: tallest, floorHeightM, trim, edited } = state.suggestions;
+  const split = isSplit(state.split) ? (blocks ?? []) : null;
+  const chosen = split?.findIndex((b) => b.path === state.selectedBlock) ?? -1;
+  const storeys = split?.[chosen]?.storeys ?? tallest;
+  const areaOf = (b: BuiltBlock) => (b.footprint.kind === 'ok' ? b.footprint.areaM2 : 0);
   const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : state.suggestions.drawn ? 'from your sketch' : 'guess, edit me');
   return (
     <div className="suggest" data-testid="suggestions">
       <h3>Suggestions</h3>
       {showNotes && <p className="muted">Starting guesses, not planning rules or Victorian figures.</p>}
+      {split && (
+        <div className="blocks" role="group" aria-label="Blocks" data-testid="blocks">
+          {split.map((b, i) => (
+            <button key={b.path} type="button" aria-pressed={i === chosen} onClick={() => dispatch({ type: 'selectBlock', path: i === chosen ? null : b.path })}>
+              <span>{blockName(i)}</span>
+              <span>
+                {b.storeys} {b.storeys === 1 ? 'storey' : 'storeys'} · {m2(areaOf(b))}
+              </span>
+            </button>
+          ))}
+          {chosen < 0 && <p className="muted">Tap a block, here or on the building, to change its height.</p>}
+        </div>
+      )}
+      {(!split || chosen >= 0) && (
       <NumberField
-        label="Storeys"
+        key={state.selectedBlock}
+        label={split ? `${blockName(chosen)} storeys` : 'Storeys'}
         testId="storeys"
         value={storeys}
         valid={validStoreys}
@@ -360,6 +382,7 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
         sourceHint={sourceHint(edited.storeys)}
         onValid={(value) => dispatch({ type: 'setStoreys', value })}
       />
+      )}
       <NumberField
         label="Floor-to-floor (m)"
         testId="floor-height"
@@ -401,12 +424,12 @@ function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed;
               <dd data-testid="footprint-area">{m2(footprint.areaM2)}</dd>
             </div>
             <div>
-              <dt>Height</dt>
-              <dd data-testid="total-height">{m1(totalHeightM(storeys, floorHeightM))}</dd>
+              <dt>{split ? 'Tallest' : 'Height'}</dt>
+              <dd data-testid="total-height">{m1(totalHeightM(tallest, floorHeightM))}</dd>
             </div>
             <div>
               <dt>GFA</dt>
-              <dd data-testid="gfa">{m2(gfaM2(footprint.areaM2, storeys))}</dd>
+              <dd data-testid="gfa">{m2(split ? split.reduce((sum, b) => sum + gfaM2(areaOf(b), b.storeys), 0) : gfaM2(footprint.areaM2, storeys))}</dd>
             </div>
           </dl>
           {showNotes && <p className="muted">GFA is footprint area × storeys, a rough guide with no allowance for walls, cores or voids.</p>}
