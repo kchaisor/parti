@@ -21,13 +21,14 @@ An architect (then builders) picks a Victorian parcel on a map, sketches a build
 - Three drawing modes: polyline and freehand draw the ground outline; 3D sketch draws the building itself in the tilted view (see iPad).
   1. Polyline: click-to-click, CAD-like, live width and length. Reliable path.
   2. Freehand: loose stroke, immediately simplified to that same outline, then the same live dims, setback flag and pen-up suggestions.
-- While drawing: instant distance to the boundary, plus an indicative Clause 55/57 setback flag labelled as a guide, not survey-grade. Vicmap Property accuracy is about 0.1–25 m.
+- While drawing: instant distance to the boundary, plus an indicative setback check labelled as a guide (see Housing standards), not survey-grade. Vicmap Property accuracy is about 0.1–25 m.
 - On pen-up: recommend width and length, an offset if too close, single vs double loaded, and storeys. The mass appears as soon as the outline is finished, with storeys marked as a guess to edit, and undo is the way back (Kelvin, 25 Dec 2026; this replaces the Confirm step). AI proposes and does not decide. No mid-stroke cloud AI.
 - Export to Rhino.
 
 ### Data and legal
 - Vicmap Property, Vicmap Planning (zone and overlay codes only), Vicmap Address. CC BY 4.0. Credit the State of Victoria in the product.
 - Scheme numbers belong in Kelvin's own rules table, with links to https://planning-schemes.app.planning.vic.gov.au/
+- Kelvin's rules table is `src/lib/sketch/standards.ts` (see Housing standards).
 - Do not copy ordinance text into the app without advice. Do not scrape the VicPlan PDF report.
 - Any floor-plate depth hint must cite NSW ADG 2E 12–18 m or be labelled a guess. Do not invent a Victorian number.
 - When an external endpoint fails, abort or fall back. Never invent data. Surface the failure.
@@ -137,7 +138,7 @@ Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and th
 5. A small toolbar beside the building has storeys up and down, and Redraw. It hides during a pull.
 6. Limits. One building per lot. A small notch or a chamfer about the size of a hand-rounded corner is read as a plain corner. Editing a curve moves one short wall at a time.
 
-### 3D sketch (draft PR, not merged; replaces Draft B2, the 3D box sketch)
+### 3D sketch (merged to main 25 Dec 2026, PR #14, squash 64b4722; replaces Draft B2, the 3D box sketch)
 Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not just a plan sketch".
 1. "3D sketch" is a third drawing mode. Draw the building in the tilted view: roof lines, upright edges and the walls at the ground, in any order. Strokes stay on screen. Freehand is still the mode that opens.
 2. When the pen rests, Parti reads the lines and shows the building under them. The panel says what it read: a height, a flat outline, or that it can't read the lines yet. Nothing is built until Build is pressed.
@@ -148,6 +149,16 @@ Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not jus
 
 ### Next iPad slices (proposed, not built)
 2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, split a mass, several masses on a lot. 5. Draft C.
+
+## Housing standards (draft PR, not merged)
+Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the best plan/volume size at least the minimum requirements ... we would use this as a standard in the app". Research, with sources: https://claude.ai/artifact/G3cfrtewnGuiF5vbN1RX7e
+1. Three building types: Multi-storey apartment, Townhouses, House. Each starts at a guessed number of storeys (4, 2, 2).
+2. Parti picks the code from type, storeys, zone and lot size: Clause 54 or Building Regulations Part 5 (house), 55 (up to 3 storeys), 57 (4 to 6), 58, the BADS standards (7 or more, or commercial-type zones).
+3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
+4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
+5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
+6. Limits. It reports and never changes the drawing. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
+7. Open (asked 25 Dec): only report, offer a one-tap Fit, or fit automatically. A fit waits for the split-into-blocks work, because it changes how the form is stored. `checkStandards` already takes a list of blocks with their own heights.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

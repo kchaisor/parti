@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
+import { useStandards } from './useStandards';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
@@ -17,6 +18,7 @@ export function App() {
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -35,7 +37,7 @@ export function App() {
       el.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, [selection, sketch.state, sketch.measure, sketch.footprint, notesOpen]);
+  }, [selection, sketch.state, sketch.measure, sketch.footprint, standards, notesOpen]);
 
   return (
     <div className="app">
@@ -90,7 +92,7 @@ export function App() {
               dispatch={sketch.dispatch}
               measure={sketch.measure}
               footprint={sketch.footprint}
-              zones={zones}
+              standards={standards}
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}

@@ -24,6 +24,8 @@ const sketchFiles = [
   join(SRC, 'map', 'inkOverlay.ts'),
   join(SRC, 'map', 'formReading.ts'),
   join(SRC, 'SketchPanel.tsx'),
+  join(SRC, 'StandardsView.tsx'),
+  join(SRC, 'useStandards.ts'),
 ];
 
 const networkUses = (file: string) => networkUsesOf(readFileSync(file, 'utf8'), file);
