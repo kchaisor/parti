@@ -3,10 +3,11 @@ import { findBuildingType } from './buildingTypes';
 import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
+import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { rationalise, type SnapKind } from './rationalise';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 
-export type DrawMode = 'polyline' | 'freehand';
+export type DrawMode = 'polyline' | 'freehand' | 'form';
 
 export interface Snap {
   original: Position[];
@@ -17,7 +18,7 @@ export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
   | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean }
-  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; changingType?: boolean }
+  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; ink?: FormInk; changingType?: boolean }
   | {
       kind: 'closed';
       buildingType: string;
@@ -58,6 +59,12 @@ export type SketchAction =
   | { type: 'strokeMove'; point: Position }
   /** outline: the loop already cleaned up on screen. null means it was too small. Left out, the stroke is simplified on the ground. */
   | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean } | null }
+  /** 3D sketch: strokes stay on screen until the building they show is built. */
+  | { type: 'addStroke'; stroke: InkPoint[]; view: HeldView }
+  | { type: 'undoStroke' }
+  | { type: 'redoStroke' }
+  | { type: 'readForm'; form: DrawnForm | null }
+  | { type: 'buildForm' }
   | { type: 'cancel' }
   | { type: 'setStoreys'; value: number }
   | { type: 'setFloorHeight'; value: number }
@@ -94,6 +101,12 @@ const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i 
 const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { changingType: true } : {});
 
 export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
+
+/** Squares up a drawn ring. A drawn curve stays a curve: squaring it up would flatten it into facets. */
+export function squareUp(ring: Position[], curved: boolean): { ring: Position[]; snap?: Snap } {
+  const snapped = curved ? null : rationalise(ring);
+  return snapped?.changed && snapped.kind !== 'none' ? { ring: snapped.ring, snap: { original: ring, kind: snapped.kind } } : { ring };
+}
 
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
 
@@ -150,14 +163,12 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const drawn = outline === undefined ? simplifyStroke(state.points) : (outline?.ring ?? null);
       const simplified = drawn && polygonAreaM2(drawn) >= MIN_OUTLINE_AREA_M2 ? drawn : null;
       if (simplified) {
-        // A drawn curve stays a curve: squaring it up would flatten it into facets.
-        const snapped = outline?.curved ? null : rationalise(simplified);
-        const snap: Snap | undefined = snapped?.changed && snapped.kind !== 'none' ? { original: simplified, kind: snapped.kind } : undefined;
+        const { ring, snap } = squareUp(simplified, !!outline?.curved);
         return {
           kind: 'closed',
           buildingType: state.buildingType,
           mode: 'freehand',
-          ring: snap && snapped ? snapped.ring : simplified,
+          ring,
           suggestions: defaultSuggestions(),
           confirmed: false,
           ...(snap ? { snap } : {}),
@@ -165,6 +176,35 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
         };
       }
       return { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...pickerOf(state) };
+    }
+    case 'addStroke': {
+      if (state.kind === 'idle' && state.mode === 'form') {
+        const ink: FormInk = { strokes: [action.stroke], undone: [], view: action.view, reading: true, form: null };
+        return { kind: 'drawing', buildingType: state.buildingType, mode: 'form', points: [], ink, ...pickerOf(state) };
+      }
+      if (state.kind !== 'drawing' || !state.ink) return state;
+      const { ink } = state;
+      const view = ink.strokes.length ? ink.view : action.view;
+      return { ...state, ink: { ...ink, view, strokes: [...ink.strokes, action.stroke], undone: [], reading: true } };
+    }
+    case 'undoStroke': {
+      if (state.kind !== 'drawing' || !state.ink?.strokes.length) return state;
+      const { ink } = state;
+      const strokes = ink.strokes.slice(0, -1);
+      const left = strokes.length > 0;
+      return { ...state, ink: { ...ink, strokes, undone: [ink.strokes[ink.strokes.length - 1], ...ink.undone], reading: left, form: left ? ink.form : null } };
+    }
+    case 'redoStroke': {
+      if (state.kind !== 'drawing' || !state.ink?.undone.length) return state;
+      const { ink } = state;
+      return { ...state, ink: { ...ink, strokes: [...ink.strokes, ink.undone[0]], undone: ink.undone.slice(1), reading: true } };
+    }
+    case 'readForm':
+      return state.kind === 'drawing' && state.ink?.reading ? { ...state, ink: { ...state.ink, reading: false, form: action.form } } : state;
+    case 'buildForm': {
+      if (state.kind !== 'drawing' || !state.ink?.form || state.ink.reading) return state;
+      const { ring, heightM, snap } = state.ink.form;
+      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
     }
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;

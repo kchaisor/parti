@@ -167,6 +167,8 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .tools button:disabled { color: #8A939E; cursor: not-allowed; }
 .tools.history { left: 50%; bottom: 84px; transform: translateX(-50%); }
 .tools.history button + button { border-left: 1px solid var(--line); }
+.tools.history button.build { font-weight: 600; }
+.tools.history button.build:not(:disabled) { background: var(--accent); color: #fff; }
 .tools.beside { left: 0; top: 0; flex-direction: column; }
 .tools.beside button:first-child, .tools.beside button[data-testid='storey-down'] { font-size: 20px; }
 .tools.beside button[data-testid='toolbar-redraw'] { border-top: 1px solid var(--line); }

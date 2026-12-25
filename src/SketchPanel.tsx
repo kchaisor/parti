@@ -3,6 +3,7 @@ import type { Footprint } from './lib/sketch/clip';
 import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
+import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import { PLANNING_SCHEMES_URL } from './lib/planningLinks';
 import { assessSetback } from './lib/sketch/rules';
@@ -27,10 +28,19 @@ interface Props {
 const MODES: { id: DrawMode; label: string }[] = [
   { id: 'polyline', label: 'Polyline' },
   { id: 'freehand', label: 'Freehand' },
+  { id: 'form', label: '3D sketch' },
 ];
 
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
+
+const MODE_LABEL: Record<DrawMode, string> = { polyline: 'polyline', freehand: 'freehand', form: '3D sketch' };
+
+const MODE_HELP: Record<DrawMode, string> = {
+  polyline: 'Tap or click corners on the lot. Tap the first point or press Close outline to make the building. Esc cancels.',
+  freehand: 'Draw a rough loop around the building. It appears in 3D when you lift.',
+  form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
+};
 
 export function SketchPanel({ state, dispatch, measure, footprint, zones, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
@@ -99,9 +109,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
             ))}
           </div>
           <p className="muted">
-            {state.mode === 'polyline'
-              ? 'Tap or click corners on the lot. Tap the first point or press Close outline to make the building. Esc cancels.'
-              : 'Draw a rough loop around the building. It appears in 3D when you lift.'}
+            {MODE_HELP[state.mode]}
           </p>
           {state.notice && <p className="error">{state.notice}</p>}
         </>
@@ -109,8 +117,18 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
 
       {state.kind === 'drawing' && (
         <>
-          <h3>Drawing ({state.mode})</h3>
+          <h3>Drawing ({MODE_LABEL[state.mode]})</h3>
+          {state.ink && (
+            <p className="muted" data-testid="form-status" aria-live="polite">
+              {formStatus(state.ink)}
+            </p>
+          )}
           <div className="row">
+            {state.ink && (
+              <button type="button" className="primary" data-testid="build-form" disabled={!state.ink.form || state.ink.reading} onClick={() => dispatch({ type: 'buildForm' })}>
+                Build
+              </button>
+            )}
             {state.mode === 'polyline' && (
               <>
                 <button type="button" data-testid="undo" title="Undo last point (Backspace)" onClick={() => dispatch({ type: 'undoVertex' })}>
@@ -132,7 +150,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, zones, frame,
       {state.kind === 'closed' && (
         <>
           <div className="outline-head">
-            <h3>Outline ({state.mode})</h3>
+            <h3>Outline ({MODE_LABEL[state.mode]})</h3>
             {state.snap && (
               <p className="snap-line">
                 <span data-testid="snap-note">{snapNote(state.snap.kind)}</span>
@@ -327,7 +345,7 @@ function NumberField({ label, testId, value, valid, step, hint, sourceHint, onVa
 function Suggestions({ state, footprint, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
   const showNotes = !notesCollapsed(state, notesOpen);
   const { storeys, floorHeightM, trim, edited } = state.suggestions;
-  const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : 'guess, edit me');
+  const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : state.suggestions.drawn ? 'from your sketch' : 'guess, edit me');
   return (
     <div className="suggest" data-testid="suggestions">
       <h3>Suggestions</h3>
