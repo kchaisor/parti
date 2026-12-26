@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Map as MapLibreMap, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
-import { geometryBounds, type Bounds, type PolygonGeometry } from './lib/geo';
+import { geometryBounds, type Bounds, type PolygonGeometry, type Position } from './lib/geo';
 import { ParcelStore, type LotsNear } from './lib/parcelStore';
 import { fetchParcelTile } from './lib/net/parcels';
 import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
@@ -32,7 +32,14 @@ export interface Selection {
   geometry: PolygonGeometry;
   neighbours: PolygonGeometry[];
   lookup: Lookup;
+  /** Where the lot was clicked. */
+  at: Position;
+  /** True for a saved lot that Vicmap Property no longer has. */
+  gone?: boolean;
 }
+
+/** What it takes to select a lot, without waiting for its parcels to load. */
+export type LotToOpen = Pick<Selection, 'pfi' | 'geometry' | 'at'>;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -44,6 +51,8 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
   const [mapError, setMapError] = useState<string | null>(null);
   const clearRef = useRef<() => void>(() => {});
   const retryRef = useRef<() => void>(() => {});
+  const openRef = useRef<(lot: LotToOpen, atOnce: boolean) => void>(() => {});
+  const openLot = useCallback((lot: LotToOpen, atOnce = false) => openRef.current(lot, atOnce), []);
   const storeRef = useRef<ParcelStore | null>(null);
   const lotsNear = useCallback((bounds: Bounds): LotsNear => storeRef.current?.near(bounds) ?? { lots: [], complete: false }, []);
 
@@ -73,7 +82,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     let selectedPfi: string | null = null;
     let selectedGeometry: PolygonGeometry | null = null;
     let selectedNeighbours: PolygonGeometry[] = [];
-    let lastClick: { lng: number; lat: number } | null = null;
+    let lastClick: Position | null = null;
     let moveTimer: number | undefined;
 
     let drawnCount = 0;
@@ -85,6 +94,15 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       if (selectedPfi) {
         map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
         const pfi = selectedPfi;
+        // A saved lot opens with the shape it was saved with. Once Vicmap has loaded, its shape wins.
+        const loaded = store.get(pfi)?.geometry;
+        if (loaded && loaded !== selectedGeometry) {
+          const changed = JSON.stringify(loaded) !== JSON.stringify(selectedGeometry);
+          selectedGeometry = loaded;
+          if (changed) setSelection((cur) => (cur && cur.pfi === pfi ? { ...cur, geometry: loaded } : cur));
+        }
+        const gone = !loaded && !!selectedGeometry && store.near(geometryBounds(selectedGeometry)).complete;
+        setSelection((cur) => (cur && cur.pfi === pfi && !!cur.gone !== gone ? { ...cur, gone } : cur));
         const neighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
         if (neighbours.length !== selectedNeighbours.length) {
           selectedNeighbours = neighbours;
@@ -130,17 +148,21 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
 
     const runLookup = (pfi: string) => {
       if (!lastClick || !selectedGeometry) return;
-      const geometry = selectedGeometry;
+      const at = lastClick;
+      const show = (lookup: Lookup) => {
+        const geometry = selectedGeometry;
+        if (geometry) setSelection((cur) => ({ pfi, geometry, neighbours: selectedNeighbours, lookup, at, gone: cur?.pfi === pfi && cur.gone }));
+      };
       lookupAbort.abort();
       lookupAbort = new AbortController();
       const signal = lookupAbort.signal;
-      setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'loading' } });
-      lookupPlanning(lastClick.lng, lastClick.lat, signal).then(
+      show({ state: 'loading' });
+      lookupPlanning(at[0], at[1], signal).then(
         (codes) => {
-          if (!signal.aborted) setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'done', codes } });
+          if (!signal.aborted) show({ state: 'done', codes });
         },
         (error: unknown) => {
-          if (!signal.aborted) setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'failed', message: message(error) } });
+          if (!signal.aborted) show({ state: 'failed', message: message(error) });
         },
       );
     };
@@ -155,6 +177,31 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       setSelection(null);
     };
 
+    const select = ({ pfi, geometry, at }: LotToOpen, atOnce = false) => {
+      deselect();
+      selectedPfi = pfi;
+      selectedGeometry = store.get(pfi)?.geometry ?? geometry;
+      selectedNeighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
+      lastClick = at;
+      map.setFeatureState({ source: PARCEL_SOURCE, id: pfi }, { selected: true });
+      const [w, s, e, n] = geometryBounds(selectedGeometry);
+      map.fitBounds(
+        [
+          [w, s],
+          [e, n],
+        ],
+        {
+          pitch: SELECT_PITCH,
+          padding: { top: 90, bottom: 90, left: 420, right: 90 },
+          maxZoom: 20,
+          duration: atOnce ? 0 : 2200,
+          essential: true,
+        },
+      );
+      runLookup(pfi);
+    };
+    openRef.current = select;
+
     map.on('load', () => {
       const kept = new Set(withoutPoi(withoutExtrusions(map.getStyle().layers)).map((l) => l.id));
       for (const layer of map.getStyle().layers) if (!kept.has(layer.id)) map.removeLayer(layer.id);
@@ -166,27 +213,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
         if (pfi === undefined) return;
         const parcel = store.get(String(pfi));
         if (!parcel) return;
-        deselect();
-        selectedPfi = String(pfi);
-        selectedGeometry = parcel.geometry;
-        selectedNeighbours = store.neighbours(selectedPfi, NEIGHBOUR_MARGIN_DEG);
-        lastClick = { lng: e.lngLat.lng, lat: e.lngLat.lat };
-        map.setFeatureState({ source: PARCEL_SOURCE, id: selectedPfi }, { selected: true });
-        const [w, s, ea, n] = geometryBounds(parcel.geometry);
-        map.fitBounds(
-          [
-            [w, s],
-            [ea, n],
-          ],
-          {
-            pitch: SELECT_PITCH,
-            padding: { top: 90, bottom: 90, left: 420, right: 90 },
-            maxZoom: 20,
-            duration: 2200,
-            essential: true,
-          },
-        );
-        runLookup(selectedPfi);
+        select({ pfi: String(pfi), geometry: parcel.geometry, at: [e.lngLat.lng, e.lngLat.lat] });
       });
       map.on('moveend', () => {
         window.clearTimeout(moveTimer);
@@ -230,5 +257,6 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     clearSelection: () => clearRef.current(),
     retryLookup: () => retryRef.current(),
     lotsNear,
+    openLot,
   };
 }

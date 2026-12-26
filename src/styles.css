@@ -285,3 +285,47 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sketch .ground legend { float: left; width: 100%; padding: 0; font-weight: 600; }
 .sketch .ground .uses { clear: both; display: flex; flex-wrap: wrap; column-gap: 12px; }
 .sketch .ground label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+
+/* Saved options, and the lots that have them. */
+.options { margin: 6px 0; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+.options-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.options-head h3 { margin: 0; font-size: 13px; }
+.options-head button.link { margin: -10px -8px -10px 0; }
+.panel .options button.option { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin-top: 4px; text-align: left; }
+.options button.option span:first-child { font-weight: 600; overflow-wrap: anywhere; }
+.options button.option span:last-child { flex: none; max-width: 60%; font-variant-numeric: tabular-nums; }
+.panel .options button.option[aria-pressed='true'] { border-color: var(--accent); background: #E8F1FC; }
+.options .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.options .row button { flex: 1 1 auto; min-height: 44px; margin: 0; }
+.options p { margin: 6px 0 0; }
+.saved-notice { margin: 6px 0 0; }
+.saved-notice button { min-height: 44px; margin: -12px 0; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.saved-lots { list-style: none; margin: 0; padding: 0; }
+.saved-lots li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.saved-lots li:first-child { border-top: 0; }
+.panel .saved-lots button { min-height: 44px; margin: 0; }
+.panel .saved-lots .saved-lot { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; padding: 4px; border: 0; text-align: left; }
+.saved-lots .saved-lot .axo { flex: none; width: 72px; height: 56px; }
+.saved-lots .saved-lot small { display: block; color: var(--muted); }
+.axo { display: block; width: 100%; }
+
+.compare { width: min(1240px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #fff; box-shadow: 0 8px 40px #0004; overflow: auto; }
+.compare::backdrop { background: #1b243066; }
+.compare button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; }
+.compare button:disabled { color: #5d6b7a; background: #EEF1F4; cursor: default; }
+.compare .saved-notice button { border: 0; background: none; color: var(--accent); }
+.compare-head { display: flex; align-items: center; justify-content: space-between; }
+.compare-head h2 { margin: 0; font-size: 18px; }
+/* The rows line up across the columns, so each figure can be read straight across. */
+.compare-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); grid-template-rows: auto auto repeat(10, auto) auto; gap: 0 12px; margin: 12px 0; overflow-x: auto; }
+.compare-columns section { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.compare-columns section[data-showing='true'] { border-color: var(--accent); }
+.compare-columns dl { display: grid; grid-row: span 10; grid-template-rows: subgrid; margin: 0; }
+.compare-columns dl div { padding: 6px 0; border-top: 1px solid var(--line); }
+.compare-columns dt { font-size: 12px; color: var(--muted); }
+.compare-columns dd { margin: 0; font-variant-numeric: tabular-nums; }
+.compare-columns .name, .compare-columns input { width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid transparent; border-radius: 4px; font: 600 15px/42px system-ui, sans-serif; color: var(--ink); }
+.compare-columns input { border-color: var(--line); }
+.compare-columns .axo { margin: 8px 0; }
+.compare-columns .row { display: flex; gap: 8px; grid-row: -2; padding-top: 8px; border-top: 1px solid var(--line); }
+.compare-columns .row button:first-child { flex: 1 1 auto; }

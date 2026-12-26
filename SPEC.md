@@ -198,7 +198,7 @@ Kelvin (25 Dec 2026) chose "Show it, with one-tap Fit": nothing is reshaped unti
 5. It clears what misses and leaves "Check by hand" items alone. The result is checked again before it is offered, and Parti says so when nothing usable (3.3 m deep or more) would be left.
 6. Limits. It never moves a building sideways or makes it bigger to fill the allowance. It can't bring an outline back inside a lot with an inward corner. A block that lies wholly inside a setback is removed.
 
-## Apartments in the massing (draft PR, not merged)
+## Apartments in the massing (merged to main 26 Dec 2026, PR #19, squash f59c818)
 Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each apartment has a proper usable foot print. Show if it's double loaded or single loaded with lift core and fire stairs", and "Make sure the data is shown on the side bar".
 1. Every Multi-storey apartment building is broken into apartments as soon as it is made, on every floor. The building itself is never reshaped. "Show in building" turns the drawing off.
 2. Each wing gets a corridor. From 12.5 m deep it is double loaded (homes both sides), from 7 m single loaded, below that Parti says it is too narrow. An L is two wings that share the corner.
@@ -225,6 +225,16 @@ Kelvin (25 Dec 2026): "add ability to add other building programs for ground flo
 4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
 5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
 6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
+
+## Save and compare options (draft PR, not merged)
+Kelvin (26 Dec 2026) said "Do all 6" to a list that included "Save and compare options: keep versions of a scheme and see them side by side".
+1. The building on each lot is kept on the device as it is worked on. Reloading the page opens the same lot with the same building. Undo history is not kept.
+2. "Save as an option", in the side bar, keeps a version: Option A, B and so on. After more changes, Update replaces it or "Save as new option" adds another. Tapping an option puts it on the lot, and undo brings back what was there.
+3. Compare shows every option side by side, drawn at one scale from one side, with height, footprint, GFA, apartments, mix, ground floor, net area, lifts and stairs, and the housing standards. Unsaved work has its own column. Options are renamed, opened and deleted there. A delete can be undone until something else is done.
+4. "Saved designs" lists the lots with a design when no lot is open. A lot is named by its address if it was found by address search, or by its PFI. "Clear and return to plan" is now "Close and return to plan", because the building is kept.
+5. Only the design is saved, never a result. Numbers and checks are worked out again each time, so they follow the current rules. The zone is looked up again. The lot opens with its saved shape until Vicmap loads, then uses Vicmap's, and Parti says so if Vicmap no longer has the lot.
+6. For anyone adding to what a building holds: `src/lib/sketch/savedBuilding.ts` won't compile until it has a check for the new field. Make new fields optional, so older saved designs still open; a test holds one from 26 Dec 2026 to prove it. A design that can't be read is reported and left alone, not deleted.
+7. Limits. Saved in one browser on one device: no account, no syncing, no file to share. Safari can delete a site's saved data after 7 days of use without a visit. Options belong to one lot, so two lots can't be compared. After Redraw, the old building is kept until a new one is drawn.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

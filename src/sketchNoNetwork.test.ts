@@ -31,6 +31,11 @@ const sketchFiles = [
   join(SRC, 'SunCard.tsx'),
   join(SRC, 'StandardsView.tsx'),
   join(SRC, 'useStandards.ts'),
+  join(SRC, 'useSavedDesigns.ts'),
+  join(SRC, 'AxoView.tsx'),
+  join(SRC, 'OptionsView.tsx'),
+  join(SRC, 'CompareView.tsx'),
+  join(SRC, 'SavedLotsView.tsx'),
 ];
 
 const networkUses = (file: string) => networkUsesOf(readFileSync(file, 'utf8'), file);

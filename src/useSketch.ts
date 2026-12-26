@@ -9,6 +9,7 @@ import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } fro
 import type { SketchState } from './lib/sketch/state';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
+import type { SavedBuilding } from './lib/sketch/savedBuilding';
 import { blocksOf, type Block } from './lib/sketch/blocks';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
@@ -36,6 +37,10 @@ const MIN_CUT_PX = 12;
 /** A block with its footprint on the lot, after any trim. */
 export interface BuiltBlock extends Block {
   footprint: Footprint;
+}
+
+export function builtBlocks({ ring, split, suggestions }: SavedBuilding, geometry: PolygonGeometry | null): BuiltBlock[] {
+  return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
 }
 
 export const isSketching = (s: SketchState) => s.kind === 'idle' || s.kind === 'drawing';
@@ -72,9 +77,7 @@ export function useSketch(
   lockRef.current = locksParcelSelection(state);
 
   const blocks: BuiltBlock[] | null = useMemo(() => {
-    if (state.kind !== 'closed') return null;
-    const { ring, split, suggestions } = state;
-    return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
+    return state.kind === 'closed' ? builtBlocks(state, geometry) : null;
   }, [state, geometry]);
 
   const streetDeg = useMemo(() => (geometry ? streetFacingDeg(geometry, neighbours) : null), [geometry, neighbours]);
@@ -479,5 +482,5 @@ export function useSketch(
     return () => finishRise(map);
   }, [mapRef, mapReady, justDrawn]);
 
-  return { state, dispatch, measure, footprint, blocks, apartments, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
+  return { state, settled: design.settled, dispatch, measure, footprint, blocks, apartments, frame, streetDeg, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

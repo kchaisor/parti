@@ -11,9 +11,10 @@ type State =
 
 interface Props {
   mapRef: { current: MapLibreMap | null };
+  onPick?: (hit: AddressHit) => void;
 }
 
-export function AddressSearch({ mapRef }: Props) {
+export function AddressSearch({ mapRef, onPick }: Props) {
   const [text, setText] = useState('');
   const [result, setResult] = useState<State>({ state: 'idle' });
   const abort = useRef<AbortController | null>(null);
@@ -50,6 +51,7 @@ export function AddressSearch({ mapRef }: Props) {
     picked.current = hit.label;
     setText(hit.label);
     setResult({ state: 'idle' });
+    onPick?.(hit);
     mapRef.current?.flyTo({ center: [hit.lng, hit.lat], zoom: 18, pitch: 0, bearing: 0, essential: true });
   };
 

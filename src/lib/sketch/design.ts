@@ -1,3 +1,4 @@
+import { buildingOnly } from './savedBuilding';
 import { initialSketch, sketchReducer, type SketchAction, type SketchState } from './state';
 
 /** The sketch plus its undo history. Finishing an outline makes the building at once; undo is the way back. */
@@ -32,10 +33,7 @@ function sameDesign(a: SketchState, b: SketchState): boolean {
 
 /** What to keep of a state in history: the design, not the selection or an open picker. */
 function forHistory(s: SketchState): SketchState {
-  if (s.kind === 'closed') {
-    const { selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, ...rest } = s;
-    return rest;
-  }
+  if (s.kind === 'closed') return buildingOnly(s);
   if (s.kind === 'idle') return { kind: 'idle', buildingType: s.buildingType, mode: s.mode };
   return s;
 }

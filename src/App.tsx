@@ -7,19 +7,27 @@ import { useStandards } from './useStandards';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
+import { CompareView } from './CompareView';
+import { OptionsView } from './OptionsView';
+import { SavedLotsView } from './SavedLotsView';
+import { useSavedDesigns } from './useSavedDesigns';
 import { SunCard } from './SunCard';
 import { useSun } from './useSun';
 import { useParcelMap } from './useParcelMap';
 import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 import type { PolygonGeometry } from './lib/geo';
+import type { AddressHit } from './lib/net/address';
 
 const NO_NEIGHBOURS: PolygonGeometry[] = [];
 
 export function App() {
   const container = useRef<HTMLDivElement>(null);
   const selectionLocked = useRef(false);
-  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, lotsNear } = useParcelMap(container, selectionLocked);
+  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, lotsNear, openLot } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const [searched, setSearched] = useState<AddressHit | null>(null);
+  const designs = useSavedDesigns(mapReady, selection, openLot, sketch.state, sketch.settled, sketch.dispatch, searched);
+  const [comparing, setComparing] = useState(false);
   const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, selection?.geometry ?? null, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
   const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
@@ -41,14 +49,14 @@ export function App() {
       el.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen]);
+  }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen, designs.options, designs.notice]);
 
   return (
     <div className="app">
       <div ref={container} className="map" />
       <header className="topbar">
         <h1>Parti</h1>
-        <AddressSearch mapRef={mapRef} />
+        <AddressSearch mapRef={mapRef} onPick={setSearched} />
       </header>
 
       <div className="status" role="status">
@@ -59,6 +67,7 @@ export function App() {
         {mapError && <span className="error"> {mapError}</span>}
       </div>
 
+      {mapReady && !selection && <SavedLotsView designs={designs} />}
       {selection && (
         <aside className="panel" aria-label="Selected parcel">
           <div className="panel-head">
@@ -90,6 +99,8 @@ export function App() {
                 </dd>
               </dl>
             )}
+            {selection.gone && <p className="error">Vicmap Property no longer has this lot, so its saved shape is shown.</p>}
+            <OptionsView designs={designs} geometry={selection.geometry} onCompare={() => setComparing(true)} />
             {!notesCollapsed(sketch.state, notesOpen) && <CodesNote />}
             <SketchPanel
               state={sketch.state}
@@ -114,13 +125,20 @@ export function App() {
                 </button>
               )}
               <button type="button" onClick={clearSelection}>
-                Clear and return to plan
+                Close and return to plan
               </button>
             </div>
           </div>
         </aside>
       )}
 
+      {selection && comparing && (
+        <CompareView
+          designs={designs}
+          site={{ geometry: selection.geometry, neighbours: selection.neighbours, zones, frame: sketch.frame, streetDeg: sketch.streetDeg }}
+          onClose={() => setComparing(false)}
+        />
+      )}
       {sun && <SunCard sun={sun} />}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}

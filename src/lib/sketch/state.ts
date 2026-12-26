@@ -6,6 +6,7 @@ import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
 import type { FittedForm } from './fitStandards';
+import type { SavedBuilding } from './savedBuilding';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { localProjector } from './projection';
 import { rationalise, type SnapKind } from './rationalise';
@@ -44,6 +45,8 @@ export type SketchState =
       entrances?: Position[];
       /** What the bottom of an apartment building is for. Left out, it is apartments. */
       groundUse?: GroundUse;
+      /** The saved option this building was opened from or last saved as. */
+      option?: string;
       /** Lines drawn now cut the building. */
       splitting?: boolean;
     };
@@ -100,7 +103,9 @@ export type SketchAction =
   | { type: 'pullCancel' }
   | { type: 'applyFit'; form: FittedForm }
   | { type: 'setEntrances'; entrances: Position[] }
-  | { type: 'setGroundUse'; use: GroundUse };
+  | { type: 'setGroundUse'; use: GroundUse }
+  | { type: 'openDesign'; design: SavedBuilding }
+  | { type: 'setOption'; id: string | null };
 
 export const initialSketch: SketchState = { kind: 'none' };
 
@@ -365,6 +370,13 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return isEditable(state) && !state.pull && action.entrances.length ? { ...state, entrances: action.entrances } : state;
     case 'setGroundUse':
       return isEditable(state) && !state.pull && action.use !== (state.groundUse ?? 'apartments') ? { ...state, groundUse: action.use } : state;
+    case 'openDesign':
+      return state.kind === 'none' ? state : action.design;
+    case 'setOption': {
+      if (state.kind !== 'closed') return state;
+      const { option: _option, ...rest } = state;
+      return action.id === null ? rest : { ...rest, option: action.id };
+    }
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }
