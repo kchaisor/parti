@@ -212,7 +212,8 @@ export function mainAngleDeg(ring: Position[]): number {
   return (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
 }
 
-const quarter = (deg: number) => ((((deg + 45) % 90) + 90) % 90) - 45;
+/** The turn to the nearest quarter turn, -45 to 45 degrees. */
+export const quarter = (deg: number) => ((((deg + 45) % 90) + 90) % 90) - 45;
 
 /** Whole degrees, or lined up with a boundary or another building when within a few degrees of that. */
 function lineUp(start: Position[], wantDeg: number, parcel: PolygonGeometry | null, others: Position[][]): number {

@@ -172,7 +172,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
             <h3>Outline ({MODE_LABEL[state.mode]})</h3>
             {state.snap && (
               <p className="snap-line">
-                <span data-testid="snap-note">{snapNote(state.snap.kind)}</span>
+                <span data-testid="snap-note">{snapNote(state.snap)}</span>
                 <span className="snap-sep" aria-hidden="true">
                   ·
                 </span>
