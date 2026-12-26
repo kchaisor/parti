@@ -13,6 +13,7 @@ import {
   liftsFor,
   type GroundUse,
   type HomeKind,
+  type HomeSize,
   type PremisesKind,
   type Program,
   type UnitSize,
@@ -32,6 +33,21 @@ export interface Home {
   /** Outside wall it has for windows. */
   windowWallM: number;
   label: Position;
+  /** Which of the floor's rows it is in, and where along it. */
+  row: number;
+  a0: number;
+  a1: number;
+  /** Locked, merged or resized by hand. */
+  kept: boolean;
+}
+/** The homes on one side of a corridor. */
+export interface Row {
+  /** Whether one home can take exactly this stretch. */
+  fits: (a0: number, a1: number) => boolean;
+  /** How far along the row a point on the map is. */
+  along: (p: Position) => number;
+  /** A point on the map this far along the row, half way out from the corridor. */
+  at: (a: number) => Position;
 }
 /** A shop or townhouse at the bottom of the building, with its own door to the outside. */
 export interface Premises {
@@ -63,6 +79,7 @@ export interface FloorPlan {
   use: GroundUse;
   /** Apartments. */
   homes: Home[];
+  rows: Row[];
   /** Shops or townhouses, each counted once however many floors it has. */
   premises: Premises[];
   corridors: Position[][];
@@ -101,6 +118,8 @@ export type ApartmentPlan =
       corridors: CorridorGrip[];
       /** Where one more stair would shorten the walks most. */
       nextStair: Position | null;
+      /** Homes held by hand that no longer fit anywhere, so Parti laid them out again. */
+      dropped: number;
     } | { kind: 'none'; reason: string };
 
 export const NOT_SQUARE = 'Parti can only lay out apartments where the walls are close to square. This outline has curved or angled walls.';
@@ -115,6 +134,7 @@ const PIN_STEP_M = 0.5;
 /** A bedroom fits behind a stair from this depth. */
 const MIN_ROOM_M = 3;
 const MIN_DOOR_WALL_M = 1.2;
+const SAME_SPOT_M = 0.02;
 /** How much of a home can sit where it has no window wall in front of it. */
 const MAX_DARK_SHARE = 0.25;
 const MAX_OVERSIZE = 1.6;
@@ -181,7 +201,22 @@ export interface Slice {
   /** Homes can't run across the start of this slice. */
   breaks: boolean;
 }
+/** Slices i to j - 1, held as one home. */
+interface Held {
+  i: number;
+  j: number;
+  kind: HomeKind;
+  id: number;
+}
+/** A stretch of a row to hold as one home. */
+interface Stretch {
+  a0: number;
+  a1: number;
+  id: number;
+}
 export interface Unit {
+  /** Which of the person's kept homes it is. */
+  held?: number;
   kind: UnitKind;
   slices: Slice[];
 }
@@ -255,13 +290,13 @@ function stripsOf(plate: FloorPlate, level: number, corridors: Corridor[]): { st
 export const coreRect = (c: Core): Rect => rectOf(c.strip.axis, c.a0, c.a1, ...(c.strip.side > 0 ? [c.strip.line, c.strip.line + c.depth] : [c.strip.line - c.depth, c.strip.line]) as [number, number]);
 const onStrip = (c: Core, k: Corridor, side: 1 | -1) => c.strip.axis === k.axis && c.strip.side === side && Math.abs(c.strip.line - lineOf(k, side)) < 0.01;
 
-function slicesOf(strip: Strip, corridor: Corridor, cores: Core[], { maxDepthM }: Program): Slice[] {
+function slicesOf(strip: Strip, corridor: Corridor, cores: Core[], { maxDepthM }: Program, extra: number[] = []): Slice[] {
   const line = lineOf(corridor, strip.side);
   const slices: Slice[] = [];
   for (const bay of strip.bays) {
     const [c0, c1] = strip.side > 0 ? [line, line + bay.depth] : [line - bay.depth, line];
     const inWay = cores.filter((c) => overlap(coreRect(c), rectOf(corridor.axis, bay.a0, bay.a1, c0, c1)) > EPS);
-    const cuts = sorted([bay.a0, bay.a1, ...inWay.flatMap((c) => {
+    const cuts = sorted([bay.a0, bay.a1, ...extra, ...inWay.flatMap((c) => {
       const r = coreRect(c);
       return corridor.axis === 0 ? [r.x0, r.x1] : [r.y0, r.y1];
     })].filter((a) => a >= bay.a0 - EPS && a <= bay.a1 + EPS));
@@ -317,15 +352,23 @@ function bestKind({ sizes, kindCost = plainCost }: Program, area: number, wall: 
 }
 
 /** Cuts a strip into homes, wasting as little floor as it can. */
-function fillStrip(slices: Slice[], program: Program): Filled {
+function fillStrip(slices: Slice[], program: Program, held: Held[] = []): Filled {
   const { sizes, door: doorTo } = program;
   const n = slices.length;
   const cost = new Array<number>(n + 1).fill(Infinity);
-  const from = new Array<{ i: number; kind: UnitKind | null }>(n + 1);
+  const from = new Array<{ i: number; kind: UnitKind | null; held?: number }>(n + 1);
   cost[0] = 0;
+  const endsAt = new Map(held.map((h) => [h.j, h]));
+  const inside = slices.map((_, i) => held.some((h) => i >= h.i && i < h.j));
   const biggest = Math.max(...sizes.map((h) => h.idealM2)) * MAX_OVERSIZE;
   for (let j = 1; j <= n; j++) {
     const last = slices[j - 1];
+    const hold = endsAt.get(j);
+    if (hold) {
+      cost[j] = cost[hold.i];
+      from[j] = { i: hold.i, kind: hold.kind, held: hold.id };
+    }
+    if (inside[j - 1]) continue;
     // Nobody misses the leftover beside a stair with no window.
     cost[j] = cost[j - 1] + (last.blocked ? 0 : COST.spare * sliceArea(last));
     from[j] = { i: j - 1, kind: null };
@@ -333,7 +376,7 @@ function fillStrip(slices: Slice[], program: Program): Filled {
     let inDoor = false;
     for (let i = j - 1; i >= 0; i--) {
       const s = slices[i];
-      if (s.blocked) break;
+      if (s.blocked || inside[i]) break;
       area += sliceArea(s);
       if (area > biggest) break;
       if (s.lit) wall += s.a1 - s.a0;
@@ -356,9 +399,9 @@ function fillStrip(slices: Slice[], program: Program): Filled {
   const units: Unit[] = [];
   const spare: Slice[][] = [];
   for (let j = n; j > 0; j = from[j].i) {
-    const { i, kind } = from[j];
+    const { i, kind, held: id } = from[j];
     const part = slices.slice(i, j);
-    if (kind) units.push({ kind, slices: part });
+    if (kind) units.push({ kind, slices: part, ...(id === undefined ? {} : { held: id }) });
     else if (!part[0].blocked || part[0].shutIn) {
       const next = spare[spare.length - 1];
       if (next && Math.abs(next[0].a0 - part[0].a1) < EPS && next[0].outer === part[0].outer && next[0].inner === part[0].inner) next.unshift(...part);
@@ -366,6 +409,48 @@ function fillStrip(slices: Slice[], program: Program): Filled {
     }
   }
   return { units, spare, cost: cost[n] };
+}
+
+/** The slices from a0 to a1 if one home of any kind can take exactly those, however big it comes out. */
+function stretchOf(slices: Slice[], sizes: readonly UnitSize[], a0: number, a1: number): Omit<Held, 'id'> | null {
+  const i = slices.findIndex((s) => Math.abs(s.a0 - a0) <= SAME_SPOT_M);
+  const j = slices.findIndex((s) => Math.abs(s.a1 - a1) <= SAME_SPOT_M) + 1;
+  if (i < 0 || j <= i) return null;
+  const part = slices.slice(i, j);
+  if (part.some((s, n) => s.blocked || (n > 0 && s.breaks))) return null;
+  const area = part.reduce((sum, s) => sum + sliceArea(s), 0);
+  const total = (of: (s: Slice) => boolean) => part.reduce((sum, s) => sum + (of(s) ? s.a1 - s.a0 : 0), 0);
+  const dark = part.reduce((sum, s) => sum + (s.lit ? 0 : sliceArea(s)), 0);
+  const doorRuns = part.filter((s, n) => s.door && !part[n - 1]?.door).length;
+  if (doorRuns !== 1 || total((s) => s.door) < MIN_DOOR_WALL_M || dark > MAX_DARK_SHARE * area) return null;
+  const kind = biggestKind(sizes, area, total((s) => s.lit) + part[0].startWall + part[part.length - 1].endWall);
+  return kind ? { i, j, kind } : null;
+}
+const biggestKind = (sizes: readonly UnitSize[], area: number, wall: number) => sizes.filter((h): h is HomeSize => isHome(h.kind) && h.minM2 <= area + EPS && h.windowWallM <= wall + EPS).pop()?.kind;
+
+/** Lays out one row, holding the stretches the person has fixed. */
+function fillRow(strip: Strip, corridor: Corridor, cores: Core[], program: Program, stretches: Stretch[] = []): Filled {
+  const slices = slicesOf(strip, corridor, cores, program, stretches.flatMap((s) => [s.a0, s.a1]));
+  const held: Held[] = [];
+  for (const { a0, a1, id } of stretches) {
+    // A home already held stays, even if the smallest sizes have gone up since.
+    const found = stretchOf(slices, program.sizes, a0, a1) ?? stretchOf(slices, HOME_SIZES, a0, a1);
+    if (found && !held.some((h) => h.i < found.j && h.j > found.i)) held.push({ ...found, id });
+  }
+  return fillStrip(slices, program, held);
+}
+
+/** Which of the kept homes are in this row, and where. */
+function stretchesIn(strip: Strip, corridor: Corridor, kept: [Metres, Metres][]): Stretch[] {
+  const line = lineOf(corridor, strip.side);
+  return kept.flatMap(([p, q], id) => {
+    const inRow = (m: Metres) => {
+      const out = (m[1 - corridor.axis] - line) * strip.side;
+      return strip.bays.some((b) => m[corridor.axis] >= b.a0 - SAME_SPOT_M && m[corridor.axis] <= b.a1 + SAME_SPOT_M && out > 0 && out < b.depth);
+    };
+    const [a0, a1] = [Math.min(p[corridor.axis], q[corridor.axis]), Math.max(p[corridor.axis], q[corridor.axis])];
+    return inRow(p) && inRow(q) && a1 - a0 > 1 ? [{ a0, a1, id }] : [];
+  });
 }
 
 /** Walking distances along the corridors. */
@@ -459,7 +544,7 @@ function nearestCorridor(corridors: Corridor[], [x, y]: Metres): Corridor {
 }
 
 /** Places the stairs and lifts for one joined-up set of corridors, trying positions and keeping the one that wastes least. */
-function solveGroup(plate: FloorPlate, here: Level, below: Level[], strips: Strip[], members: Set<number>, fixed: Core[], floorHeightM: number, tallest: number, homes: Program, pins: Pin[], lowest: boolean): Group {
+function solveGroup(plate: FloorPlate, here: Level, below: Level[], strips: Strip[], members: Set<number>, fixed: Core[], floorHeightM: number, tallest: number, homes: Program, pins: Pin[], lowest: boolean, stretches: Map<Strip, Stretch[]>): Group {
   const { corridors, level } = here;
   const { distance } = walker(corridors);
   const mine = strips.filter((s) => members.has(s.corridor));
@@ -473,7 +558,7 @@ function solveGroup(plate: FloorPlate, here: Level, below: Level[], strips: Stri
       const k = corridors[s.corridor];
       const key = `${i}|${cores.filter((c) => fixed.includes(c) || onStrip(c, k, s.side)).map((c) => `${c.a0.toFixed(2)},${c.a1.toFixed(2)}`).join('|')}`;
       let f = memo.get(key);
-      if (!f) memo.set(key, (f = fillStrip(slicesOf(s, k, cores, homes), homes)));
+      if (!f) memo.set(key, (f = fillRow(s, k, cores, homes, stretches.get(s))));
       return f;
     });
   const failures = (cores: Core[], filled: Filled[]) => {
@@ -508,8 +593,11 @@ function solveGroup(plate: FloorPlate, here: Level, below: Level[], strips: Stri
         for (const a of [b.a0, b.a1 - width, b.a1, b.a0 - width]) starts.add(a);
         for (let a = b.a0 + step; a < b.a1; a += step) starts.add(a);
       }
+      const taken = stretches.get(s) ?? [];
+      for (const t of taken) for (const a of [t.a0 - width, t.a1]) starts.add(a);
       return [...starts].flatMap((a0): Core[] => {
         const a1 = a0 + width;
+        if (taken.some((t) => t.a0 < a1 - SAME_SPOT_M && t.a1 > a0 + SAME_SPOT_M)) return [];
         if (a0 < k.a0 - EPS || a1 > k.a1 + EPS) return [];
         const under = bays.filter((b) => b.a1 > a0 + EPS && b.a0 < a1 - EPS);
         if (under.reduce((sum, b) => sum + Math.min(b.a1, a1) - Math.max(b.a0, a0), 0) < width - EPS) return [];
@@ -666,10 +754,12 @@ interface DrawnFloor {
 }
 
 /** Puts one floor's plan back on the map, with walls where they were drawn. */
-function drawFloor(plate: FloorPlate, { use, program: { sizes }, from, to, corridors, left, filled, cores, lobbies, escapes }: DrawnFloor): FloorPlan {
+function drawFloor(plate: FloorPlate, { use, program, from, to, corridors, left, filled, cores, lobbies, escapes }: DrawnFloor): FloorPlan {
   const toMap = (ring: Metres[]) => ring.map((p) => plate.toMap(plate.toDrawn(p)));
   const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(ring.map(plate.toDrawn)));
+  const { sizes } = program;
   const homes: Home[] = [];
+  const rows: Row[] = [];
   const premises: Premises[] = [];
   const spare: FloorPlan['spare'] = [];
   const addSpare = (ring: Metres[]) => {
@@ -680,12 +770,19 @@ function drawFloor(plate: FloorPlate, { use, program: { sizes }, from, to, corri
   const used = new Map<string, number>();
   for (const [strip, f] of filled) {
     const k = corridors[strip.corridor];
+    const row = rows.length;
+    const depth = Math.min(...strip.bays.map((b) => b.depth));
+    rows.push({
+      fits: (a0, a1) => stretchOf(slicesOf(strip, k, [...cores, ...lobbies.filter((l) => onStrip(l, k, strip.side))], program, [a0, a1]), program.sizes, a0, a1) !== null,
+      along: (p) => plate.fromMap(p)[k.axis],
+      at: (a) => plate.toMap(pointOf(k.axis, a, lineOf(k, strip.side) + (strip.side * depth) / 2)),
+    });
     for (const u of f.units) {
       const ring = sliceRing(u.slices, k, strip.side);
       const areaM2 = drawnArea(ring);
       const wall = u.slices.reduce((sum, s) => sum + (s.lit ? s.a1 - s.a0 : 0), u.slices[0].startWall + u.slices[u.slices.length - 1].endWall);
       // Leaning walls can take a little floor, so the size is read again from the walls as drawn.
-      const kind = areaM2 >= sizes.find((h) => h.kind === u.kind)!.minM2 * 0.98 ? u.kind : sizes.filter((h) => h.minM2 <= areaM2 && h.windowWallM <= wall).pop()?.kind;
+      const kind = u.held !== undefined || areaM2 >= sizes.find((h) => h.kind === u.kind)!.minM2 * 0.98 ? u.kind : sizes.filter((h) => h.minM2 <= areaM2 && h.windowWallM <= wall).pop()?.kind;
       if (!kind) {
         addSpare(ring);
         continue;
@@ -696,7 +793,7 @@ function drawFloor(plate: FloorPlate, { use, program: { sizes }, from, to, corri
       const deepest = open[Math.floor(open.length / 2)];
       const centre = pointOf(k.axis, (a0 + a1) / 2, lineOf(k, strip.side) + (strip.side * (deepest.inner + deepest.outer)) / 2);
       const label = plate.toMap(centre);
-      if (isHome(kind)) homes.push({ kind, ring: toMap(ring), areaM2, windowWallM: wall, label });
+      if (isHome(kind)) homes.push({ kind, ring: toMap(ring), areaM2, windowWallM: wall, label, row, a0: u.slices[0].a0, a1: u.slices[u.slices.length - 1].a1, kept: u.held !== undefined });
       else {
         const [first, last] = [u.slices[0], u.slices[u.slices.length - 1]];
         const ways = [u.slices.some((s) => s.lit) && pointOf(k.axis, 0, strip.side), first.startWall > 0 && pointOf(k.axis, -1, 0), last.endWall > 0 && pointOf(k.axis, 1, 0)];
@@ -716,6 +813,7 @@ function drawFloor(plate: FloorPlate, { use, program: { sizes }, from, to, corri
     to,
     use,
     homes,
+    rows,
     premises,
     corridors: corridors.map((k) => toMap(ringOf(corridorRect(k)))),
     cores: cores.map((core) => {
@@ -750,6 +848,7 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
   const wanted = (layout.corridors ?? []).map(plate.fromMap);
   const pins: Pin[] = (layout.cores ?? []).map((c) => ({ at: plate.fromMap(c.at), lift: c.lift, landed: false }));
   const homes: Program = { ...PROGRAMS.apartments, sizes: sizesFor(layout) };
+  const kept = (layout.kept ?? []).map(([p, q]): [Metres, Metres] => [plate.fromMap(p), plate.fromMap(q)]);
   const guide = corridorsOf(plate, 1);
   const levels: Level[] = [];
   for (const level of tops) levels.push({ level, corridors: corridorsOf(plate, level, guide, levels.flatMap((l) => l.corridors), wanted) });
@@ -760,6 +859,7 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
     const { level, corridors } = here;
     const { strips, left } = stripsOf(plate, level, corridors);
     const { joined } = walker(corridors);
+    const stretches = new Map(strips.map((s) => [s, stretchesIn(s, corridors[s.corridor], kept)]));
     const fixed = [...cores];
     const filled = new Map<Strip, Filled>();
     const checks: (() => number)[] = [];
@@ -771,7 +871,7 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
       if (seen.has(start)) return;
       const members = new Set(corridors.map((__, i) => i).filter((i) => joined(start, i)));
       members.forEach((m) => seen.add(m));
-      const solved = solveGroup(plate, here, levels.slice(index + 1), strips, members, fixed, floorHeightM, tops[0], homes, pins, index === levels.length - 1);
+      const solved = solveGroup(plate, here, levels.slice(index + 1), strips, members, fixed, floorHeightM, tops[0], homes, pins, index === levels.length - 1, stretches);
       const mine = strips.filter((s) => members.has(s.corridor));
       failed += solved.failed;
       const others = solved.failed - solved.check(solved.filled);
@@ -780,7 +880,7 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
       cores.push(...solved.cores);
       mine.forEach((s, i) => filled.set(s, solved.filled[i]));
     });
-    return { level, corridors, strips, left, filled, failed, checks, checkRow, cores: [...cores], from: (tops[index + 1] ?? 0) + 1 };
+    return { level, corridors, strips, left, filled, failed, checks, checkRow, stretches, cores: [...cores], from: (tops[index + 1] ?? 0) + 1 };
   });
 
   // With the stairs settled, the rows are filled again to come as close as they can to the mix asked for.
@@ -789,8 +889,8 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
   if (targets) {
     const rows = solvedLevels.flatMap((l) =>
       l.strips.map((strip): MixStrip & { filled: Map<Strip, Filled>; strip: Strip } => {
-        const slices = slicesOf(strip, l.corridors[strip.corridor], l.cores, homes);
-        return { strip, filled: l.filled, floors: l.level - l.from + 1, from: slices[0].a0, to: slices[slices.length - 1].a1, first: { filled: l.filled.get(strip)!, program: homes }, fill: (program) => fillStrip(slices, program), areaOf: sliceArea, fails: l.checkRow.get(strip)! };
+        const { bays } = strip;
+        return { strip, filled: l.filled, floors: l.level - l.from + 1, from: bays[0].a0, to: bays[bays.length - 1].a1, first: { filled: l.filled.get(strip)!, program: homes }, fill: (program) => fillRow(strip, l.corridors[strip.corridor], l.cores, program, l.stretches.get(strip)), areaOf: sliceArea, fails: l.checkRow.get(strip)! };
       }),
     );
     fitMix(rows, targets, homes, plainCost).forEach((way, i) => {
@@ -802,7 +902,7 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
 
   const floors: FloorPlan[] = [];
   let ground: GroundFloor | null = null;
-  solvedLevels.forEach(({ level, corridors, strips, left, filled, failed, cores: here, from }, index) => {
+  solvedLevels.forEach(({ level, corridors, strips, left, filled, failed, cores: here, from, stretches }, index) => {
     const drawn: DrawnFloor = { use: 'apartments', program: homes, from, to: level, corridors, left, filled, cores: here, lobbies: [], escapes: failed === 0 };
     floors.push(drawFloor(plate, drawn));
     if (index < levels.length - 1) return;
@@ -817,14 +917,14 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
           const k = corridors[s.corridor];
           const own = lobbies.filter((l) => onStrip(l, k, s.side));
           const program = use === 'apartments' ? (ways.get(s) ?? homes) : PROGRAMS[use];
-          return [s, own.length || use !== 'apartments' ? fillStrip(slicesOf(s, k, [...drawn.cores, ...own], program), program) : filled.get(s)!];
+          return [s, own.length || use !== 'apartments' ? fillRow(s, k, [...drawn.cores, ...own], program, use === 'apartments' ? stretches.get(s) : []) : filled.get(s)!];
         }));
         return drawFloor(plate, { ...drawn, use, program: use === 'apartments' ? homes : PROGRAMS[use], from: 1, to: use === 'townhouses' ? TOWNHOUSE_FLOORS : 1, filled: refilled, lobbies });
       },
     };
   });
   if (!floors.some((f) => f.homes.length)) return { kind: 'none', reason: 'No apartment fits here with a corridor, lift and stairs. Make the building longer or deeper.' };
-  return { kind: 'ok', floors: floors.reverse(), stairs: cores.length, lifts: cores.reduce((n, c) => n + c.lifts, 0), ground: ground!, cores: cores.map((c) => ({ at: plate.toMap(coreMiddle(c)), lift: c.lifts > 0 })), corridors: gripsOf(plate, solvedLevels), nextStair: nextStairOf(plate, solvedLevels) };
+  return { kind: 'ok', floors: floors.reverse(), stairs: cores.length, lifts: cores.reduce((n, c) => n + c.lifts, 0), ground: ground!, cores: cores.map((c) => ({ at: plate.toMap(coreMiddle(c)), lift: c.lifts > 0 })), corridors: gripsOf(plate, solvedLevels), nextStair: nextStairOf(plate, solvedLevels), dropped: kept.filter((_, id) => !solvedLevels.some((l) => [...l.filled.values()].some((f) => f.units.some((u) => u.held === id)))).length };
 }
 
 interface Laid {
