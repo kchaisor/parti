@@ -5,9 +5,14 @@ export const RISE_MS = 320;
 
 const running = new WeakMap<object, number>();
 
+/** How far each map's new building has risen, from 0 to 1. */
+const shares = new WeakMap<object, number>();
+export const riseShare = (map: object): number => shares.get(map) ?? 1;
+
 type RiseMap = Pick<MapLibreMap, 'getLayer' | 'setPaintProperty'>;
 
 function setRise(map: RiseMap, share: number): void {
+  shares.set(map, share);
   if (!map.getLayer(MASS_LAYER)) return;
   const scaled = (name: string): ExpressionSpecification => (share >= 1 ? ['get', name] : ['case', ['has', 'still'], ['get', name], ['*', ['get', name], share]]);
   map.setPaintProperty(MASS_LAYER, 'fill-extrusion-height', scaled('height'));

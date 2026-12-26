@@ -3,8 +3,11 @@ import type { Position } from '../lib/geo';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
 import { topOf, usualHeight, type FloorHeights } from '../lib/sketch/floors';
 import type { FloorPlan } from '../lib/sketch/apartments';
+import { comingThrough } from '../lib/sketch/roofCuts';
+import type { RoofPoint, RoofShape } from '../lib/sketch/roofs';
 import type { Tier } from '../lib/sketch/stepBacks';
 import { HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS, ROOF_COLOUR } from '../theme';
+import { addRoofLayer, setRoofs, type Point3, type RoofDrawing, type RoofLine } from './roofLayer';
 
 export const MASS_SOURCE = 'mass';
 export const MASS_LAYER = 'mass-extrusion';
@@ -84,6 +87,9 @@ export function attachMassView(map: MassViewMap): () => void {
   return () => map.off('pitch', sync);
 }
 
+/** Looking straight down shows the plan instead of the roofs. */
+const roofsHidden = (map: MapLibreMap) => () => isPlanPitch(map.getPitch());
+
 export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   if (!map.getSource(MASS_SOURCE)) map.addSource(MASS_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   if (!map.getSource(MASS_PLAN_SOURCE)) map.addSource(MASS_PLAN_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -112,15 +118,26 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
       'fill-extrusion-vertical-gradient': MASS_STYLE.verticalGradient,
     },
   });
+  addRoofLayer(map, roofsHidden(map));
+  // A tablet can take the graphics away from a page left in the background. MapLibre then brings back every layer but this one.
+  map.on?.('webglcontextrestored', () => {
+    const add = () => addRoofLayer(map, roofsHidden(map), map.getLayersOrder()[map.getLayersOrder().indexOf(MASS_LAYER) + 1]);
+    if (map.getLayer(MASS_LAYER)) add();
+    else map.once('style.load', add);
+  });
 }
 
 /** One tier of the building: its footprint pieces and the floors it has. */
 export interface MassPart {
   rings: Position[][];
+  /** The block it belongs to. */
+  path?: string;
   storeys: number;
   /** The lowest floor drawn. Left out, the ground floor. */
   from?: number;
   selected?: boolean;
+  /** Left out, the roof is flat. */
+  roof?: RoofShape;
 }
 
 function joinParts<F extends { properties: object }>(parts: MassPart[], collect: (part: MassPart) => { features: F[] }) {
@@ -140,28 +157,66 @@ export interface MassBuilding {
   heads?: Tier[];
   /** Stays at full height while a new building rises. */
   still?: boolean;
+  /** Roofs are drawn flat and without edges, for the split tool and a building still being drawn. */
+  bare?: boolean;
 }
 
 /** Only thick enough to cover the rooms below. It is drawn on top and not counted in any height. */
 const ROOF_SKIN_M = 0.1;
+const EDGE_PX = 1.25;
+const PICKED_PX = 3;
 
-/** A roof over every tier, and the stairs and lifts that rise through it. */
+/** A flat roof over every tier without a sloped one, and the stairs and lifts that rise through one. */
 export function roofCollection(parts: MassPart[], heights: FloorHeights, heads: Tier[] = []): { type: 'FeatureCollection'; features: RoomFeature[] } {
   const box = (ring: Position[], colour: string, base: number, height: number): RoomFeature => ({ type: 'Feature', properties: { colour, base, height }, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
   return {
     type: 'FeatureCollection',
     features: [
-      ...parts.flatMap((p) => p.rings.map((ring) => box(ring, p.selected ? MASS_SELECTED_COLOURS.toneA : ROOF_COLOUR, topOf(heights, p.storeys), topOf(heights, p.storeys) + ROOF_SKIN_M))),
-      ...heads.map((h) => box(h.ring, PLAN_COLOURS.core[0], topOf(heights, h.from - 1), topOf(heights, h.storeys))),
+      ...parts.flatMap((p) => (p.roof ? [] : p.rings).map((ring) => box(ring, p.selected ? MASS_SELECTED_COLOURS.toneA : ROOF_COLOUR, topOf(heights, p.storeys), topOf(heights, p.storeys) + ROOF_SKIN_M))),
+      ...heads.filter((h) => !roofUnder(parts, h)).map((h) => box(h.ring, PLAN_COLOURS.core[0], topOf(heights, h.from - 1), topOf(heights, h.storeys))),
     ],
   };
+}
+
+/** The sloped roof a stair or lift comes up through, if it isn't a flat one. */
+const roofUnder = (parts: MassPart[], head: Tier) => parts.find((p) => p.roof && p.path === head.path && p.storeys === head.from - 1)?.roof;
+
+/** The sloped roofs, and the edges of every roof, stair and lift. */
+export function roofDrawing({ parts, heights, heads = [], still }: MassBuilding): RoofDrawing {
+  const tall = Math.max(0, ...parts.flatMap((p) => (p.selected ? [p.storeys] : [])));
+  const sides = (ring: Position[], z: number, colour: string, widthPx: number) => ring.map((at, i): RoofLine => ({ ends: [{ at, z }, { at: ring[(i + 1) % ring.length], z }], colour, widthPx, still }));
+  const drawn = parts.map(({ rings, storeys, selected, roof }): RoofDrawing => {
+    const top = topOf(heights, storeys);
+    const up = (p: { at: Position; up: number }): Point3 => ({ at: p.at, z: top + p.up });
+    const picked = selected && storeys === tall ? rings.flatMap((ring) => sides(ring, top + ROOF_SKIN_M, PLAN_COLOURS.selected, PICKED_PX)) : [];
+    if (!roof) return { faces: [], lines: [...rings.flatMap((ring) => sides(ring, top + ROOF_SKIN_M, PLAN_COLOURS.line, EDGE_PX)), ...picked] };
+    const face = (colour: string) => (points: { at: Position; up: number }[]) => ({ points: points.map(up), colour, still });
+    return {
+      faces: [...roof.faces.map(face(selected ? MASS_SELECTED_COLOURS.toneA : ROOF_COLOUR)), ...roof.walls.map(face(MASS_COLOURS.toneA))],
+      lines: [...roof.lines.map(([a, b]): RoofLine => ({ ends: [up(a), up(b)], colour: PLAN_COLOURS.line, widthPx: EDGE_PX, still })), ...picked],
+    };
+  });
+  const cores = heads.map((h): RoofDrawing => {
+    const roof = roofUnder(parts, h);
+    if (!roof) return { faces: [], lines: sides(h.ring, topOf(heights, h.storeys), PLAN_COLOURS.line, EDGE_PX) };
+    const floor = topOf(heights, h.from - 1);
+    const up = (p: RoofPoint): Point3 => ({ at: p.at, z: floor + p.up });
+    const { lids, walls } = comingThrough(roof, h.ring, topOf(heights, h.storeys) - floor);
+    return {
+      faces: [...lids, ...walls].map((f) => ({ points: f.map(up), colour: PLAN_COLOURS.core[0], still })),
+      lines: walls.map(([, , a, b]) => ({ ends: [up(a), up(b)], colour: PLAN_COLOURS.line, widthPx: EDGE_PX, still })),
+    };
+  });
+  const all = [...drawn, ...cores];
+  return { faces: all.flatMap((d) => d.faces), lines: all.flatMap((d) => d.lines) };
 }
 
 /** Everything standing on the lot. Buildings made of apartments are cut off above `top` floors, and show their top floor when `roof` is off. */
 export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = Infinity, roof = true): void {
   const collect = (plain: (parts: MassPart[], heights: FloorHeights) => { features: { properties: object }[] }, roofs: boolean) => ({
     type: 'FeatureCollection',
-    features: buildings.flatMap(({ parts, heights, homes, heads, still }) => {
+    features: buildings.flatMap(({ parts: given, heights, homes, heads, still, bare }) => {
+      const parts = bare ? given.map(({ roof: _roof, ...p }) => p) : given;
       const built = homes ? apartmentCollection(homes, heights, top) : plain(parts, heights);
       const features = [...built.features, ...(roofs && (roof || !homes) ? roofCollection(parts, heights, heads).features : [])];
       return still ? features.map((f) => ({ ...f, properties: { ...f.properties, still: true } })) : features;
@@ -169,6 +224,8 @@ export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = I
   }) as Parameters<GeoJSONSource['setData']>[0];
   (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massParts, true));
   (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massPlanParts, false));
+  const roofs = buildings.filter((b) => (roof || !b.homes) && !b.bare).map(roofDrawing);
+  setRoofs(map, { faces: roofs.flatMap((r) => r.faces), lines: roofs.flatMap((r) => r.lines) });
 }
 
 interface RoomFeature {

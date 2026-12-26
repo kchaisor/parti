@@ -96,9 +96,9 @@ export function useSketch(
   else if (state.kind === 'closed' && !state.pull && !state.drag) homesView.current = { ...homesView.current, top: Infinity, roof: true };
   const { shown: homesShown, top, roof } = homesView.current;
   const planned: PlannedBuilding[] = useMemo(() => {
-    const rest = others.map((o) => ({ form: o.building, floors: homesShown ? o.floors : null, heads: o.heads }));
-    return state.kind === 'closed' ? [{ form: state, floors: homes, heads, selectedBlock: state.selectedBlock, picked: pickedRing }, ...rest] : rest;
-  }, [state, homes, heads, others, homesShown, pickedRing]);
+    const rest = others.map((o) => ({ form: o.building, floors: homesShown ? o.floors : null }));
+    return state.kind === 'closed' ? [{ form: state, floors: homes, selectedBlock: state.selectedBlock, picked: pickedRing }, ...rest] : rest;
+  }, [state, homes, others, homesShown, pickedRing]);
   const plannedRef = useRef(planned);
   plannedRef.current = planned;
   const topRef = useRef(top);
@@ -525,13 +525,13 @@ export function useSketch(
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const partsOf = (all: BuiltTier[], selected?: string) => all.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys, from: b.from, selected: b.path === selected }] : []));
+    const partsOf = (all: BuiltTier[], selected?: string) => all.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, path: b.path, storeys: b.storeys, from: b.from, selected: b.path === selected, roof: b.roof }] : []));
     const standing = others.map((o): MassBuilding => ({ parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
     if (preview) {
-      setMassData(map, [{ parts: [preview], heights: preview.floorHeightM }, ...standing], top, roof);
+      setMassData(map, [{ parts: [preview], heights: preview.floorHeightM, bare: true }, ...standing], top, roof);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
-      setMassData(map, [{ parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads }, ...standing], top, roof);
+      setMassData(map, [{ parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }, ...standing], top, roof);
     } else {
       setMassData(map, standing, top, roof);
     }

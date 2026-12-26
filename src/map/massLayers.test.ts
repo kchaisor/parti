@@ -60,14 +60,14 @@ describe('addMassLayers', () => {
     addMassLayers(map as never);
     expect(() => addMassLayers(map as never)).not.toThrow();
     expect(map.addSource).toHaveBeenCalledTimes(2);
-    expect(map.addLayer).toHaveBeenCalledTimes(2);
+    expect(map.addLayer).toHaveBeenCalledTimes(3);
   });
 
   it('recovers when the source exists but the layer does not', () => {
     const map = fakeMap();
     map.addSource(MASS_SOURCE, {});
     expect(() => addMassLayers(map as never)).not.toThrow();
-    expect(map.addLayer).toHaveBeenCalledTimes(2);
+    expect(map.addLayer).toHaveBeenCalledTimes(3);
   });
 
   it('uses its own ids, extrudes each block from its base to its height property', () => {

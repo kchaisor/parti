@@ -293,7 +293,18 @@ Kelvin (26 Dec 2026): "also top should be roof and the cores should protrude up"
 3. The raised cores count in the shadow and show in Compare. Height, GFA, setbacks and Fit leave them out.
 4. Clause 73.01 measures building height to "the roof or parapet at any point" and has no exemption for stairs and lifts (read 26 Dec 2026, VC330). So when the main roof meets the height limit but a core passes it, the height check says "Check by hand" instead of "Meets". Some local overlays do exempt them.
 5. How it works: `coreHeads` in `src/lib/sketch/coreHeads.ts` gives the raised part of each core as a tier whose storeys end part way up a floor. A core that ends under higher floors has none. Nothing is saved: whether the roof is on is only a view.
-6. Limits. Flat roofs only, with no parapet, plant or roof terrace. Stairs and lifts rise by the same amount. A building with no apartment layout (houses, townhouses, curves, a trimmed outline) has a roof but no cores. Tapping a raised core picks whatever is behind it.
+6. Limits. No parapet, plant or roof terrace. Stairs and lifts rise by the same amount. A building with no apartment layout (houses, townhouses, curves, a trimmed outline) has a roof but no cores. Tapping a raised core picks whatever is behind it.
+
+## Roof options (draft PR, not merged)
+Kelvin (26 Dec 2026): "I also want proper roof options, like faceted etc".
+1. The Roof box in the side bar sets the form: flat, skillion, gable, hip, sawtooth or faceted. With a block picked it changes that block, otherwise the whole building. Any building type can have one. New buildings start flat.
+2. Pitch can be typed, from 2 to 60 degrees. "Turn the roof" swings it a quarter turn. Hip roofs have nothing to turn.
+3. Guesses to edit: skillion 8, gable and hip 25, sawtooth and faceted 20 degrees. Sawtooth teeth are about 6 m and faceted folds about 9 m, both fixed.
+4. The ridge counts in the Height figure, the height check, Fit, the shadow and Compare, because Clause 73.01 measures to the roof "at any point". Side and rear setbacks are checked to the eaves. When a gable or other raised wall would need more, they say "Check by hand".
+5. Stairs and lifts still reach 2.7 m above the top floor. They show where they are higher than the roof and are hidden where they are not.
+6. Only the top of each block slopes. Step-back terraces stay flat, and so does an outline cut by Trim. A hip needs square walls or an outline with no inward corners; elsewhere it is drawn flat and the box says so.
+7. How it works: `roofs` in the sketch state is a list of rules, by block path, carried through moving, turning, cutting, joining and saving. `roofShape` in `src/lib/sketch/roofs.ts` gives the faces. `src/map/roofLayer.ts` draws them, and the edges of every roof, in the map's own 3D view, because MapLibre's building layer can only make flat tops.
+8. Limits. No eaves overhang, gutters or rooms in the roof, and floor area does not change. Blocks are roofed one by one, so ridges do not join across a cut. Tapping a ridge picks what is behind it. The split tool shows flat roofs while it is on.
 
 ## Site conditions (merged to main 26 Dec 2026, PR #20)
 Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, existing trees, easements and slope on the lot.

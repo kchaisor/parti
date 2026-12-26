@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ROOF_LAYER } from './roofLayer';
 import { addDrawingLayers } from './drawingLayers';
 import { MASS_LAYER } from './mass';
 import { EDGE_HIGHLIGHT_CASING_LAYER, EDGE_HIGHLIGHT_LAYER } from './pullEdge';
@@ -34,7 +35,8 @@ describe('addDrawingLayers', () => {
       expect(map.layers.indexOf(id)).toBeLessThan(mass);
     }
     for (const id of map.layers.filter((l) => l.startsWith('sketch-'))) expect(map.layers.indexOf(id)).toBeLessThan(mass);
-    expect(map.layers[map.layers.indexOf(MASS_LAYER) + 1]).toBe(EDGE_HIGHLIGHT_CASING_LAYER);
+    expect(map.layers[map.layers.indexOf(MASS_LAYER) + 1]).toBe(ROOF_LAYER);
+    expect(map.layers[map.layers.indexOf(ROOF_LAYER) + 1]).toBe(EDGE_HIGHLIGHT_CASING_LAYER);
   });
 
   it('draws the edge highlight above the mass, casing first, as the last two layers', () => {

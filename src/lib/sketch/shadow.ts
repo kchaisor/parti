@@ -6,6 +6,8 @@ import type { SunPosition } from './sun';
 export interface ShadowPart {
   rings: Position[][];
   heightM: number;
+  /** Sloped pieces of roof over it, each flat, convex and solid down to the ground. */
+  slopes?: { at: Position; heightM: number }[][];
 }
 
 /** Lower than this a shadow runs off across the suburb and says nothing useful. */
@@ -84,15 +86,20 @@ function mergeSpans(spans: Span[], v: number): Span[] {
 }
 
 function sweptRegion(parts: ShadowPart[], ax: Axes, lengthPerM: number): Region {
-  const swept = parts.flatMap(({ rings, heightM }) =>
-    rings.map((ring) => {
-      const walls = edgesOf(ring.map(ax.into));
-      const far = new Map(walls.map((e): [Edge, Edge] => [e, e.map(([v, u]): P => [v, u + heightM * lengthPerM]) as Edge]));
-      return { walls, far };
-    }),
-  );
-  const edges = swept.flatMap(({ walls, far }) => [...walls, ...far.values()]);
-  const spansAt = (v: number) => mergeSpans(swept.flatMap(({ walls, far }) => spansOf(walls, v).map(({ lo, hi }) => ({ lo, hi: far.get(hi)! }))), v);
+  const pieces = parts.flatMap(({ rings, heightM, slopes = [] }) => [...rings.map((ring) => ({ level: true, piece: ring.map((at) => ({ at, heightM })) })), ...slopes.map((piece) => ({ level: false, piece }))]);
+  const swept = pieces.map(({ level, piece }) => {
+    const points = piece.map(({ at }) => ax.into(at));
+    const thrown = points.map(([v, u], i): P => [v, u + piece[i].heightM * lengthPerM]);
+    const far = new Map(points.map((p, i): [Edge, Edge] => [[p, points[(i + 1) % points.length]], [thrown[i], thrown[(i + 1) % points.length]]]).filter(([[a, b]]) => Math.abs(a[0] - b[0]) > EPS));
+    return { walls: [...far.keys()], far, level };
+  });
+  // A sloped piece stands inside the walls already listed, and shares most of its edges with the next one.
+  const key = (e: Edge) => e.map((p) => p.map((n) => n.toFixed(5)).join()).sort().join(' ');
+  const thrown = new Map(swept.filter((s) => !s.level).flatMap(({ far }) => [...far.values()].map((e): [string, Edge] => [key(e), e])));
+  const edges = [...swept.filter((s) => s.level).flatMap(({ walls, far }) => [...walls, ...far.values()]), ...thrown.values()];
+  const spansAt = (v: number) => 
+    // A roof that falls away from the sun can throw its near edge further than its far one.
+    mergeSpans(swept.flatMap(({ walls, far, level }) => spansOf(walls, v).flatMap(({ lo, hi }) => (level ? [hi] : [hi, lo]).map((e) => ({ lo, hi: far.get(e)! })))), v);
   return { edges, breaks: breaksOf(edges), spansAt };
 }
 

@@ -9,13 +9,16 @@ import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import { heightsOf, topOf } from './lib/sketch/floors';
 import { buildingName } from './lib/sketch/panelCopy';
+import { comingThrough, partsIn } from './lib/sketch/roofCuts';
+import type { RoofPoint } from './lib/sketch/roofs';
 import { standardsSummary } from './lib/sketch/standardChecks';
 import { buildingsOf, type Building, type SavedDesign, type SketchState } from './lib/sketch/state';
+import type { Tier } from './lib/sketch/stepBacks';
 import type { ParcelEdge } from './lib/sketch/streetEdge';
 import { apartmentCollection, massParts, roofCollection } from './map/mass';
-import { MASS_COLOURS, ROOF_COLOUR } from './theme';
+import { MASS_COLOURS, PLAN_COLOURS, ROOF_COLOUR } from './theme';
 import type { SavedDesigns } from './useSavedDesigns';
-import { builtTiers, useOthers, type BuiltTier, type OtherOnSite } from './useOthers';
+import { builtBlocks, builtTiers, reachM, useOthers, type BuiltBlock, type BuiltTier, type OtherOnSite } from './useOthers';
 import { checkEach } from './useStandards';
 
 export interface Site {
@@ -27,21 +30,37 @@ export interface Site {
 
 const NO_NUMBER = '–';
 
-/** The same solids the map draws: apartments where they are laid out, plain storeys where not. */
-function standing(building: Building, tiers: BuiltTier[], floors: OtherOnSite['floors'], heads: OtherOnSite['heads'] = []): Standing {
+/** The same solids the map draws: apartments where they are laid out, plain storeys where not. Under a sloped roof each block stands on its own, because the roof can hide what is behind it. */
+function standing(building: Building, blocks: BuiltBlock[], tiers: BuiltTier[], floors: OtherOnSite['floors'], heads: OtherOnSite['heads'] = []): Standing[] {
   const heights = heightsOf(building);
   const solid = (f: { geometry: { coordinates: Position[][] }; properties: { base: number; height: number } }, colour: string): Solid => ({ ring: f.geometry.coordinates[0].slice(0, -1), base: f.properties.base, height: f.properties.height, colour });
-  const parts = tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, storeys: t.storeys, from: t.from }] : []));
+  const parts = tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, path: t.path, storeys: t.storeys, from: t.from, roof: t.roof }] : []));
   // Drawn before the floors above, so a taller block beside a roof still stands in front of it.
   const under = (s: Solid): Solid => (s.colour === ROOF_COLOUR ? { ...s, base: s.base - 0.02, height: s.base } : s);
+  const sloped = tiers.filter((t) => t.roof);
+  const beneath = (h: Tier) => sloped.find((t) => t.path === h.path && t.storeys === h.from - 1);
   const roofs = roofCollection(parts, heights, heads).features.map((f) => under(solid(f, f.properties.colour)));
-  if (floors) return { ring: building.ring, solids: [...roofs, ...apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour))] };
-  return { ring: building.ring, solids: [...roofs, ...massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA))] };
+  const rooms = floors ? apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour)) : massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA));
+  const solids = [...roofs, ...rooms];
+  if (!sloped.length) return [{ ring: building.ring, solids }];
+  return blocks.map((block): Standing => {
+    const top = sloped.find((t) => t.path === block.path);
+    const own = solids.flatMap((s) => partsIn(s.ring, block.ring).map((ring) => ({ ...s, ring })));
+    if (!top?.roof) return { ring: block.ring, solids: own };
+    const { roof, storeys } = top;
+    const from = topOf(heights, storeys);
+    const slope = (colour: string) => (points: RoofPoint[]) => ({ points: points.map((p) => ({ at: p.at, z: from + p.up })), colour });
+    const through = heads.filter((h) => beneath(h) === top).map((h) => {
+      const { lids, walls } = comingThrough(roof, h.ring, topOf(heights, h.storeys) - from);
+      return { ring: h.ring, slopes: [...lids, ...walls].map(slope(PLAN_COLOURS.core[0])) };
+    });
+    return { ring: block.ring, solids: own, roof: { slopes: [...roof.faces.map(slope(ROOF_COLOUR)), ...roof.walls.map(slope(MASS_COLOURS.toneA))], through } };
+  });
 }
 
 /** A design without its apartments, which is quicker to work out. It leaves out the stairs and lifts above the roof. */
 export const plainAxo = (design: SavedDesign | null, geometry: PolygonGeometry, streetDeg: number | null) =>
-  axoOf(design ? buildingsOf(design).map((b) => standing(b, builtTiers(b, geometry), null)) : [], geometry, streetDeg);
+  axoOf(design ? buildingsOf(design).flatMap((b) => standing(b, builtBlocks(b, geometry), builtTiers(b, geometry), null)) : [], geometry, streetDeg);
 
 /** Every building worked out as the ones beside the active one are, by asking for the lot with none active. */
 function useAll(design: SavedDesign, { geometry, streetDeg }: Site): OtherOnSite[] {
@@ -62,11 +81,11 @@ const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' :
 function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
   const { geometry, streetDeg } = site;
   const all = useAll(design, site);
-  const axo = useMemo(() => axoOf(all.map((o) => standing(o.building, o.tiers, o.floors, o.heads)), geometry, streetDeg), [all, geometry, streetDeg]);
+  const axo = useMemo(() => axoOf(all.flatMap((o) => standing(o.building, o.blocks, o.tiers, o.floors, o.heads)), geometry, streetDeg), [all, geometry, streetDeg]);
   const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges]);
   const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
   const stats = planned.length ? apartmentStats(planned.flat()) : null;
-  const tallestM = Math.max(...all.flatMap((o) => o.blocks.map((b) => topOf(heightsOf(o.building), b.storeys))));
+  const tallestM = Math.max(...all.map((o) => reachM(o.tiers, heightsOf(o.building))));
   const types = [...new Set(all.map((o) => findBuildingType(o.building.buildingType)?.label ?? NO_NUMBER))].join(', ');
   const premises = stats && [...counted(stats.shops, 'shop'), ...counted(stats.offices, 'office'), ...counted(stats.townhouses, 'townhouse')].join(', ');
   const mix = stats?.mix.filter((r) => HOME_SIZES.some((h) => h.kind === r.kind)).map((r) => `${r.count} × ${r.label.toLowerCase()}`);

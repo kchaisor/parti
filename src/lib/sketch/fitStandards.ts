@@ -7,6 +7,7 @@ import { plateDepthM } from './plateDepth';
 import { topOf, type FloorHeights } from './floors';
 import { floorsOf, steppedInM, tiersOf, type StepBack } from './stepBacks';
 import { localProjector, type Metres } from './projection';
+import { roofsOver, type RoofRule } from './roofs';
 import { outersOf, pushPullEdge } from './pushPull';
 import {
   EPS_M,
@@ -40,6 +41,7 @@ export interface FitLot {
   heights: FloorHeights;
   /** Fit keeps these as they are. */
   steps?: StepBack[];
+  roofs?: RoofRule[];
   trim: boolean;
   others?: OtherBuilding[];
 }
@@ -63,9 +65,11 @@ const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
 
 export function checkForm(form: FittedForm, lot: FitLot): StandardsResult {
   const footprint = footprintOf(form.ring, lot.parcel, lot.trim);
+  const tiers = tiersIn(form, lot);
+  const roofs = roofsOver(tiers, footprint.kind === 'ok' && footprint.trimmed ? [] : lot.roofs, form.ring);
   return checkStandards({
     ...lot,
-    blocks: tiersIn(form, lot).map((t) => ({ ...t, heights: lot.heights })),
+    blocks: tiers.map((t, i) => ({ ...t, heights: lot.heights, riseM: roofs[i]?.riseM, wallM: roofs[i]?.wallM })),
     outline: form.ring,
     footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0,
     within: !!measureSketch(form.ring, true, lot.parcel)?.within,
