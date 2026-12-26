@@ -27,7 +27,7 @@ import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdg
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { useApartments } from './useApartments';
-import { builtBlocks, builtTiers, useOthers, type BuiltBlock, type BuiltTier } from './useOthers';
+import { builtBlocks, builtTiers, hideCores, useOthers, type BuiltBlock, type BuiltTier } from './useOthers';
 import { useAutoSplit } from './useAutoSplit';
 import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
@@ -75,16 +75,18 @@ export function useSketch(
   const blocks: BuiltBlock[] | null = useMemo(() => {
     return state.kind === 'closed' ? builtBlocks(state, geometry) : null;
   }, [state, geometry]);
-  const tiers: BuiltTier[] | null = useMemo(() => {
+  const plainTiers: BuiltTier[] | null = useMemo(() => {
     return state.kind === 'closed' ? builtTiers(state, geometry) : null;
   }, [state, geometry]);
 
   const streetDeg = useMemo(() => streetFacingDeg(edges), [edges]);
-  const apartments = useApartments(state, tiers, streetDeg);
+  const apartments = useApartments(state, plainTiers, streetDeg);
+  const allHeads = apartments?.heads ?? NO_HEADS;
+  const tiers = useMemo(() => (plainTiers && state.kind === 'closed' ? hideCores(plainTiers, allHeads, state) : plainTiers), [plainTiers, allHeads, state]);
   /** The homes to draw in the building. The split tool needs the plain blocks. */
   const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
   /** Out of the way while a cut is drawn across the roof. */
-  const heads = state.kind === 'closed' && !state.splitting && apartments ? apartments.heads : NO_HEADS;
+  const heads = state.kind === 'closed' && !state.splitting ? allHeads : NO_HEADS;
   const pickedRing = apartments?.pickedHome?.home.ring ?? null;
   const pickRef = useRef(apartments?.pick);
   pickRef.current = apartments?.pick;

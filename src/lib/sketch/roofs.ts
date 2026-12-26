@@ -191,29 +191,67 @@ export const clipTo = (pieces: Metres[][], window: Metres[]): Metres[][] =>
     return cut.length ? [cut] : [];
   });
 
-/** Folded planes: the sides and a wandering ridge rise and fall in turn along the building. Heights are shares of the full rise. */
-function folds(pieces: Metres[][], [u0, u1]: readonly [number, number], [v0, v1]: readonly [number, number], rise: number): Face[] {
-  const n = Math.max(1, Math.round((u1 - u0) / FACET_M));
-  const at = (i: number): { p: Metres; h: number }[] => {
-    const u = u0 + ((u1 - u0) * i) / n;
+/** A stair or lift that reaches `topM` above the top floor. */
+export interface Hidden {
+  ring: Position[];
+  topM: number;
+}
+/** Kept between a stair or lift and the roof over it, up and to the sides. */
+const COVER_M = 0.2;
+const BESIDE_M = 0.8;
+/** Fold lines closer than this would make slivers. */
+const MIN_FACET_M = 2.5;
+/** How much higher than the cover the peaks go, so the top is folded too. */
+const peakM = (steep: number) => 3 * steep;
+const steepOf = (rule: RoofRule) => Math.tan((rule.pitchDeg * Math.PI) / 180);
+/** The most a faceted roof rises to hide something this high. */
+export const hidingRiseM = (rule: RoofRule, topM: number) => topM + COVER_M + peakM(steepOf(rule));
+
+/** Where the folds cross the building: about evenly, with one on each side of a core. */
+function foldLines([u0, u1]: readonly [number, number], cores: Metres[][]): number[] {
+  const spans: [number, number][] = [];
+  for (const [a, b] of cores.map((c) => spread(c.map((p) => p[0]))).sort((p, q) => p[0] - q[0])) {
+    const [from, to] = [a - BESIDE_M < u0 + MIN_FACET_M ? u0 : a - BESIDE_M, b + BESIDE_M > u1 - MIN_FACET_M ? u1 : b + BESIDE_M];
+    const last = spans[spans.length - 1];
+    if (last && from < last[1] + MIN_FACET_M) last[1] = Math.max(last[1], to);
+    else spans.push([from, to]);
+  }
+  const lines = [u0];
+  for (const to of [...spans.flat(), u1]) {
+    const from = lines[lines.length - 1];
+    if (to - from < NEAR_M) continue;
+    const n = Math.max(1, Math.round((to - from) / FACET_M));
+    for (let i = 1; i <= n; i++) lines.push(from + ((to - from) * i) / n);
+  }
+  return lines;
+}
+
+/** Folded planes: the sides and a wandering ridge rise and fall in turn along the building, and rise over any stairs and lifts. */
+function folds(pieces: Metres[][], along: readonly [number, number], [v0, v1]: readonly [number, number], rise: number, cores: { ring: Metres[]; topM: number }[], peak: number): Face[] {
+  const under = cores.filter((c) => clipTo(pieces, c.ring).length);
+  const rows = foldLines(along, under.map((c) => c.ring)).map((u, i) => {
     const odd = i % 2;
     return [
-      { p: [u, v0], h: odd ? 0.55 : 0 },
-      { p: [u, v0 + (v1 - v0) * (odd ? 0.62 : 0.36)], h: odd ? 1 : 0.7 },
-      { p: [u, v1], h: odd ? 0 : 0.45 },
+      { p: [u, v0] as Metres, h: (odd ? 0.55 : 0) * rise, extra: odd ? 0.4 : 0 },
+      { p: [u, v0 + (v1 - v0) * (odd ? 0.62 : 0.36)] as Metres, h: (odd ? 1 : 0.7) * rise, extra: odd ? 1 : 0.5 },
+      { p: [u, v1] as Metres, h: (odd ? 0 : 0.45) * rise, extra: odd ? 0 : 0.4 },
     ];
-  };
-  return Array.from({ length: n }, (_, i) => [at(i), at(i + 1)]).flatMap(([a, b], i) =>
+  });
+  const facets = rows.slice(1).flatMap((b, i) =>
     [0, 1].flatMap((j) => {
-      const corners = [a[j], b[j], b[j + 1], a[j + 1]];
-      const across = (i + j) % 2 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]];
-      return across.flatMap((three): Face[] => {
-        const tri = three.map((k) => corners[k]);
-        const plane = planeThrough(tri.map((c) => c.p), tri.map((c) => c.h * rise));
-        return clipTo(pieces, tri.map((c) => c.p)).map((ring) => ({ ring, plane }));
-      });
+      const corners = [rows[i][j], b[j], b[j + 1], rows[i][j + 1]];
+      return ((i + j) % 2 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]]).map((three) => three.map((k) => corners[k]));
     }),
   );
+  // A facet is over a core all the way across once each of its corners is.
+  const lifted = new Map<(typeof facets)[number][number], number>();
+  for (const { ring, topM } of under)
+    for (const facet of facets) if (clipTo([ring], facet.map((c) => c.p)).length) for (const c of facet) lifted.set(c, Math.max(lifted.get(c) ?? 0, topM + COVER_M + c.extra * peak));
+  return facets.flatMap((facet) => {
+    const ring = facet.map((c) => c.p);
+    const plane = planeThrough(ring, facet.map((c) => Math.max(c.h, lifted.get(c) ?? 0)));
+    return clipTo(pieces, ring).map((r) => ({ ring: r, plane }));
+  });
 }
 
 const bearing = ([x, y]: Metres) => ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360;
@@ -267,10 +305,10 @@ function climbOf({ ways, size }: Frame, { form, facingDeg }: RoofRule, drawn: Po
   return nearest(bearing(longest(drawn.map(project))) + ASKEW_DEG, [a, b]);
 }
 
-function facesOf(frame: Frame, outline: Position[], rule: RoofRule, drawn: Position[]): Face[] | null {
+function facesOf(frame: Frame, outline: Position[], rule: RoofRule, drawn: Position[], cores: Hidden[]): Face[] | null {
   const { ring, size } = frame;
   const pieces = convexPieces(ring);
-  const steep = Math.tan((rule.pitchDeg * Math.PI) / 180);
+  const steep = steepOf(rule);
   const climb = climbOf(frame, rule, drawn);
   const across = left(climb);
   const [u0, u1] = size(climb);
@@ -306,7 +344,12 @@ function facesOf(frame: Frame, outline: Position[], rule: RoofRule, drawn: Posit
       // Worked out along the building, then turned back.
       const into = (p: Metres): Metres => [dot(p, climb), dot(p, across)];
       const out = (p: Metres): Metres => [p[0] * climb[0] + p[1] * across[0], p[0] * climb[1] + p[1] * across[1]];
-      return folds(pieces.map((p) => p.map(into)), [u0, u1], [v0, v1], (steep * Math.min(v1 - v0, plateDepthM(ring))) / 2).map(({ ring: r, plane: [a, b, c] }) => ({ ring: r.map(out), plane: [a * climb[0] + b * across[0], a * climb[1] + b * across[1], c] }));
+      const { project } = localProjector(outline[0]);
+      const hidden = cores.map(({ ring: core, topM }) => {
+        const turned = core.map((p) => into(project(p)));
+        return { ring: signedAreaM(turned) < 0 ? turned.reverse() : turned, topM };
+      });
+      return folds(pieces.map((p) => p.map(into)), [u0, u1], [v0, v1], (steep * Math.min(v1 - v0, plateDepthM(ring))) / 2, hidden, peakM(steep)).map(({ ring: r, plane: [a, b, c] }) => ({ ring: r.map(out), plane: [a * climb[0] + b * across[0], a * climb[1] + b * across[1], c] }));
     }
     case 'gable':
     case 'hip': {
@@ -350,10 +393,10 @@ export function facingOf(points: readonly (readonly number[])[]): [number, numbe
   return [n[0] / m, n[1] / m, n[2] / m];
 }
 
-/** The pitched roof over an outline, or null where it is flat or the form can't cover this shape. `drawn` is the building's whole outline. */
-export function roofShape(outline: Position[], rule: RoofRule, drawn: Position[] = outline): RoofShape | null {
+/** The pitched roof over an outline, or null where it is flat or the form can't cover this shape. `drawn` is the building's whole outline. A faceted roof folds up over the cores, and the others let them through. */
+export function roofShape(outline: Position[], rule: RoofRule, drawn: Position[] = outline, cores: Hidden[] = []): RoofShape | null {
   const frame = frameOf(outline);
-  const faces = facesOf(frame, outline, rule, drawn);
+  const faces = facesOf(frame, outline, rule, drawn, cores);
   if (!faces?.length) return null;
   const up = (f: Face, p: Metres) => Math.max(0, heightAt(f.plane, p));
   const point = (f: Face, p: Metres): RoofPoint => ({ at: frame.toMap(p), up: up(f, p) });

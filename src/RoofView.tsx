@@ -14,7 +14,7 @@ const ABOUT: Record<RoofForm, string> = {
   gable: 'Two slopes that meet at a ridge.',
   hip: 'Slopes up from every wall.',
   sawtooth: 'A row of single slopes with upright sides between them.',
-  faceted: 'Folded planes along the building.',
+  faceted: 'Folded planes along the building, rising to hide the stairs and lifts.',
 };
 const TRIMMED = 'Trim has cut this outline, so its roof is drawn flat.';
 

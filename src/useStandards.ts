@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { PolygonGeometry } from './lib/geo';
+import { CORE_RISE_M } from './lib/sketch/apartmentRules';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { Footprint } from './lib/sketch/clip';
 import { fitToStandards, type FitPlan } from './lib/sketch/fitStandards';
@@ -62,12 +63,13 @@ export function useStandards(
 
   const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag ? state : null;
   const { ring, split, suggestions, buildingType, uses, steps, roofs } = building ?? {};
+  const coreRiseM = heads?.length ? CORE_RISE_M : undefined;
   const fit = useMemo(() => {
     const type = buildingType && findBuildingType(buildingType);
     if (!ring || !suggestions || !type || !parcel) return null;
     const { storeys, trim } = suggestions;
-    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, trim, others: around });
-  }, [ring, split, suggestions, uses, steps, roofs, buildingType, zones, parcel, edges, around]);
+    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, coreRiseM, trim, others: around });
+  }, [ring, split, suggestions, uses, steps, roofs, coreRiseM, buildingType, zones, parcel, edges, around]);
 
   return useMemo(() => (result ? { result, fit } : null), [result, fit]);
 }

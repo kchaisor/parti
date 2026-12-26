@@ -7,7 +7,7 @@ import { plateDepthM } from './plateDepth';
 import { topOf, type FloorHeights } from './floors';
 import { floorsOf, steppedInM, tiersOf, type StepBack } from './stepBacks';
 import { localProjector, type Metres } from './projection';
-import { roofsOver, type RoofRule } from './roofs';
+import { hidingRiseM, roofRuleAt, roofsOver, type RoofRule } from './roofs';
 import { outersOf, pushPullEdge } from './pushPull';
 import {
   EPS_M,
@@ -42,6 +42,8 @@ export interface FitLot {
   /** Fit keeps these as they are. */
   steps?: StepBack[];
   roofs?: RoofRule[];
+  /** How far the stairs and lifts rise above the top floor, where there are any. A faceted roof goes over them. */
+  coreRiseM?: number;
   trim: boolean;
   others?: OtherBuilding[];
 }
@@ -67,9 +69,14 @@ export function checkForm(form: FittedForm, lot: FitLot): StandardsResult {
   const footprint = footprintOf(form.ring, lot.parcel, lot.trim);
   const tiers = tiersIn(form, lot);
   const roofs = roofsOver(tiers, footprint.kind === 'ok' && footprint.trimmed ? [] : lot.roofs, form.ring);
+  // The apartments are not laid out again for every try, so a core could be under any faceted roof, even against a wall.
+  const over = (path: string, m: number | undefined) => {
+    const rule = roofRuleAt(lot.roofs, path);
+    return m !== undefined && lot.coreRiseM && rule.form === 'faceted' ? Math.max(m, hidingRiseM(rule, lot.coreRiseM)) : m;
+  };
   return checkStandards({
     ...lot,
-    blocks: tiers.map((t, i) => ({ ...t, heights: lot.heights, riseM: roofs[i]?.riseM, wallM: roofs[i]?.wallM })),
+    blocks: tiers.map((t, i) => ({ ...t, heights: lot.heights, riseM: over(t.path, roofs[i]?.riseM), wallM: over(t.path, roofs[i]?.wallM) })),
     outline: form.ring,
     footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0,
     within: !!measureSketch(form.ring, true, lot.parcel)?.within,

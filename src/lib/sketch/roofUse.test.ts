@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { roofDrawing } from '../../map/mass';
 import { matrixFrom, roofBuffers } from '../../map/roofLayer';
-import { builtTiers, reachM } from '../../useOthers';
+import { builtTiers, hideCores, reachM } from '../../useOthers';
 import type { Position } from '../geo';
+import { planApartments } from './apartments';
 import { axoOf } from './axo';
 import { signedAreaM } from './clip';
+import { coreHeads } from './coreHeads';
 import { designReducer, initialDesign, type DesignAction } from './design';
 import { checkForm, fitToStandards, type FitLot } from './fitStandards';
 import { defaultSuggestions } from './mass';
 import { moveBuilding } from './placing';
 import { localProjector, type Metres } from './projection';
 import { comingThrough, partsIn } from './roofCuts';
-import { facingOf, roofShape, type RoofPoint, type RoofRule } from './roofs';
+import { facingOf, hidingRiseM, roofShape, type RoofPoint, type RoofRule } from './roofs';
 import { readDesign } from './savedBuilding';
 import { castShadow } from './shadow';
 import { sketchReducer, type Closed } from './state';
@@ -72,6 +74,45 @@ describe('the roof as part of a building', () => {
   });
 });
 
+describe('a faceted roof over stairs and lifts', () => {
+  const areaOf = (points: RoofPoint[]) => signedAreaM(points.map((p) => project(p.at)));
+
+  it('hides them wherever they stand, and still covers the outline once', () => {
+    const rand = rng(5);
+    const outlines: Metres[][] = [rect(0, 0, 40, 16), rect(0, 0, 12, 9), [[0, 0], [40, 0], [40, 12], [14, 12], [14, 36], [0, 36]]];
+    for (const outline of outlines)
+      for (let k = 0; k < 25; k++) {
+        const rule: RoofRule = { form: 'faceted', pitchDeg: 2 + rand() * 50 };
+        const cores = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => {
+          const [w, d] = [2 + rand() * 6, 2 + rand() * 5];
+          const [x, y] = [Math.max(0, rand() * 1.2 - 0.1) * (12 - w), Math.max(0, rand() * 1.2 - 0.1) * (9 - d)];
+          const far = outline[1][0] > 12 && rand() > 0.5 ? 28 : 0;
+          return { ring: ringAt(rect(x + far, y, x + far + w, y + d)), topM: 2.7 };
+        });
+        const plain = roofShape(ringAt(outline), rule)!;
+        const roof = roofShape(ringAt(outline), rule, ringAt(outline), cores)!;
+        for (const c of cores) expect(comingThrough(roof, c.ring, c.topM)).toEqual({ lids: [], walls: [] });
+        expect(roof.faces.reduce((sum, f) => sum + areaOf(f), 0)).toBeCloseTo(Math.abs(signedAreaM(outline)), 1);
+        expect(roof.riseM).toBeLessThanOrEqual(Math.max(plain.riseM, hidingRiseM(rule, 2.7)) + 1e-6);
+      }
+  });
+
+  it('works on a laid out building, block by block, and leaves other forms alone', () => {
+    const coresShown = (form: RoofRule['form']) => {
+      const s = closed({ ring: ringAt(rect(0, 0, 50, 18)), suggestions: { ...defaultSuggestions(5), floorHeightM: 3 }, roofs: [{ form, pitchDeg: 20 }] });
+      const plain = builtTiers(s, null);
+      const plan = planApartments(s.ring, plain, 3);
+      if (plan.kind !== 'ok') throw new Error(plan.reason);
+      const heads = coreHeads(plan.floors, plain, 3);
+      expect(heads.length).toBeGreaterThan(0);
+      const [tier] = hideCores(plain, heads, s);
+      return heads.filter((h) => comingThrough(tier.roof!, h.ring, 2.7).lids.length).length;
+    };
+    expect(coresShown('faceted')).toBe(0);
+    expect(coresShown('skillion')).toBeGreaterThan(0);
+  });
+});
+
 describe('the shadow of a sloped roof', () => {
   it('matches a brute-force check, point by point', () => {
     const rand = rng(11);
@@ -87,6 +128,7 @@ describe('the shadow of a sloped roof', () => {
         const planes = slopes.map((f) => ({ ring: f.map((p) => project(p.at)), f }));
         const within = (p: Metres, r: Metres[]) => r.every((a, i) => signedAreaM([a, r[(i + 1) % r.length], p]) >= -1e-9);
         const roofAt = (p: Metres) => {
+          if (p[0] < 0 || p[0] > 24 || p[1] < 0 || p[1] > 12) return -1;
           const on = planes.find((q) => within(p, q.ring));
           if (!on) return -1;
           for (let i = 1; i + 1 < on.ring.length; i++) {
@@ -98,11 +140,12 @@ describe('the shadow of a sloped roof', () => {
           }
           return -1;
         };
+        const tallest = 6 + roof.riseM;
         let wrong = 0;
         for (let i = 0; i < 250; i++) {
           const p: Metres = [rand() * 90 - 33, rand() * 90 - 39];
           let dark = false;
-          for (let d = 0; d < 60 && !dark; d += 0.05) dark = roofAt([p[0] + toSun[0] * d, p[1] + toSun[1] * d]) > d * climb;
+          for (let d = 0; d * climb < tallest && !dark; d += 0.05) dark = roofAt([p[0] + toSun[0] * d, p[1] + toSun[1] * d]) > d * climb;
           const inside = pieces.some((r) => Math.abs(signedAreaM(r)) > 1e-9 && (within(p, r) || within(p, [...r].reverse())));
           if (dark !== inside) wrong++;
         }
@@ -124,6 +167,13 @@ describe('the standards with a sloped roof', () => {
     expect(checkOf([gable], 'height')).toMatchObject({ status: 'over', detail: expect.stringContaining('16.0 m') });
     const plan = fitToStandards({ ring: ringAt(rect(3, 9, 17, 30)), storeys: 3 }, fitLot([gable]));
     expect(plan).toMatchObject({ kind: 'fit', form: { storeys: 1 } });
+  });
+
+  it('has Fit leave room for a faceted roof to go over the stairs and lifts', () => {
+    const start = { ring: ringAt(rect(3, 9, 17, 30)), storeys: 3 };
+    const low: RoofRule = { form: 'faceted', pitchDeg: 5 };
+    expect(fitToStandards(start, fitLot([low]))).toBeNull();
+    expect(fitToStandards(start, { ...fitLot([low]), coreRiseM: 2.7 })).toMatchObject({ kind: 'fit', form: { storeys: 2 } });
   });
 
   it('asks for a check by hand when only a gable wall is too close', () => {
