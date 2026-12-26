@@ -1,5 +1,6 @@
 import type { PolygonGeometry, Position } from '../geo';
-import { isPosition, type SavedBuilding } from './savedBuilding';
+import { isPosition } from './savedBuilding';
+import type { SavedDesign } from './state';
 
 /** Designs are kept as they were read, so one this version can't open is never thrown away. */
 export interface SavedOption {
@@ -16,7 +17,7 @@ export interface SavedLot {
   address?: string;
   /** When it last changed, in milliseconds. */
   savedAt: number;
-  /** The building being worked on. */
+  /** The buildings being worked on. */
   current?: unknown;
   options: SavedOption[];
 }
@@ -68,7 +69,7 @@ export function nextName(options: Pick<SavedOption, 'name'>[]): string {
   }
 }
 
-export const withOption = (lot: SavedLot, id: string, design: SavedBuilding): SavedLot =>
+export const withOption = (lot: SavedLot, id: string, design: SavedDesign): SavedLot =>
   lot.options.some((o) => o.id === id)
     ? { ...lot, options: lot.options.map((o) => (o.id === id ? { ...o, design } : o)) }
     : { ...lot, options: [...lot.options, { id, name: nextName(lot.options), design }] };

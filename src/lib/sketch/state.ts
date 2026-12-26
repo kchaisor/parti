@@ -1,14 +1,17 @@
-import type { GroundUse } from './apartmentRules';
 import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
 import { DEFAULT_STOREYS, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
-import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
+import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp, type PushPullResult } from './pushPull';
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
+import { useAt, withUse, type UseRule } from './floors';
+import { tiersOf, validStep, type StepBack } from './stepBacks';
+import type { FloorUse } from './apartmentRules';
 import type { FittedForm } from './fitStandards';
-import type { SavedBuilding } from './savedBuilding';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
-import { localProjector } from './projection';
+import { localProjector, type Metres } from './projection';
+import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './placing';
+import { tidyLayout, type Layout } from './layout';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
@@ -21,12 +24,32 @@ export interface Snap {
   kind: SnapKind;
 }
 
+/** The other buildings on the lot. */
+interface Site {
+  others?: Building[];
+  /** Where the building being worked on sits among them, so each keeps its number. */
+  slot?: number;
+  /** The saved option these buildings were opened from or last saved as. */
+  option?: string;
+}
+
+/** A building being dragged or turned. */
+export interface BuildingDrag {
+  kind: 'move' | 'turn';
+  from: Building;
+  startPoint: Position;
+  shift: Metres;
+  turnDeg: number;
+  /** Stopped by the boundary or another building. */
+  held: boolean;
+}
+
 export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
-  | { kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean }
-  | { kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; ink?: FormInk; changingType?: boolean }
-  | {
+  | ({ kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean } & Site)
+  | ({ kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; ink?: FormInk; changingType?: boolean } & Site)
+  | ({
       kind: 'closed';
       buildingType: string;
       mode: DrawMode;
@@ -43,13 +66,20 @@ export type SketchState =
       selectedBlock?: string;
       /** Where people come in, on the ground. Left out, Parti picks. */
       entrances?: Position[];
-      /** What the bottom of an apartment building is for. Left out, it is apartments. */
-      groundUse?: GroundUse;
-      /** The saved option this building was opened from or last saved as. */
-      option?: string;
+      /** What the floors of an apartment building are for, where it isn't apartments. */
+      uses?: UseRule[];
+      /** Where the upper floors stand further in. */
+      steps?: StepBack[];
+      /** What the person has decided about the apartment layout. */
+      layout?: Layout;
       /** Lines drawn now cut the building. */
       splitting?: boolean;
-    };
+      /** Stairs, lifts and corridors can be dragged now. */
+      arranging?: boolean;
+      /** Dragging moves and turns the whole building. */
+      placing?: boolean;
+      drag?: BuildingDrag;
+    } & Site);
 
 interface PullBase {
   startRing: Position[];
@@ -91,7 +121,10 @@ export type SketchAction =
   | { type: 'addCuts'; cuts: NewCut[] }
   | { type: 'selectBlock'; path: string | null }
   | { type: 'joinBlocks' }
+  /** For every floor, or for one. null gives a floor back the usual height. */
   | { type: 'setFloorHeight'; value: number }
+  | { type: 'setOwnHeight'; floor: number; value: number | null }
+  | { type: 'setSteps'; steps: StepBack[] }
   | { type: 'setTrim'; trim: boolean }
   | { type: 'confirm' }
   | { type: 'undoSnap' }
@@ -103,19 +136,89 @@ export type SketchAction =
   | { type: 'pullCancel' }
   | { type: 'applyFit'; form: FittedForm }
   | { type: 'setEntrances'; entrances: Position[] }
-  | { type: 'setGroundUse'; use: GroundUse }
-  | { type: 'openDesign'; design: SavedBuilding }
-  | { type: 'setOption'; id: string | null };
+  | { type: 'openDesign'; design: SavedDesign }
+  | { type: 'setOption'; id: string | null }
+  | { type: 'setUse'; floor: number; block?: string; use: FloorUse }
+  | { type: 'startArrange' }
+  | { type: 'endArrange' }
+  /** Where stairs, lifts and corridors go. Anything left out goes back to Parti's pick. */
+  | { type: 'setPlaces'; places: Pick<Layout, 'cores' | 'corridors' | 'kept'> }
+  | { type: 'setMix'; mix: Pick<Layout, 'mix' | 'minM2'> }
+  /** Buildings are counted from 0, in the order of buildingsOf. */
+  | { type: 'selectBuilding'; index: number }
+  | { type: 'addBuilding' }
+  | { type: 'copyBuilding'; shift: Metres }
+  | { type: 'removeBuilding' }
+  | { type: 'shiftBuildings'; shifts: Metres[] }
+  | { type: 'turnBuilding'; byDeg: number; parcel: PolygonGeometry | null }
+  | { type: 'startPlacing' }
+  | { type: 'endPlacing' }
+  | { type: 'dragStart'; kind: BuildingDrag['kind']; point: Position }
+  | { type: 'dragMove'; point: Position; parcel: PolygonGeometry | null }
+  | { type: 'dragEnd' }
+  | { type: 'dragCancel' };
+
 
 export const initialSketch: SketchState = { kind: 'none' };
 
 type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 
-type Closed = Extract<SketchState, { kind: 'closed' }>;
+export type Closed = Extract<SketchState, { kind: 'closed' }>;
+
+/** What gives a building its shape. */
+export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'suggestions'>;
+
+export const splitOf = (s: Form): Split => s.split ?? { storeys: s.suggestions.storeys };
+/** Every part of the building with its own outline and height. */
+export const tiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps);
+
+type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'selectedBlock' | 'splitting' | 'arranging' | 'placing' | 'drag';
+
+/** One building on the lot: the design, without the selection or anything half done. */
+export type Building = Omit<Closed, 'kind' | keyof Site | Passing>;
+
+export function buildingOf(s: Closed): Building {
+  const { kind: _kind, others: _others, slot: _slot, option: _option, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
+  return building;
+}
+
+export const siteOf = (s: SketchState): Site => ({
+  ...('others' in s && s.others?.length ? { others: s.others, slot: s.slot ?? s.others.length } : {}),
+  ...('option' in s && s.option ? { option: s.option } : {}),
+});
+
+export const othersOf = (s: SketchState): Building[] => siteOf(s).others ?? [];
+
+/** Every building on the lot, in order. The one being worked on is at `slot`. */
+export function buildingsOf(s: SketchState): Building[] {
+  const { others = [], slot = 0 } = siteOf(s);
+  return s.kind === 'closed' ? [...others.slice(0, slot), buildingOf(s), ...others.slice(slot)] : others;
+}
+
+export const slotOf = (s: SketchState): number | null => (s.kind === 'closed' ? (siteOf(s).slot ?? 0) : null);
+
+const openBuilding = (all: Building[], slot: number, option?: string): SavedDesign => {
+  const others = all.filter((_, i) => i !== slot);
+  return { kind: 'closed', ...all[slot], ...(others.length ? { others, slot } : {}), ...(option ? { option } : {}) };
+};
+
+/** Everything designed on a lot, as it is kept on the device and in options. */
+export type SavedDesign = { kind: 'closed' } & Building & Site;
+
+/** Null when nothing has been built. While another building is being drawn, it is the ones already there. */
+export function designOf(s: SketchState): SavedDesign | null {
+  const all = buildingsOf(s);
+  return all.length ? openBuilding(all, slotOf(s) ?? all.length - 1, siteOf(s).option) : null;
+}
+
+const ringsOf = (s: SketchState) => othersOf(s).map((b) => b.ring);
+
+const motionOf = (d: BuildingDrag): Motion => ({ shift: d.shift, turnDeg: d.turnDeg, about: centreOf(d.from.ring) });
 
 const guessedStoreys = (s: { buildingType: string }) => findBuildingType(s.buildingType)?.storeys ?? DEFAULT_STOREYS;
 
 const isEditable = (s: SketchState): s is Closed => s.kind === 'closed' && s.confirmed;
+const isResting = (s: SketchState): s is Closed => isEditable(s) && !s.pull && !s.drag;
 
 function withoutPull(s: Closed): Closed {
   const { pull, ...rest } = s;
@@ -135,13 +238,28 @@ function withSplit(s: Closed, split: Split, edited = true): Closed {
 }
 
 function withoutSplitting(s: Closed): Closed {
-  const { splitting: _splitting, ...rest } = s;
+  const { splitting: _splitting, arranging: _arranging, ...rest } = s;
   return rest;
 }
 
+function withoutPlacing(s: Closed): Closed {
+  const { placing: _placing, drag, ...rest } = s;
+  return drag ? { ...rest, ...drag.from } : rest;
+}
+
+function withLayout(s: Closed, change: Partial<Layout>): Closed {
+  const { layout: old, ...rest } = s;
+  const layout = tidyLayout({ ...old, ...change });
+  return layout ? { ...rest, layout } : rest;
+}
+
+/** Only one of splitting, arranging and moving is on at a time. */
+const withoutTools = (s: Closed) => withoutSplitting(withoutPlacing(s));
+
 const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i < n;
 
-const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { changingType: true } : {});
+/** What stays from one step of drawing to the next: the open picker and the other buildings. */
+const carried = (s: Typed): { changingType?: true } & Site => ({ ...(s.changingType ? { changingType: true } : {}), ...siteOf(s) });
 
 export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
 
@@ -162,6 +280,17 @@ function squarePlaced(points: Position[]): { ring: Position[]; snap?: Snap } {
   return moved ? squareUp(points, false, rigid) : { ring: points };
 }
 
+/** Stops a pulled wall at the next building. An outline already over one moves freely, so it can be pulled off. */
+function clearOfOthers(start: Position[], others: Position[][], pull: (t: number) => PushPullResult | null): PushPullResult | null {
+  const whole = pull(1);
+  if (!whole || !others.length || !hitsAny(whole.ring, others) || hitsAny(start, others)) return whole;
+  const held = pull(furthest((t) => {
+    const part = pull(t);
+    return !!part && !hitsAny(part.ring, others);
+  }));
+  return held && { ...held, clamped: 'building' };
+}
+
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
 
 export function sketchReducer(state: SketchState, action: SketchAction): SketchState {
@@ -173,10 +302,12 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'chooseType':
       if (!findBuildingType(action.id)) return state;
       if (state.kind === 'needType') return { kind: 'idle', buildingType: action.id, mode: 'polyline' };
-      if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode };
+      if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode, ...siteOf(state) };
       if ((state.kind === 'drawing' || state.kind === 'closed') && state.changingType) {
         const { changingType: _open, ...rest } = state;
         const next = { ...rest, buildingType: action.id };
+        // Only apartment buildings have a use for each floor.
+        if (next.kind === 'closed' && findBuildingType(action.id)?.kind !== 'apartments') delete next.uses;
         // The storeys are still Parti's guess, so guess again for the new type.
         if (next.kind !== 'closed' || next.suggestions.edited.storeys || next.suggestions.drawn || action.id === state.buildingType) return next;
         return { ...next, suggestions: { ...next.suggestions, storeys: guessedStoreys(next) } };
@@ -188,12 +319,12 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'undoVertex':
       if (state.kind !== 'drawing' || state.mode !== 'polyline') return state;
       if (state.points.length > 1) return { ...state, points: state.points.slice(0, -1) };
-      return { kind: 'idle', buildingType: state.buildingType, mode: 'polyline', ...pickerOf(state) };
+      return { kind: 'idle', buildingType: state.buildingType, mode: 'polyline', ...carried(state) };
     case 'setMode':
-      return state.kind === 'idle' ? { kind: 'idle', buildingType: state.buildingType, mode: action.mode, ...pickerOf(state) } : state;
+      return state.kind === 'idle' ? { kind: 'idle', buildingType: state.buildingType, mode: action.mode, ...carried(state) } : state;
     case 'addVertex': {
       if (state.kind === 'idle' && state.mode === 'polyline') {
-        return { kind: 'drawing', buildingType: state.buildingType, mode: 'polyline', points: [action.point] };
+        return { kind: 'drawing', buildingType: state.buildingType, mode: 'polyline', points: [action.point], ...siteOf(state) };
       }
       if (state.kind === 'drawing' && state.mode === 'polyline') {
         const last = state.points[state.points.length - 1];
@@ -205,12 +336,12 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'finish':
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
         const { ring, snap } = squarePlaced(state.points);
-        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
+        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...carried(state) };
       }
       return state;
     case 'strokeStart':
       if (state.kind === 'idle' && state.mode === 'freehand') {
-        return { kind: 'drawing', buildingType: state.buildingType, mode: 'freehand', points: [action.point] };
+        return { kind: 'drawing', buildingType: state.buildingType, mode: 'freehand', points: [action.point], ...siteOf(state) };
       }
       return state;
     case 'strokeMove':
@@ -230,15 +361,15 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
           suggestions: defaultSuggestions(guessedStoreys(state)),
           confirmed: false,
           ...(snap ? { snap } : {}),
-          ...pickerOf(state),
+          ...carried(state),
         };
       }
-      return { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...pickerOf(state) };
+      return { kind: 'idle', buildingType: state.buildingType, mode: 'freehand', notice: STROKE_TOO_SMALL, ...carried(state) };
     }
     case 'addStroke': {
       if (state.kind === 'idle' && state.mode === 'form') {
         const ink: FormInk = { strokes: [action.stroke], undone: [], view: action.view, reading: true, form: null };
-        return { kind: 'drawing', buildingType: state.buildingType, mode: 'form', points: [], ink, ...pickerOf(state) };
+        return { kind: 'drawing', buildingType: state.buildingType, mode: 'form', points: [], ink, ...carried(state) };
       }
       if (state.kind !== 'drawing' || !state.ink) return state;
       const { ink } = state;
@@ -262,10 +393,10 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'buildForm': {
       if (state.kind !== 'drawing' || !state.ink?.form || state.ink.reading) return state;
       const { ring, heightM, snap } = state.ink.form;
-      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM, guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
+      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM, guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...carried(state) };
     }
     case 'cancel':
-      return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
+      return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...carried(state) } : state;
     case 'setStoreys':
       if (state.kind === 'closed' && isSplit(state.split) && validStoreys(action.value)) {
         return withSplit(state, mapStoreys(state.split, () => action.value, state.selectedBlock));
@@ -280,29 +411,43 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return sketchReducer(state, { type: 'setStoreys', value: step(state.suggestions.storeys) });
     }
     case 'startSplit':
-      return isEditable(state) && !state.pull ? { ...withoutSelection(state), splitting: true } : state;
+      return isResting(state) ? { ...withoutTools(withoutSelection(state)), splitting: true } : state;
     case 'endSplit':
       return state.kind === 'closed' && state.splitting ? withoutSplitting(state) : state;
     case 'addCuts': {
       if (!isEditable(state) || !action.cuts.length) return state;
-      const split = action.cuts.reduce<Split>(addCut, state.split ?? { storeys: state.suggestions.storeys });
+      const split = action.cuts.reduce<Split>(addCut, splitOf(state));
       const { selectedBlock: _block, ...rest } = state;
       return { ...rest, split };
     }
     case 'selectBlock': {
-      if (!isEditable(state) || !isSplit(state.split) || state.pull) return state;
+      if (!isResting(state) || !isSplit(state.split)) return state;
       const { selectedBlock: _block, ...rest } = withoutSplitting(withoutSelection(state));
       return action.path === null ? rest : { ...rest, selectedBlock: action.path };
     }
     case 'joinBlocks': {
       if (!isEditable(state) || !state.split) return state;
-      const { split: _split, selectedBlock: _block, ...rest } = state;
-      return rest;
+      const { split: _split, selectedBlock: _block, uses, ...rest } = state;
+      const whole = uses?.filter((u) => !u.block);
+      return whole?.length ? { ...rest, uses: whole } : rest;
     }
     case 'setFloorHeight':
       return state.kind === 'closed' && validFloorHeight(action.value)
         ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } } }
         : state;
+    case 'setOwnHeight': {
+      if (state.kind !== 'closed' || !validStoreys(action.floor) || (action.value !== null && !validFloorHeight(action.value))) return state;
+      const { ownHeights, ...suggestions } = state.suggestions;
+      const { [action.floor]: before, ...others } = ownHeights ?? {};
+      if (before === (action.value ?? undefined)) return state;
+      const next = action.value === null ? others : { ...others, [action.floor]: action.value };
+      return { ...state, suggestions: Object.keys(next).length ? { ...suggestions, ownHeights: next } : suggestions };
+    }
+    case 'setSteps': {
+      if (!isResting(state) || !action.steps.every((s) => validStep(s.depthM) && Number.isInteger(s.from) && s.from >= 2)) return state;
+      const { steps: _steps, ...rest } = state;
+      return action.steps.length ? { ...rest, steps: action.steps } : rest;
+    }
     case 'setTrim':
       return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;
     case 'confirm':
@@ -313,14 +458,14 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return { ...rest, ring: snap.original };
     }
     case 'selectEdge': {
-      if (!isEditable(state) || state.pull) return state;
+      if (!isResting(state)) return state;
       if (action.edge === null) return state.selectedEdge === undefined && state.selectedVertex === undefined ? state : withoutSelection(state);
       if (!validIndex(action.edge, state.ring.length)) return state;
       const { selectedVertex: _vertex, ...rest } = state;
       return { ...rest, selectedEdge: action.edge };
     }
     case 'pullStart': {
-      if (!isEditable(state) || state.pull) return state;
+      if (!isResting(state)) return state;
       const { selectedEdge: _edge, selectedVertex: _vertex, ...rest } = state;
       const n = state.ring.length;
       const base = { startRing: state.ring, startPoint: action.point, offsetM: 0, clamped: 'none' as const };
@@ -343,12 +488,16 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const { pull } = state;
       const { startRing } = pull;
       if (pull.kind === 'parallel') {
-        const moved = pushPullEdge(startRing, pull.edge, signedOffsetAlongNormalM(startRing, pull.edge, pull.startPoint, action.point), action.parcel);
+        const slide = (t: number) => pushPullEdge(startRing, pull.edge, t * signedOffsetAlongNormalM(startRing, pull.edge, pull.startPoint, action.point), action.parcel);
+        const moved = clearOfOthers(startRing, ringsOf(state), slide);
         const next: EdgePull = moved ? { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } : { ...pull, offsetM: 0, clamped: 'min-size' };
         return { ...state, ring: moved ? moved.ring : startRing, pull: next };
       }
-      const target = dragVertexTarget(startRing, pull.vertex, pull.startPoint, action.point);
-      const moved = pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, target, action.parcel) : moveVertex(startRing, pull.vertex, target, action.parcel);
+      const { startPoint: [x, y] } = pull;
+      const moved = clearOfOthers(startRing, ringsOf(state), (t) => {
+        const target = dragVertexTarget(startRing, pull.vertex, pull.startPoint, [x + t * (action.point[0] - x), y + t * (action.point[1] - y)]);
+        return pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, target, action.parcel) : moveVertex(startRing, pull.vertex, target, action.parcel);
+      });
       return moved ? { ...state, ring: moved.ring, pull: { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } } : state;
     }
     case 'pullEnd': {
@@ -359,25 +508,116 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'pullCancel':
       return isEditable(state) && state.pull ? withoutPull(state) : state;
     case 'applyFit': {
-      if (!isEditable(state) || state.pull) return state;
-      const { snap: _snap, splitting: _splitting, ...rest } = withoutSelection(state);
+      if (!isResting(state)) return state;
+      const { snap: _snap, splitting: _splitting, arranging: _arranging, ...rest } = withoutSelection(state);
       const { ring, split, storeys } = action.form;
       const { suggestions } = state;
       const lowered = storeys === suggestions.storeys ? suggestions : { ...suggestions, storeys, edited: { ...suggestions.edited, storeys: true } };
       return { ...rest, ring, suggestions: lowered, ...(split ? { split } : {}) };
     }
     case 'setEntrances':
-      return isEditable(state) && !state.pull && action.entrances.length ? { ...state, entrances: action.entrances } : state;
-    case 'setGroundUse':
-      return isEditable(state) && !state.pull && action.use !== (state.groundUse ?? 'apartments') ? { ...state, groundUse: action.use } : state;
+      return isResting(state) && action.entrances.length ? { ...state, entrances: action.entrances } : state;
+    case 'setUse': {
+      if (!isResting(state)) return state;
+      const { uses: before, ...rest } = state;
+      // Townhouses are all or nothing, so giving one block another use ends them.
+      const kept = action.block && useAt(before, action.floor) === 'townhouses' ? withUse(before, action.floor, 'apartments') : before;
+      const uses = withUse(kept, action.floor, action.use, action.use === 'townhouses' ? '' : action.block);
+      const same = uses.length === (before?.length ?? 0) && uses.every((u) => before!.includes(u));
+      return same ? state : uses.length ? { ...rest, uses } : rest;
+    }
+    case 'startArrange':
+      return isResting(state) ? { ...withoutTools(withoutSelection(state)), arranging: true } : state;
+    case 'endArrange':
+      return state.kind === 'closed' && state.arranging ? withoutSplitting(state) : state;
+    case 'setPlaces':
+      return isResting(state) ? withLayout(state, { cores: undefined, corridors: undefined, kept: undefined, ...action.places }) : state;
+    case 'setMix':
+      return isResting(state) ? withLayout(state, { mix: undefined, minM2: undefined, ...action.mix }) : state;
+    case 'selectBuilding': {
+      if (state.kind !== 'closed' && state.kind !== 'idle') return state;
+      const all = buildingsOf(state);
+      if (!validIndex(action.index, all.length) || action.index === slotOf(state) || (state.kind === 'closed' && !isResting(state))) return state;
+      const next = openBuilding(all, action.index, state.option);
+      return state.kind === 'closed' && state.placing ? { ...next, placing: true } : next;
+    }
+    case 'addBuilding': {
+      if (!isResting(state)) return state;
+      const others = buildingsOf(state);
+      return { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...siteOf(state), others, slot: others.length };
+    }
+    case 'copyBuilding': {
+      if (!isResting(state)) return state;
+      const all = buildingsOf(state);
+      const copy = moveBuilding(buildingOf(state), { shift: action.shift, turnDeg: 0, about: state.ring[0] });
+      return { ...openBuilding([...all, copy], all.length, state.option), placing: true };
+    }
+    case 'removeBuilding': {
+      const slot = slotOf(state);
+      if (!isResting(state) || slot === null) return state;
+      const left = othersOf(state);
+      if (!left.length) return sketchReducer(state, { type: 'redraw' });
+      return openBuilding(left, Math.min(slot, left.length - 1), state.option);
+    }
+    case 'shiftBuildings': {
+      const slot = slotOf(state);
+      if (!isResting(state) || slot === null) return state;
+      const all = buildingsOf(state).map((b, i) => {
+        const shift = action.shifts[i];
+        return shift && (shift[0] || shift[1]) ? moveBuilding(b, { shift, turnDeg: 0, about: b.ring[0] }) : b;
+      });
+      const { others: _others, slot: _slot, ...rest } = state;
+      return { ...rest, ...openBuilding(all, slot) };
+    }
+    case 'turnBuilding': {
+      if (!isResting(state)) return state;
+      const { turnDeg } = dragTurn(state.ring, 0, action.byDeg, action.parcel, ringsOf(state), false);
+      return Math.abs(turnDeg) < 0.01 ? state : moveBuilding(state, { shift: [0, 0], turnDeg, about: centreOf(state.ring) });
+    }
+    case 'startPlacing': {
+      if (!isResting(state)) return state;
+      const { selectedBlock: _block, ...rest } = withoutSplitting(withoutSelection(state));
+      return { ...rest, placing: true };
+    }
+    case 'endPlacing':
+      return state.kind === 'closed' && state.placing ? withoutPlacing(state) : state;
+    case 'dragStart':
+      return isResting(state) && state.placing ? { ...state, drag: { kind: action.kind, from: buildingOf(state), startPoint: action.point, shift: [0, 0], turnDeg: 0, held: false } } : state;
+    case 'dragMove': {
+      if (!isEditable(state) || !state.drag) return state;
+      const { drag } = state;
+      const { ring } = drag.from;
+      const { project } = localProjector(centreOf(ring));
+      const [a, b] = [project(drag.startPoint), project(action.point)];
+      let next: BuildingDrag;
+      if (drag.kind === 'move') {
+        next = { ...drag, ...dragShift(ring, drag.shift, [b[0] - a[0], b[1] - a[1]], action.parcel, ringsOf(state)) };
+      } else {
+        const swept = ((Math.atan2(b[1], b[0]) - Math.atan2(a[1], a[0])) * 180) / Math.PI;
+        // Stay on the same lap, so passing half a turn does not spin the building back.
+        const want = swept + 360 * Math.round((drag.turnDeg - swept) / 360);
+        next = { ...drag, ...dragTurn(ring, drag.turnDeg, want, action.parcel, ringsOf(state)) };
+      }
+      return { ...state, ...moveBuilding(drag.from, motionOf(next)), drag: next };
+    }
+    case 'dragEnd': {
+      if (state.kind !== 'closed' || !state.drag) return state;
+      const { drag, ...rest } = state;
+      return drag.shift[0] || drag.shift[1] || drag.turnDeg ? rest : { ...rest, ...drag.from };
+    }
+    case 'dragCancel': {
+      if (state.kind !== 'closed' || !state.drag) return state;
+      const { drag, ...rest } = state;
+      return { ...rest, ...drag.from };
+    }
     case 'openDesign':
       return state.kind === 'none' ? state : action.design;
     case 'setOption': {
-      if (state.kind !== 'closed') return state;
+      if (state.kind !== 'closed' && state.kind !== 'idle') return state;
       const { option: _option, ...rest } = state;
       return action.id === null ? rest : { ...rest, option: action.id };
     }
     case 'redraw':
-      return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
+      return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...carried(state) } : state;
   }
 }

@@ -18,6 +18,7 @@ export interface DimsView {
 export function dimsNote(method: StreetEdgeMethod | null, edgeLengths: boolean): string {
   if (edgeLengths) {
     switch (method) {
+      case 'road':
       case 'unshared-edge':
         return 'Measured along the street-facing edge.';
       case 'longest-edge':
@@ -27,6 +28,7 @@ export function dimsNote(method: StreetEdgeMethod | null, edgeLengths: boolean):
     }
   }
   switch (method) {
+    case 'road':
     case 'unshared-edge':
       return 'Overall extent measured along the street-facing edge, not edge lengths.';
     case 'longest-edge':
@@ -86,6 +88,7 @@ export function snapNote(kind: SnapKind): string {
   return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up';
 }
 
+export const buildingName = (index: number) => `Building ${index + 1}`;
 export const blockName = (index: number) => `Block ${String.fromCharCode(65 + (index % 26))}`;
 
 /** '3', or '2–5' when the blocks differ. */

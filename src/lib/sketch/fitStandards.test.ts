@@ -15,7 +15,7 @@ const parcel = parcelRect(0, 0, 20, 40);
 const box = (x0: number, y0: number, x1: number, y1: number): Metres[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const lotOf = (kind: FitLot['kind'], zone: string, over: Partial<FitLot> = {}, neighbours: PolygonGeometry[] = [...sides, rear]): FitLot => {
   const p = over.parcel ?? parcel;
-  return { kind, zones: [zone], parcel: p, edges: parcelEdges(p, neighbours), floorHeightM: 3, trim: false, ...over };
+  return { kind, zones: [zone], parcel: p, edges: parcelEdges(p, neighbours), heights: 3, trim: false, ...over };
 };
 const form = (ring: Metres[], storeys: number): FittedForm => ({ ring: ringAt(ring), storeys });
 const metres = (f: FittedForm) => f.ring.map(localProjector(ORIGIN).project);
@@ -148,7 +148,7 @@ describe('fitToStandards', () => {
       const kind = (['house', 'townhouses', 'apartments'] as const)[k % 3];
       const zone = ['NRZ', 'GRZ', 'HCTZ', 'RGZ', 'MUZ', 'TZ'][Math.floor(rnd(0, 5.99))];
       const useAngled = k % 2 === 0;
-      const lot = useAngled ? lotOf(kind, zone, { parcel: angled, edges: parcelEdges(angled, []).map((e, i) => ({ ...e, free: i === 0 })) }) : lotOf(kind, zone);
+      const lot = useAngled ? lotOf(kind, zone, { parcel: angled, edges: parcelEdges(angled, []).map((e, i) => ({ ...e, street: i === 0 })) }) : lotOf(kind, zone);
       const start = form(k % 4 < 2 ? turned : [...turned].reverse(), 1 + Math.floor(rnd(0, 6)));
       const plan = fitToStandards(start, lot);
       count[plan?.kind ?? 'none']++;

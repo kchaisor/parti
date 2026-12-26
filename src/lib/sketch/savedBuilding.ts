@@ -1,21 +1,12 @@
 import type { Position } from '../geo';
-import { PROGRAMS, type GroundUse } from './apartmentRules';
+import { HOME_SIZES, PROGRAMS, type HomeKind } from './apartmentRules';
 import type { Split } from './blocks';
 import { findBuildingType } from './buildingTypes';
+import type { UseRule } from './floors';
+import type { CorePin, Layout } from './layout';
 import { validFloorHeight, validStoreys, type Suggestions } from './mass';
-import type { SketchState, Snap } from './state';
-
-type Closed = Extract<SketchState, { kind: 'closed' }>;
-/** What someone is doing to the building, as opposed to the building. */
-type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'selectedBlock' | 'splitting';
-
-/** A building as it is kept: in undo history, on the device and as an option. */
-export type SavedBuilding = Omit<Closed, Passing>;
-
-export function buildingOnly(s: Closed): SavedBuilding {
-  const { selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, ...rest } = s;
-  return rest;
-}
+import { buildingsOf, type Building, type SavedDesign, type Snap } from './state';
+import type { StepBack } from './stepBacks';
 
 type Check = (v: unknown) => boolean;
 /** One check for every field, so adding a field to a building won't compile until this file says how to read it back. */
@@ -34,14 +25,20 @@ const isLine = (least: number, most = Infinity): Check => (v) => Array.isArray(v
 const isSplitTree: Check = (v) =>
   isObject(v) && ('cut' in v ? isLine(2, 2)(v.cut) && isSplitTree(v.left) && isSplitTree(v.right) : matches<Extract<Split, { storeys: number }>>({ storeys: isStoreys })(v));
 
-const isBuilding = matches<SavedBuilding>({
-  kind: oneOf('closed'),
+const isPositive: Check = (v) => Number.isFinite(v) && (v as number) > 0;
+const isWhole = (least: number): Check => (v) => Number.isInteger(v) && (v as number) >= least;
+const isText: Check = (v) => typeof v === 'string';
+const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check);
+const perHome = (check: Check): Check => matches<Partial<Record<HomeKind, number>>>(Object.fromEntries(HOME_SIZES.map((h) => [h.kind, optional(check)])) as Checks<Record<HomeKind, number>>);
+
+const BUILDING: Checks<Building> = {
   buildingType: (v) => typeof v === 'string' && !!findBuildingType(v),
   mode: oneOf('polyline', 'freehand', 'form'),
   ring: isLine(3),
   suggestions: matches<Suggestions>({
     storeys: isStoreys,
     floorHeightM: (v) => validFloorHeight(v as number),
+    ownHeights: optional((v) => isObject(v) && Object.entries(v).every(([floor, m]) => isWhole(1)(Number(floor)) && isPositive(m))),
     trim: isBoolean,
     drawn: optional(isBoolean),
     edited: matches<Suggestions['edited']>({ storeys: isBoolean, floorHeightM: isBoolean }),
@@ -50,15 +47,32 @@ const isBuilding = matches<SavedBuilding>({
   snap: optional(matches<Snap>({ original: isLine(3), kind: oneOf('rectangle', 'squared') })),
   split: optional(isSplitTree),
   entrances: optional(isLine(1)),
-  groundUse: optional(oneOf(...(Object.keys(PROGRAMS) as GroundUse[]))),
-  option: optional((v) => typeof v === 'string'),
+  uses: optional(listOf(matches<UseRule>({ floor: isWhole(1), block: optional(isText), use: oneOf(...Object.keys(PROGRAMS)) }))),
+  steps: optional(listOf(matches<StepBack>({ from: isWhole(2), depthM: isPositive, facingDeg: optional((v) => Number.isFinite(v)) }))),
+  layout: optional(
+    matches<Layout>({
+      cores: optional(listOf(matches<CorePin>({ at: isPosition, lift: isBoolean }))),
+      corridors: optional(isLine(1)),
+      kept: optional(listOf(isLine(2, 2))),
+      mix: optional(perHome((v) => Number.isFinite(v) && (v as number) >= 0)),
+      minM2: optional(perHome(isPositive)),
+    }),
+  ),
+};
+
+const isDesign = matches<SavedDesign>({
+  ...BUILDING,
+  kind: oneOf('closed'),
+  others: optional(listOf(matches<Building>(BUILDING))),
+  slot: optional(isWhole(0)),
+  option: optional(isText),
 });
 
-/** A building read back from the device, or null if this version of Parti can't make sense of it. */
-export const readBuilding = (v: unknown): SavedBuilding | null => (isBuilding(v) ? (v as SavedBuilding) : null);
+/** A design read back from the device, or null if this version of Parti can't make sense of it. */
+export const readDesign = (v: unknown): SavedDesign | null => (isDesign(v) ? (v as SavedDesign) : null);
 
 /** How a building was drawn, not what it is. */
-const ASIDE: ReadonlySet<string> = new Set(['option', 'mode', 'snap', 'confirmed', 'edited', 'drawn'] satisfies (keyof SavedBuilding | keyof Suggestions)[]);
+const ASIDE: ReadonlySet<string> = new Set(['mode', 'snap', 'confirmed', 'edited', 'drawn'] satisfies (keyof Building | keyof Suggestions)[]);
 
 function plain(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(plain);
@@ -66,5 +80,5 @@ function plain(v: unknown): unknown {
   return Object.fromEntries(Object.keys(v).filter((k) => !ASIDE.has(k)).sort().map((k) => [k, plain(v[k])]));
 }
 
-/** Text that is the same for two buildings that would look and count the same. */
-export const buildingKey = (b: SavedBuilding): string => JSON.stringify(plain(b));
+/** Text that is the same for two designs that would look and count the same, whichever building is being worked on. */
+export const designKey = (d: SavedDesign): string => JSON.stringify(plain(buildingsOf(d)));

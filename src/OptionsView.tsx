@@ -1,18 +1,25 @@
-import { gfaM2 } from './lib/sketch/mass';
+import { useMemo } from 'react';
+import { gfaOf } from './BuildingsView';
 import { storeyRange } from './lib/sketch/panelCopy';
 import type { PolygonGeometry } from './lib/geo';
-import type { SavedBuilding } from './lib/sketch/savedBuilding';
+import { buildingsOf, type SavedDesign } from './lib/sketch/state';
 import type { SavedDesigns } from './useSavedDesigns';
-import { builtBlocks, type BuiltBlock } from './useSketch';
+import { builtBlocks, builtTiers, type BuiltBlock } from './useOthers';
 
 export const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
-const areaOf = (b: BuiltBlock) => (b.footprint.kind === 'ok' ? b.footprint.areaM2 : 0);
-export const floorAreaM2 = (blocks: BuiltBlock[]) => blocks.reduce((sum, b) => sum + gfaM2(areaOf(b), b.storeys), 0);
-export const footprintM2 = (blocks: BuiltBlock[]) => blocks.reduce((sum, b) => sum + areaOf(b), 0);
 export const storeysText = (blocks: BuiltBlock[]) => {
   const range = storeyRange(blocks.map((b) => b.storeys));
   return `${range} ${range === '1' ? 'storey' : 'storeys'}`;
 };
+
+export const buildingsText = (n: number) => (n > 1 ? `${n} buildings · ` : '');
+
+function Summary({ design, geometry }: { design: SavedDesign; geometry: PolygonGeometry }) {
+  return useMemo(() => {
+    const all = buildingsOf(design);
+    return `${buildingsText(all.length)}${storeysText(all.flatMap((b) => builtBlocks(b, geometry)))} · ${m2(all.reduce((sum, b) => sum + gfaOf(builtTiers(b, geometry)), 0))}`;
+  }, [design, geometry]);
+}
 
 export const cannotOpen = 'Saved, but this version of Parti can’t open it.';
 
@@ -39,12 +46,8 @@ export function Notice({ designs }: { designs: SavedDesigns }) {
 /** The lot's saved options, in the side bar. */
 export function OptionsView({ designs, geometry, onCompare }: { designs: SavedDesigns; geometry: PolygonGeometry; onCompare: () => void }) {
   const { options, current, showing, changed } = designs;
-  if (designs.currentUnreadable) return <p className="error" role="alert">There is a saved building on this lot, but this version of Parti can’t open it. Drawing a new one replaces it.</p>;
+  if (designs.currentUnreadable) return <p className="error" role="alert">There is a saved design on this lot, but this version of Parti can’t open it. Drawing a new one replaces it.</p>;
   if (!current && options.length === 0) return <Notice designs={designs} />;
-  const line = (b: SavedBuilding) => {
-    const blocks = builtBlocks(b, geometry);
-    return `${storeysText(blocks)} · ${m2(floorAreaM2(blocks))}`;
-  };
   const columns = options.length + (current && showing === null ? 1 : 0);
   return (
     <section className="options" aria-label="Design options" data-testid="options">
@@ -57,9 +60,9 @@ export function OptionsView({ designs, geometry, onCompare }: { designs: SavedDe
         )}
       </div>
       {options.map((o) => (
-        <button key={o.id} type="button" className="option" aria-pressed={o.id === showing} disabled={!o.building} data-testid="option" onClick={() => designs.open(o.id)}>
+        <button key={o.id} type="button" className="option" aria-pressed={o.id === showing} disabled={!o.design} data-testid="option" onClick={() => designs.open(o.id)}>
           <span>{o.name}</span>
-          <span>{o.building ? line(o.building) : cannotOpen}</span>
+          <span>{o.design ? <Summary design={o.design} geometry={geometry} /> : cannotOpen}</span>
         </button>
       ))}
       {current && showing === null && (

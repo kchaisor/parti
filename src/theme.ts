@@ -71,6 +71,7 @@ export const HOME_COLOURS = {
 } as const;
 export const PREMISES_COLOURS = {
   shop: ['#BFA0A8', '#B3939C'],
+  office: ['#A9B4DC', '#9AA6D2'],
   town2: ['#CDAE86', '#C1A178'],
   town3: ['#B99872', '#AD8C66'],
 } as const;
@@ -141,6 +142,16 @@ export const CLOSE_BUTTON = {
   enabledText: '#FFFFFF',
   disabledBackground: '#EEF1F4',
   disabledText: '#8A939E',
+};
+
+export const SITE_COLOURS = { tree: '#2F7D4F', easement: '#B45309', contour: '#7A5C3E', halo: '#FFFFFF' };
+export const SITE_STYLE = {
+  treeOpacity: 0.12,
+  largeTreeOpacity: 0.3,
+  trunkRadius: 2.5,
+  easementWidth: 2,
+  easementDash: [3, 2],
+  contourWidth: 1.25,
 };
 
 export const SHADOW_COLOURS = {

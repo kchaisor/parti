@@ -3,7 +3,11 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { cornerCuts, isSplit, type Block } from './lib/sketch/blocks';
 import type { DesignAction } from './lib/sketch/design';
 import { blockName, storeyRange } from './lib/sketch/panelCopy';
-import type { SketchState } from './lib/sketch/state';
+import { besideHome, locked, merged, unlocked } from './lib/sketch/places';
+import type { Apartments } from './useApartments';
+import { homeSize } from './lib/sketch/apartmentRules';
+import { othersOf, type SketchState } from './lib/sketch/state';
+import type { PolygonGeometry } from './lib/geo';
 
 const GAP_PX = 36;
 const EDGE_PX = 12;
@@ -12,15 +16,47 @@ interface Props {
   mapRef: RefObject<MapLibreMap | null>;
   state: SketchState;
   blocks: Block[] | null;
+  parcel: PolygonGeometry | null;
+  /** The apartments are drawn, so there is a layout to arrange. */
+  canArrange: boolean;
+  apartments: Apartments | null;
   canUndo: boolean;
   canRedo: boolean;
   dispatch: Dispatch<DesignAction>;
 }
 
+/** What can be done to the picked apartment. */
+function HomeTools({ apartments: { plan, layout, pickedHome }, dispatch }: { apartments: Apartments; dispatch: Dispatch<DesignAction> }) {
+  if (!pickedHome || plan.kind !== 'ok') return null;
+  const { home, number, floor } = pickedHome;
+  const beside = (['start', 'end'] as const).flatMap((way) => besideHome(floor, home, way) ?? []);
+  return (
+    <>
+      <span className="storeys" aria-live="polite" data-testid="picked-home">
+        <span className="which">Apartment {number}</span>
+        {homeSize(home.kind).short}, {Math.round(home.areaM2)} m²
+      </span>
+      <button type="button" data-testid="home-lock" aria-pressed={home.kept} onClick={() => dispatch({ type: 'setPlaces', places: (home.kept ? unlocked : locked)(plan, layout, floor, home) })}>
+        {home.kept ? 'Unlock' : 'Lock'}
+      </button>
+      {beside.map((other) => {
+        const places = merged(plan, layout, floor, home, other);
+        return (
+          places && (
+            <button key={other.a0} type="button" data-testid="home-merge" onClick={() => dispatch({ type: 'setPlaces', places })}>
+              Merge with {floor.homes.indexOf(other) + 1}
+            </button>
+          )
+        );
+      })}
+    </>
+  );
+}
+
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apartments, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const building = state.kind === 'closed' && !state.pull ? state : null;
+  const building = state.kind === 'closed' && !state.pull && !state.drag ? state : null;
   const ring = building?.ring;
 
   useLayoutEffect(() => {
@@ -43,7 +79,7 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring, building?.splitting]);
+  }, [mapRef, ring, building?.splitting, building?.placing, building?.arranging, apartments?.pickedHome]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
@@ -82,6 +118,25 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
                 Done
               </button>
             </>
+          ) : building.placing ? (
+            <>
+              <span className="tool-note">Drag {othersOf(state).length ? 'a' : 'the'} building to move it, or the round handle to turn it</span>
+              {([15, -15] as const).map((byDeg) => (
+                <button key={byDeg} type="button" data-testid={byDeg > 0 ? 'turn-left' : 'turn-right'} aria-label={byDeg > 0 ? 'Turn 15 degrees left' : 'Turn 15 degrees right'} onClick={() => dispatch({ type: 'turnBuilding', byDeg, parcel })}>
+                  {byDeg > 0 ? '↺' : '↻'} 15°
+                </button>
+              ))}
+              <button type="button" className="ruled" data-testid="place-done" onClick={() => dispatch({ type: 'endPlacing' })}>
+                Done
+              </button>
+            </>
+          ) : building.arranging && canArrange ? (
+            <>
+              {apartments?.pickedHome ? <HomeTools apartments={apartments} dispatch={dispatch} /> : <span className="tool-note">Drag a stair, lift or corridor. Tap an apartment to change it.</span>}
+              <button type="button" data-testid="arrange-done" onClick={() => dispatch({ type: 'endArrange' })}>
+                Done
+              </button>
+            </>
           ) : (
             <>
               <button type="button" aria-label="Add a storey" data-testid="storey-up" onClick={() => dispatch({ type: 'stepStoreys', by: 1 })}>
@@ -94,9 +149,17 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
               <button type="button" aria-label="Remove a storey" data-testid="storey-down" disabled={active.every((b) => b.storeys <= 1)} onClick={() => dispatch({ type: 'stepStoreys', by: -1 })}>
                 −
               </button>
-              <button type="button" className="ruled" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
+              <button type="button" className="ruled" data-testid="move" onClick={() => dispatch({ type: 'startPlacing' })}>
+                Move
+              </button>
+              <button type="button" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
                 Split
               </button>
+              {canArrange && (
+                <button type="button" data-testid="arrange" onClick={() => dispatch({ type: 'startArrange' })}>
+                  Arrange
+                </button>
+              )}
               {split && (
                 <button type="button" data-testid="join" onClick={() => dispatch({ type: 'joinBlocks' })}>
                   Join all

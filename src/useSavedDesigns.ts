@@ -2,27 +2,27 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from
 import type { PolygonGeometry, Position } from './lib/geo';
 import { insideRing } from './lib/sketch/clip';
 import type { DesignAction } from './lib/sketch/design';
-import { buildingKey, buildingOnly, readBuilding, type SavedBuilding } from './lib/sketch/savedBuilding';
+import { designKey, readDesign } from './lib/sketch/savedBuilding';
 import { allLots, isPartiKey, readLot, readOpen, removeLot, withOption, writeLot, writeOpen, type SavedLot } from './lib/sketch/savedLots';
-import type { SketchState } from './lib/sketch/state';
+import { designOf, type SavedDesign, type SketchState } from './lib/sketch/state';
 import type { LotToOpen, Selection } from './useParcelMap';
 
 export interface DesignOption {
   id: string;
   name: string;
   /** Null when this version of Parti can't read it. */
-  building: SavedBuilding | null;
+  design: SavedDesign | null;
 }
 
 export interface SavedDesigns {
   options: DesignOption[];
-  /** The building on the lot now. */
-  current: SavedBuilding | null;
-  /** The option the building on the lot matches. */
+  /** What is built on the lot now. */
+  current: SavedDesign | null;
+  /** The option it matches. */
   showing: string | null;
   /** The option it was opened from and has since moved away from. */
   changed: DesignOption | null;
-  /** The building being worked on was found, but this version can't read it. */
+  /** The design being worked on was found, but this version can't read it. */
   currentUnreadable: boolean;
   /** Every lot with a design, newest first. */
   lots: SavedLot[];
@@ -51,7 +51,7 @@ function contains(geometry: PolygonGeometry, p: Position): boolean {
 const NO_LOTS: { lots: SavedLot[]; unreadable: number } = { lots: [], unreadable: 0 };
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-/** Keeps each lot's building and its options on this device, and brings them back. Call it after useSketch, which clears the sketch for a new lot. */
+/** Keeps each lot's design and its options on this device, and brings them back. Call it after useSketch, which clears the sketch for a new lot. */
 export function useSavedDesigns(
   mapReady: boolean,
   selection: Selection | null,
@@ -102,14 +102,13 @@ export function useSavedDesigns(
     [attempt],
   );
 
-  const building = settled.kind === 'closed' && settled.confirmed ? settled : null;
+  const current = useMemo(() => designOf(settled), [settled]);
   // Declared before the effect that loads a lot, so the last lot's building is never written to this one.
   useEffect(() => {
-    if (!building || !pfi || loadedFor.current !== pfi) return;
-    const current = buildingOnly(building);
+    if (!current || !pfi || loadedFor.current !== pfi) return;
     if (lot && JSON.stringify(lot.current) === JSON.stringify(current)) return;
     change((l) => ({ ...l, current }));
-  }, [building, pfi]);
+  }, [current, pfi]);
 
   useEffect(() => {
     const before = loadedFor.current;
@@ -128,7 +127,7 @@ export function useSavedDesigns(
       return readLot(store, pfi);
     }, null);
     setLot(found);
-    const design = readBuilding(found?.current);
+    const design = readDesign(found?.current);
     if (design) dispatch({ type: 'openDesign', design });
   }, [pfi, attempt, dispatch]);
 
@@ -156,14 +155,13 @@ export function useSavedDesigns(
     return () => window.removeEventListener('storage', onStorage);
   }, [attempt]);
 
-  const options = useMemo((): DesignOption[] => (lot?.options ?? []).map(({ id, name, design }) => ({ id, name, building: readBuilding(design) })), [lot]);
-  const keys = useMemo(() => new Map(options.map((o) => [o.id, o.building && buildingKey(o.building)])), [options]);
-  const current = useMemo(() => (building ? buildingOnly(building) : null), [building]);
-  const currentKey = useMemo(() => current && buildingKey(current), [current]);
+  const options = useMemo((): DesignOption[] => (lot?.options ?? []).map(({ id, name, design }) => ({ id, name, design: readDesign(design) })), [lot]);
+  const keys = useMemo(() => new Map(options.map((o) => [o.id, o.design && designKey(o.design)])), [options]);
+  const currentKey = useMemo(() => current && designKey(current), [current]);
   const from = options.find((o) => o.id === current?.option) ?? null;
   const same = currentKey === null ? [] : options.filter((o) => keys.get(o.id) === currentKey);
   const showing = (same.find((o) => o === from) ?? same[0])?.id ?? null;
-  const currentUnreadable = lot?.current !== undefined && state.kind === 'needType' && !readBuilding(lot.current);
+  const currentUnreadable = lot?.current !== undefined && state.kind === 'needType' && !readDesign(lot.current);
 
   return {
     options,
@@ -195,8 +193,8 @@ export function useSavedDesigns(
     },
     open(id) {
       const option = options.find((o) => o.id === id);
-      if (!option?.building || (id === showing && id === current?.option)) return;
-      dispatch({ type: 'openDesign', design: { ...option.building, option: id } });
+      if (!option?.design || (id === showing && id === current?.option)) return;
+      dispatch({ type: 'openDesign', design: { ...option.design, option: id } });
       setNotice(
         current && showing === null
           ? {

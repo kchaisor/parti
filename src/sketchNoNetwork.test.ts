@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const SRC = __dirname;
-const BANNED = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'Image', 'arcgisQuery', 'fetchParcelTile', 'lookupPlanning', 'searchAddresses']);
+const BANNED = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'Image', 'arcgisQuery', 'fetchParcelTile', 'lookupPlanning', 'lookupSite', 'searchAddresses']);
 
 const sketchFiles = [
   ...readdirSync(join(SRC, 'lib', 'sketch')).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).map((f) => join(SRC, 'lib', 'sketch', f)),
@@ -36,6 +36,11 @@ const sketchFiles = [
   join(SRC, 'OptionsView.tsx'),
   join(SRC, 'CompareView.tsx'),
   join(SRC, 'SavedLotsView.tsx'),
+  join(SRC, 'useOthers.ts'),
+  join(SRC, 'BuildingsView.tsx'),
+  join(SRC, 'map', 'placeOverlay.ts'),
+  join(SRC, 'SiteView.tsx'),
+  join(SRC, 'map', 'siteLayers.ts'),
 ];
 
 const networkUses = (file: string) => networkUsesOf(readFileSync(file, 'utf8'), file);

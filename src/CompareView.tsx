@@ -1,65 +1,85 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AxoView } from './AxoView';
-import { Notice, cannotOpen, floorAreaM2, footprintM2, m2, storeysText } from './OptionsView';
+import { gfaOf } from './BuildingsView';
+import { Notice, cannotOpen, m2, storeysText } from './OptionsView';
 import type { PolygonGeometry, Position } from './lib/geo';
+import { HOME_SIZES } from './lib/sketch/apartmentRules';
 import { apartmentStats } from './lib/sketch/apartmentStats';
-import { axoOf, boxOf, type Box, type Solid } from './lib/sketch/axo';
+import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
 import { findBuildingType } from './lib/sketch/buildingTypes';
-import { footprintOf } from './lib/sketch/clip';
-import { AXIS_FRAME, measureSketch } from './lib/sketch/measure';
-import type { SavedBuilding } from './lib/sketch/savedBuilding';
+import { heightsOf, topOf } from './lib/sketch/floors';
+import { buildingName } from './lib/sketch/panelCopy';
 import { standardsSummary } from './lib/sketch/standardChecks';
-import type { StreetEdge } from './lib/sketch/streetEdge';
+import { buildingsOf, type Building, type SavedDesign, type SketchState } from './lib/sketch/state';
+import type { ParcelEdge } from './lib/sketch/streetEdge';
 import { apartmentCollection, massParts } from './map/mass';
 import { MASS_COLOURS } from './theme';
-import { useApartments, type Apartments } from './useApartments';
 import type { SavedDesigns } from './useSavedDesigns';
-import { builtBlocks, type BuiltBlock } from './useSketch';
-import { useStandards } from './useStandards';
+import { builtTiers, useOthers, type BuiltTier, type OtherOnSite } from './useOthers';
+import { checkEach } from './useStandards';
 
 export interface Site {
   geometry: PolygonGeometry;
-  neighbours: PolygonGeometry[];
+  edges: ParcelEdge[];
   zones: string[] | null;
-  frame: StreetEdge | null;
   streetDeg: number | null;
 }
 
 const NO_NUMBER = '–';
 
 /** The same solids the map draws: apartments where they are laid out, plain storeys where not. */
-export function solidsOf(building: SavedBuilding, blocks: BuiltBlock[], plan: Apartments['plan'] | null): Solid[] {
-  const { floorHeightM } = building.suggestions;
+function standing(building: Building, tiers: BuiltTier[], floors: OtherOnSite['floors']): Standing {
+  const heights = heightsOf(building);
   const solid = (f: { geometry: { coordinates: Position[][] }; properties: { base: number; height: number } }, colour: string): Solid => ({ ring: f.geometry.coordinates[0].slice(0, -1), base: f.properties.base, height: f.properties.height, colour });
-  if (plan?.kind === 'ok') return apartmentCollection(plan.floors, floorHeightM, Infinity).features.map((f) => solid(f, f.properties.colour));
-  const parts = blocks.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys }] : []));
-  return massParts(parts, floorHeightM).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA));
+  if (floors) return { ring: building.ring, solids: apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour)) };
+  const parts = tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, storeys: t.storeys, from: t.from }] : []));
+  return { ring: building.ring, solids: massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA)) };
 }
 
-/** One design's drawing and numbers, worked out the same way as on the map and in the side bar. */
-function Design({ building, site, box, name }: { building: SavedBuilding; site: Site; box: Box; name: string }) {
-  const { geometry, neighbours, zones, frame, streetDeg } = site;
-  const blocks = useMemo(() => builtBlocks(building, geometry), [building, geometry]);
-  const measure = useMemo(() => measureSketch(building.ring, true, geometry, frame ?? AXIS_FRAME), [building, geometry, frame]);
-  const footprint = useMemo(() => footprintOf(building.ring, geometry, building.suggestions.trim), [building, geometry]);
-  const apartments = useApartments(building, blocks, streetDeg);
-  const standards = useStandards(building, measure, footprint, blocks, zones, geometry, neighbours);
-  const plan = apartments?.plan ?? null;
-  const axo = useMemo(() => axoOf(solidsOf(building, blocks, plan), geometry, streetDeg), [building, blocks, plan, geometry, streetDeg]);
-  const stats = plan?.kind === 'ok' ? apartmentStats(plan.floors) : null;
-  const tallestM = Math.max(...blocks.map((b) => b.storeys)) * building.suggestions.floorHeightM;
-  const premises = stats && [stats.shops && `${stats.shops} shops`, stats.townhouses && `${stats.townhouses} townhouses`].filter(Boolean).join(', ');
+/** A design without its apartments, which is quicker to work out and takes up the same space. */
+export const plainAxo = (design: SavedDesign | null, geometry: PolygonGeometry, streetDeg: number | null) =>
+  axoOf(design ? buildingsOf(design).map((b) => standing(b, builtTiers(b, geometry), null)) : [], geometry, streetDeg);
+
+/** Every building worked out as the ones beside the active one are, by asking for the lot with none active. */
+function useAll(design: SavedDesign, { geometry, streetDeg }: Site): OtherOnSite[] {
+  const lot = useMemo((): SketchState => ({ kind: 'idle', buildingType: design.buildingType, mode: design.mode, others: buildingsOf(design) }), [design]);
+  return useOthers(lot, geometry, streetDeg);
+}
+
+function standardsText(all: OtherOnSite[], { zones, geometry, edges }: Site): string {
+  const lines = [...checkEach(all, null, zones, geometry, edges)].map(([index, result]) => [index, standardsSummary(result)] as const);
+  if (!lines.length) return NO_NUMBER;
+  if (lines.every(([, text]) => text === lines[0][1])) return lines[0][1];
+  return lines.map(([index, text]) => `${buildingName(index)}: ${text}`).join(' ');
+}
+
+const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
+
+/** One design's drawing and numbers, for every building on the lot. */
+function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
+  const { geometry, streetDeg } = site;
+  const all = useAll(design, site);
+  const axo = useMemo(() => axoOf(all.map((o) => standing(o.building, o.tiers, o.floors)), geometry, streetDeg), [all, geometry, streetDeg]);
+  const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges]);
+  const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
+  const stats = planned.length ? apartmentStats(planned.flat()) : null;
+  const tallestM = Math.max(...all.flatMap((o) => o.blocks.map((b) => topOf(heightsOf(o.building), b.storeys))));
+  const types = [...new Set(all.map((o) => findBuildingType(o.building.buildingType)?.label ?? NO_NUMBER))].join(', ');
+  const premises = stats && [...counted(stats.shops, 'shop'), ...counted(stats.offices, 'office'), ...counted(stats.townhouses, 'townhouse')].join(', ');
+  const mix = stats?.mix.filter((r) => HOME_SIZES.some((h) => h.kind === r.kind)).map((r) => `${r.count} × ${r.label.toLowerCase()}`);
+  // Lifts and stairs run down to the ground, so the lowest floor has them all.
+  const cores = planned.flatMap((floors) => floors.find((f) => f.from === 1)?.cores ?? []);
   const rows: [string, string][] = [
-    ['Type', findBuildingType(building.buildingType)?.label ?? NO_NUMBER],
-    ['Height', `${storeysText(blocks)}, ${tallestM.toFixed(1)} m`],
-    ['Footprint', m2(footprintM2(blocks))],
-    ['GFA', m2(floorAreaM2(blocks))],
+    ['Type', `${all.length > 1 ? `${all.length} buildings: ` : ''}${types}`],
+    ['Height', `${storeysText(all.flatMap((o) => o.blocks))}, ${tallestM.toFixed(1)} m`],
+    ['Footprint', m2(all.reduce((sum, o) => sum + o.footprintM2, 0))],
+    ['GFA', m2(all.reduce((sum, o) => sum + gfaOf(o.tiers), 0))],
     ['Apartments', stats ? `${stats.homes}` : NO_NUMBER],
-    ['Mix', stats?.mix.filter((r) => r.kind !== 'shop' && r.kind !== 'town2' && r.kind !== 'town3').map((r) => `${r.count} × ${r.label.toLowerCase()}`).join(', ') || NO_NUMBER],
-    ['Ground floor', premises || NO_NUMBER],
+    ['Mix', mix?.join(', ') || NO_NUMBER],
+    ['Other uses', premises || NO_NUMBER],
     ['Net area', stats ? `${m2(stats.netM2)}, ${Math.round(stats.efficiency * 100)}% of gross` : NO_NUMBER],
-    ['Lifts and stairs', plan?.kind === 'ok' ? `${plan.lifts} and ${plan.stairs}` : NO_NUMBER],
-    ['Housing standards', standards ? standardsSummary(standards.result) : NO_NUMBER],
+    ['Lifts and stairs', stats ? `${cores.reduce((n, c) => n + c.lifts.length, 0)} and ${cores.length}` : NO_NUMBER],
+    ['Housing standards', standards],
   ];
   return (
     <>
@@ -93,9 +113,9 @@ export function CompareView({ designs, site, onClose }: { designs: SavedDesigns;
     if (!ref.current?.open) ref.current?.showModal();
   }, []);
   const { options, current, showing } = designs;
-  const columns = useMemo(() => [...(current && showing === null ? [{ id: null, name: 'Now, not saved', building: current }] : []), ...options], [options, current, showing]);
+  const columns = useMemo(() => [...(current && showing === null ? [{ id: null, name: 'Now, not saved', design: current }] : []), ...options], [options, current, showing]);
   const box = useMemo(
-    () => boxOf(columns.flatMap(({ building }) => (building ? [axoOf(solidsOf(building, builtBlocks(building, site.geometry), null), site.geometry, site.streetDeg)] : []))),
+    () => boxOf(columns.flatMap(({ design }) => (design ? [plainAxo(design, site.geometry, site.streetDeg)] : []))),
     [columns, site.geometry, site.streetDeg],
   );
   return (
@@ -109,10 +129,10 @@ export function CompareView({ designs, site, onClose }: { designs: SavedDesigns;
       </div>
       <Notice designs={designs} />
       <div className="compare-columns">
-        {columns.map(({ id, name, building }) => (
+        {columns.map(({ id, name, design }) => (
           <section key={id ?? 'now'} aria-label={name} data-testid="compare-column" data-showing={id === showing}>
             {id === null ? <strong className="name">{name}</strong> : <NameField name={name} onRename={(to) => designs.rename(id, to)} />}
-            {building ? <Design building={building} site={site} box={box} name={name} /> : <p className="error">{cannotOpen}</p>}
+            {design ? <Design design={design} site={site} box={box} name={name} /> : <p className="error">{cannotOpen}</p>}
             <div className="row">
               {id === null ? (
                 <button type="button" data-testid="compare-save" onClick={designs.saveNew}>
@@ -123,7 +143,7 @@ export function CompareView({ designs, site, onClose }: { designs: SavedDesigns;
                   <button
                     type="button"
                     data-testid="compare-open"
-                    disabled={!building || id === showing}
+                    disabled={!design || id === showing}
                     onClick={() => {
                       designs.open(id);
                       onClose();

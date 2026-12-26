@@ -1,18 +1,19 @@
 import { AxoView } from './AxoView';
-import { solidsOf } from './CompareView';
-import { Notice, storeysText } from './OptionsView';
-import { axoOf, boxOf } from './lib/sketch/axo';
-import { readBuilding } from './lib/sketch/savedBuilding';
+import { plainAxo } from './CompareView';
+import { Notice, buildingsText, storeysText } from './OptionsView';
+import { boxOf } from './lib/sketch/axo';
+import { readDesign } from './lib/sketch/savedBuilding';
 import type { SavedLot } from './lib/sketch/savedLots';
+import { buildingsOf } from './lib/sketch/state';
 import type { SavedDesigns } from './useSavedDesigns';
-import { builtBlocks } from './useSketch';
+import { builtBlocks } from './useOthers';
 
 const day = new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 
 function Row({ lot, designs }: { lot: SavedLot; designs: SavedDesigns }) {
-  const building = [lot.current, ...lot.options.map((o) => o.design)].map(readBuilding).find((b) => b !== null) ?? null;
-  const blocks = building && builtBlocks(building, lot.geometry);
-  const axo = axoOf(building && blocks ? solidsOf(building, blocks, null) : [], lot.geometry, null);
+  const design = [lot.current, ...lot.options.map((o) => o.design)].map(readDesign).find((d) => d !== null) ?? null;
+  const buildings = design ? buildingsOf(design) : [];
+  const axo = plainAxo(design, lot.geometry, null);
   const name = lot.address ?? `Lot ${lot.pfi}`;
   return (
     <li>
@@ -21,7 +22,7 @@ function Row({ lot, designs }: { lot: SavedLot; designs: SavedDesigns }) {
         <span>
           <strong>{name}</strong>
           <small>
-            {blocks ? storeysText(blocks) : 'Can’t be read by this version'}
+            {design ? `${buildingsText(buildings.length)}${storeysText(buildings.flatMap((b) => builtBlocks(b, lot.geometry)))}` : 'Can’t be read by this version'}
             {lot.options.length > 0 && ` · ${lot.options.length} ${lot.options.length === 1 ? 'option' : 'options'}`} · {day.format(lot.savedAt)}
           </small>
         </span>

@@ -1,11 +1,13 @@
 import type { PolygonGeometry, Position } from '../geo';
 import type { BuildingKind } from './buildingTypes';
+import { topOf, usualHeight, type FloorHeights } from './floors';
 import { parcelCentre, pointSegmentDistance, polygonAreaM2, segmentDistance } from './measure';
 import { plateDepthM } from './plateDepth';
 import { localProjector, type Metres } from './projection';
 import {
   BOUNDARY_WALL,
   LIVING_WIDTH,
+  MID_RISE_BUILDING_GAP_M,
   MID_RISE_STREET,
   ROOM_CLAUSE,
   ROOM_DEPTH,
@@ -21,24 +23,33 @@ import {
   type Code,
   type HeightLimit,
 } from './standards';
+import { nearestGap } from './placing';
 import type { ParcelEdge } from './streetEdge';
 
 /** check: Parti can't tell from what it knows, so a person has to. */
 export type CheckStatus = 'meets' | 'over' | 'check';
 
 export interface StandardCheck {
-  id: 'height' | 'street' | 'sides' | 'coverage' | 'plate';
+  id: 'height' | 'street' | 'sides' | 'coverage' | 'apart' | 'plate';
   label: string;
   status: CheckStatus;
   detail: string;
   sourceUrl: string;
 }
 
-/** Part of the building with its own height. A building that isn't split is one block. */
+/** Part of the building with its own outline and height. A plain building is one. Where floors step back, each tier is one, measured from the ground. */
 export interface CheckBlock {
   ring: Position[];
   storeys: number;
-  floorHeightM: number;
+  heights: FloorHeights;
+  /** The lowest floor with this outline. Left out, the ground floor. */
+  from?: number;
+}
+
+/** Another building on the same lot. */
+export interface OtherBuilding {
+  ring: Position[];
+  footprintM2: number;
 }
 
 export interface StandardsInput {
@@ -53,6 +64,7 @@ export interface StandardsInput {
   /** Ground covered, after any trim. null while the outline is still open. */
   footprintM2: number | null;
   within: boolean;
+  others?: OtherBuilding[];
 }
 
 export type StandardsResult = { state: 'no-zone' } | { state: 'no-code'; reason: string; checks: StandardCheck[] } | { state: 'checked'; code: Code; checks: StandardCheck[] };
@@ -67,7 +79,7 @@ export function parcelAreaM2(parcel: PolygonGeometry): number {
   return polygons.reduce((sum, [outer, ...holes]) => sum + polygonAreaM2(outer as Position[]) - holes.reduce((h, r) => h + polygonAreaM2(r as Position[]), 0), 0);
 }
 
-export const heightOf = (b: CheckBlock) => b.storeys * b.floorHeightM;
+export const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys);
 
 function heightCheck(blocks: CheckBlock[], limit: HeightLimit): StandardCheck {
   const h = Math.max(...blocks.map(heightOf));
@@ -89,6 +101,7 @@ export type Wall = [Metres, Metres];
 interface Placed {
   walls: Wall[];
   heightM: number;
+  onGround: boolean;
 }
 
 const distanceTo = (walls: Wall[], e: ParcelEdge) => Math.min(...walls.map((w) => segmentDistance(w, [e.a, e.b])));
@@ -132,7 +145,7 @@ function sidesCheck(code: Code, blocks: Placed[], sides: ParcelEdge[]): Standard
   const tooHigh = onBoundary.find((n) => n.block.heightM > maxHeightM + EPS_M);
   if (tooHigh) return { ...base, status: 'over', detail: `A wall on the boundary is ${m1(tooHigh.block.heightM)} high. It can be ${m1(maxHeightM)} there.` };
   for (const edge of new Set(onBoundary.map((n) => n.edge))) {
-    const length = lengthOnBoundary(blocks.flatMap((b) => b.walls), edge);
+    const length = lengthOnBoundary(blocks.filter((b) => b.onGround).flatMap((b) => b.walls), edge);
     const allowed = boundaryWallAllowedM(edge);
     if (length > allowed + EPS_M) return { ...base, status: 'over', detail: `${m1(length)} of wall is on one boundary. It can be ${m1(allowed)}, unless the neighbour's wall there is longer.` };
   }
@@ -160,7 +173,7 @@ function plateCheck(clause: string, outline: Metres[], floorHeightM: number): St
 
 export function checkStandards(input: StandardsInput): StandardsResult {
   if (input.zones === null) return { state: 'no-zone' };
-  const { kind, blocks, parcel, edges } = input;
+  const { kind, blocks, parcel, edges, others = [] } = input;
   const zones = [...new Set(input.zones.map(baseZone))];
   if (zones.length !== 1) return { state: 'no-code', reason: zones.length ? `This lot is in more than one zone (${zones.join(', ')}). Check each by hand.` : 'No zone was returned for this lot.', checks: [] };
   const [zone] = zones;
@@ -179,11 +192,12 @@ export function checkStandards(input: StandardsInput): StandardsResult {
   const rings = blocks.map((b) => b.ring.map(project));
   const placed = rings.map((ring, i): Placed => ({
     heightM: heightOf(blocks[i]),
+    onGround: (blocks[i].from ?? 1) === 1,
     walls: (closed ? ring : ring.slice(0, -1)).map((p, k): Wall => [p, ring[(k + 1) % ring.length]]),
   }));
   if (SIDE_SETBACKS[code.clause].length && placed.every((b) => b.walls.length)) {
-    const streets = edges.filter((e) => e.free);
-    const sides = edges.filter((e) => !e.free);
+    const streets = edges.filter((e) => e.street);
+    const sides = edges.filter((e) => !e.street);
     const setbacks = { id: 'sides' as const, label: 'Setbacks', status: 'check' as const, sourceUrl: clauseUrl(`${code.clause}.02`) };
     if (!input.within) checks.push({ ...setbacks, detail: 'The outline crosses the boundary, so setbacks are not checked.' });
     else if (!streets.length || !sides.length) checks.push({ ...setbacks, detail: "Parti can't tell which boundary is the street here, so setbacks are not checked." });
@@ -191,17 +205,27 @@ export function checkStandards(input: StandardsInput): StandardsResult {
   }
   const cover = maxCoverage(zone, code);
   if (cover !== null && input.footprintM2 !== null) {
-    const share = input.footprintM2 / lotM2;
+    const share = (input.footprintM2 + others.reduce((sum, o) => sum + o.footprintM2, 0)) / lotM2;
     checks.push({
       id: 'coverage',
       label: 'Site coverage',
       status: share <= cover + 0.0005 ? 'meets' : 'over',
-      detail: `${pct(share)} of the lot. The limit is ${pct(cover)}, or ${Math.floor(cover * lotM2).toLocaleString('en-AU')} m².`,
+      detail: `${pct(share)} of the lot${others.length ? ', all buildings together' : ''}. The limit is ${pct(cover)}, or ${Math.floor(cover * lotM2).toLocaleString('en-AU')} m².`,
       sourceUrl: clauseUrl(`${code.clause}.02`),
     });
   }
+  const gap = closed && code.clause === '57' ? nearestGap(input.outline, others.map((o) => o.ring)) : null;
+  if (gap) {
+    checks.push({
+      id: 'apart',
+      label: 'Between buildings',
+      status: gap.m >= MID_RISE_BUILDING_GAP_M - EPS_M ? 'meets' : 'check',
+      detail: `${m1(gap.m)}. It needs ${m1(MID_RISE_BUILDING_GAP_M)} where a main window or balcony looks across.`,
+      sourceUrl: clauseUrl('57.02'),
+    });
+  }
   const roomClause = ROOM_CLAUSE[code.clause];
-  if (closed && roomClause) checks.push(plateCheck(roomClause, input.outline.map(project), Math.min(...blocks.map((b) => b.floorHeightM))));
+  if (closed && roomClause) checks.push(plateCheck(roomClause, input.outline.map(project), Math.min(...blocks.map((b) => usualHeight(b.heights)))));
   return { state: 'checked', code, checks };
 }
 

@@ -12,7 +12,7 @@ import {
   PUSH_PULL_PARALLEL_MIN_SIN,
 } from './tolerances';
 
-export type PullClamp = 'none' | 'boundary' | 'min-size';
+export type PullClamp = 'none' | 'boundary' | 'min-size' | 'building';
 
 export interface PushPullResult {
   ring: Position[];
