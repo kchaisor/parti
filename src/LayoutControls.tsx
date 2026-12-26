@@ -6,7 +6,7 @@ import { MAX_MIN_HOME_M2, MIN_HOME_M2, targetsOf, validMinM2, validShare, type L
 import { loadedOn, sideOf, withStair, withoutCore, type Side } from './lib/sketch/places';
 import type { Apartments } from './useApartments';
 
-type Places = Pick<Layout, 'cores' | 'corridors'>;
+type Places = Pick<Layout, 'cores' | 'corridors' | 'kept'>;
 
 /** A number that may be left empty. */
 function MaybeNumber({ label, testId, value, placeholder, valid, onChange }: { label: string; testId: string; value: number | undefined; placeholder: string; valid: (n: number) => boolean; onChange: (n: number | undefined) => void }) {
@@ -90,13 +90,23 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
               Add a stair
             </button>
           )}
-          {(layout?.cores || layout?.corridors) && (
+          {(layout?.cores || layout?.corridors || layout?.kept) && (
             <button type="button" data-testid="places-reset" onClick={() => place({})}>
-              Let Parti place them
+              Let Parti lay it out
             </button>
           )}
         </div>
-        <p className="muted">Tap Arrange beside the building to drag them.</p>
+        {layout?.kept && (
+          <p data-testid="kept">
+            {layout.kept.length - plan.dropped} {layout.kept.length - plan.dropped === 1 ? 'apartment' : 'apartments'} locked.
+          </p>
+        )}
+        {plan.dropped > 0 && (
+          <p className="error" role="alert">
+            {plan.dropped} locked {plan.dropped === 1 ? 'apartment no longer fits' : 'apartments no longer fit'}, so Parti laid that part out again.
+          </p>
+        )}
+        <p className="muted">Tap Arrange beside the building to drag them, or to lock, merge and resize single apartments.</p>
       </div>
       <div className="layout" data-testid="mix-targets">
         <strong>Apartment mix and sizes</strong>

@@ -5,7 +5,7 @@ import { designReducer, initialDesign, type DesignAction } from './design';
 import { openEntrances } from './entrances';
 import { sizesFor, targetsOf, tidyLayout, type Layout } from './layout';
 import { polygonAreaM2 } from './measure';
-import { loadedOn, movedCore, movedCorridor, sideOf, withStair, withoutCore } from './places';
+import { besideHome, homeAt, loadedOn, locked, merged, unlocked, wallMover, movedCore, movedCorridor, sideOf, withStair, withoutCore } from './places';
 import { localProjector, type Metres } from './projection';
 import { ORIGIN, at, ringAt } from './testGeo';
 import { rng } from './testShapes';
@@ -86,7 +86,7 @@ describe('moving corridors', () => {
 
   it('follows a drag, keeping room for homes on each side', () => {
     const plan = planOf(BAR);
-    const middle = (y: number) => xy(planOf(BAR, movedCorridor(plan, 0, at(25, y))).corridors[0].at)[1];
+    const middle = (y: number) => xy(planOf(BAR, movedCorridor(plan, undefined, 0, at(25, y))).corridors[0].at)[1];
     expect(middle(10.5)).toBeCloseTo(10.5, 1);
     expect(middle(12.5)).toBeCloseTo(11.7, 1);
     expect(middle(17)).toBeCloseTo(17.2, 1);
@@ -100,6 +100,61 @@ describe('moving corridors', () => {
       const layout = { corridors: [at(31, rand() * 17), at(rand() * 17, 28)], ...(k % 6 ? { cores: plan.cores.map((c) => ({ ...c, at: spot() })) } : {}) };
       for (const f of openEntrances(planOf(ELL, layout), undefined, 180).floors) expect(areaOf(f)).toBeCloseTo(45 * 17 + 17 * 23, 0);
     }
+  });
+});
+
+describe('single apartments', () => {
+  const plan = planOf(ELL);
+  const [floor] = plan.floors;
+  const home = floor.homes.find((h) => besideHome(floor, h, 'end') && besideHome(floor, h, 'start'))!;
+  const next = besideHome(floor, home, 'end')!;
+  const same = (f: FloorPlan, p: Position) => homeAt(f, p)!;
+  const whole = 45 * 17 + 17 * 23;
+
+  it('keeps a locked home the same size when the mix changes around it, until it is unlocked', () => {
+    const held = locked(plan, undefined, floor, home);
+    const mixed = planOf(ELL, { ...held, mix: { studio: 100 } });
+    const after = same(mixed.floors[0], home.label);
+    expect([after.kept, after.kind]).toEqual([true, home.kind]);
+    expect(after.areaM2).toBeCloseTo(home.areaM2, 1);
+    expect(mixed.floors[0].homes.filter((h) => h.kept)).toHaveLength(1);
+    expect(areaOf(mixed.floors[0])).toBeCloseTo(whole, 0);
+    expect(unlocked(mixed, held, mixed.floors[0], after).kept).toEqual([]);
+    expect(mixed.dropped).toBe(0);
+  });
+
+  it('merges two neighbours into one', () => {
+    const one = planOf(ELL, merged(plan, undefined, floor, home, next)!);
+    const after = same(one.floors[0], home.label);
+    expect(after.areaM2).toBeCloseTo(home.areaM2 + next.areaM2, 1);
+    expect(one.floors[0].homes).toHaveLength(floor.homes.length - 1);
+    expect(areaOf(one.floors[0])).toBeCloseTo(whole, 0);
+    const before = unlocked(one, one.floors[0].homes.length ? { kept: merged(plan, undefined, floor, home, next)!.kept } : undefined, one.floors[0], after);
+    expect(planOf(ELL, before).floors[0].homes).toHaveLength(floor.homes.length);
+  });
+
+  it('moves a shared wall, but never far enough to spoil either home', () => {
+    const { at: spot, along } = floor.rows[home.row];
+    const move = wallMover(plan, undefined, floor, home, next);
+    for (const a of [home.a1 + 1, home.a1 - 1, home.a0 - 20, next.a1 + 20]) {
+      const places = move(spot(a));
+      const { floors } = planOf(ELL, places);
+      expect(places.kept).toHaveLength(2);
+      expect(floors[0].homes.filter((h) => h.kept)).toHaveLength(2);
+      for (const h of floors[0].homes) expect(h.areaM2).toBeGreaterThan(36);
+      expect(areaOf(floors[0])).toBeCloseTo(whole, 0);
+    }
+    const nudged = planOf(ELL, move(spot(home.a1 + 1))).floors[0];
+    expect(Math.abs(along(spot(same(nudged, home.label).a1)) - home.a1 - 1)).toBeLessThan(0.3);
+    const again = wallMover(planOf(ELL, move(spot(home.a1 + 1))), move(spot(home.a1 + 1)), nudged, same(nudged, home.label), besideHome(nudged, same(nudged, home.label), 'end')!)(spot(home.a1));
+    expect(again.kept).toHaveLength(2);
+  });
+
+  it('keeps a stair off a locked home, and says when a home no longer fits', () => {
+    const held = locked(plan, undefined, floor, home);
+    const pushed = planOf(ELL, { ...held, cores: plan.cores.map((c) => (c.lift ? { ...c, at: home.label } : c)) });
+    expect(same(pushed.floors[0], home.label).kept).toBe(true);
+    expect(planOf([[0, 0], [20, 0], [20, 17], [0, 17]], { kept: [[at(60, 4), at(70, 4)]] }).dropped).toBe(1);
   });
 });
 

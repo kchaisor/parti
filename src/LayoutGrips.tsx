@@ -3,7 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from './lib/geo';
 import type { DesignAction } from './lib/sketch/design';
 import type { Layout } from './lib/sketch/layout';
-import { movedCore, movedCorridor } from './lib/sketch/places';
+import { besideHome, movedCore, movedCorridor, wallMover } from './lib/sketch/places';
 import type { SketchState } from './lib/sketch/state';
 import { fromRoof, roofPoint } from './map/blockOverlay';
 import type { Apartments } from './useApartments';
@@ -38,10 +38,21 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
   const building = state.kind === 'closed' && state.arranging && !state.pull ? state : null;
   const plan = building && apartments?.shown && apartments.plan.kind === 'ok' ? apartments.plan : null;
   const top = apartments?.floor;
+  const chosen = apartments?.pickedHome ?? null;
+  const walls = chosen
+    ? (['start', 'end'] as const).flatMap((way) => {
+        const other = besideHome(chosen.floor, chosen.home, way);
+        const { at } = chosen.floor.rows[chosen.home.row];
+        const { a0, a1 } = chosen.home;
+        const wall = way === 'start' ? a0 : a1;
+        return other ? [{ kind: 'wall' as const, at: at(wall), toward: [at(wall - 1), at(wall + 1)] as [Position, Position], label: 'Shared wall', other, hold: at(way === 'start' ? a1 - 0.3 : a0 + 0.3) }] : [];
+      })
+    : [];
   const grips = plan
     ? [
         ...plan.corridors.map((c) => ({ kind: 'corridor' as const, at: c.at, toward: c.oneSide, label: 'Corridor' })),
         ...plan.cores.map((c) => ({ kind: 'core' as const, at: c.at, toward: null, label: c.lift ? 'Lifts and fire stair' : 'Fire stair' })),
+        ...walls,
       ]
     : [];
 
@@ -95,7 +106,12 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
     const p = pointIn(e, map);
     const n = plan.corridors.length;
     // Works from the layout as it was, so nothing drifts while dragging.
-    const move = (to: Position) => ({ ...building.layout, ...(i < n ? movedCorridor(plan, i, to) : movedCore(plan, building.layout, i - n, to)) });
+    const { layout: now } = building;
+    const wall = walls[i - n - plan.cores.length];
+    const moveWall = wall && chosen ? wallMover(plan, now, chosen.floor, chosen.home, wall.other) : null;
+    // The picked home stays picked by its far end while its wall moves.
+    if (wall) apartments.pick(wall.hold);
+    const move = (to: Position) => ({ ...now, ...(moveWall ? moveWall(to) : i < n ? movedCorridor(plan, now, i, to) : movedCore(plan, now, i - n, to)) });
     dragRef.current = { id: e.pointerId, grip: i, ...p, dx: spot.px.x - p.x, dy: spot.px.y - p.y, height: spot.height, move, layout: null };
     setDragging(i);
   };
@@ -114,7 +130,7 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
     const drag = dragRef.current;
     if (drag?.id !== e.pointerId) return;
     stop();
-    if (drag.layout) dispatch({ type: 'setPlaces', places: { cores: drag.layout.cores, corridors: drag.layout.corridors } });
+    if (drag.layout) dispatch({ type: 'setPlaces', places: { cores: drag.layout.cores, corridors: drag.layout.corridors, kept: drag.layout.kept } });
   };
   return (
     <>

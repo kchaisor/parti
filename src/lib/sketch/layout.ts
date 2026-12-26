@@ -7,12 +7,17 @@ export interface CorePin {
   lift: boolean;
 }
 
+/** A home held as it is: a point inside each end of it, half way out from the corridor. */
+export type KeptHome = [Position, Position];
+
 /** What the person has decided about an apartment layout. Parti works out whatever is left out. */
 export interface Layout {
   /** Every stair and lift core. Each snaps to the nearest place it fits. */
   cores?: CorePin[];
   /** A point on each corridor that was moved. */
   corridors?: Position[];
+  /** Homes locked, merged or resized by hand. They hold on every floor that has room for them. */
+  kept?: KeptHome[];
   /** Wanted share of the apartments, in per cent. */
   mix?: Partial<Record<HomeKind, number>>;
   /** Smallest size of each kind. */
@@ -46,6 +51,7 @@ export function tidyLayout(layout: Layout): Layout | undefined {
   const next: Layout = {
     ...(layout.cores?.length ? { cores: layout.cores } : {}),
     ...(layout.corridors?.length ? { corridors: layout.corridors } : {}),
+    ...(layout.kept?.length ? { kept: layout.kept } : {}),
     ...(filled(layout.mix) ? { mix: layout.mix } : {}),
     ...(filled(layout.minM2) ? { minM2: layout.minM2 } : {}),
   };

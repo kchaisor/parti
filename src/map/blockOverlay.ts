@@ -131,3 +131,10 @@ export function fromRoof(map: MapLibreMap, s: Closed, px: Px, height: number): P
   const p = view?.cam.atHeight(px, height);
   return view && p ? view.unproject(p) : null;
 }
+
+/** The point on the plan of the block at this pixel. */
+export function planPoint(map: MapLibreMap, s: Closed, px: Px, top?: number): Position | null {
+  const path = pickBlock(map, s, px, top);
+  const block = path === null ? undefined : shownBlocks(s, top).find((b) => b.path === path);
+  return block ? fromRoof(map, s, px, isPlanPitch(map.getPitch()) ? 0 : block.storeys * s.suggestions.floorHeightM) : null;
+}

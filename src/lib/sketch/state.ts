@@ -109,7 +109,7 @@ export type SketchAction =
   | { type: 'startArrange' }
   | { type: 'endArrange' }
   /** Where stairs, lifts and corridors go. Anything left out goes back to Parti's pick. */
-  | { type: 'setPlaces'; places: Pick<Layout, 'cores' | 'corridors'> }
+  | { type: 'setPlaces'; places: Pick<Layout, 'cores' | 'corridors' | 'kept'> }
   | { type: 'setMix'; mix: Pick<Layout, 'mix' | 'minM2'> };
 
 export const initialSketch: SketchState = { kind: 'none' };
@@ -386,7 +386,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'endArrange':
       return state.kind === 'closed' && state.arranging ? withoutSplitting(state) : state;
     case 'setPlaces':
-      return isEditable(state) && !state.pull ? withLayout(state, { cores: undefined, corridors: undefined, ...action.places }) : state;
+      return isEditable(state) && !state.pull ? withLayout(state, { cores: undefined, corridors: undefined, kept: undefined, ...action.places }) : state;
     case 'setMix':
       return isEditable(state) && !state.pull ? withLayout(state, { mix: undefined, minM2: undefined, ...action.mix }) : state;
     case 'redraw':

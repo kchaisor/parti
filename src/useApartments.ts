@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react';
 import type { GroundUse } from './lib/sketch/apartmentRules';
 import type { Layout } from './lib/sketch/layout';
 import { planApartments, type ApartmentPlan } from './lib/sketch/apartments';
+import type { Position } from './lib/geo';
+import type { FloorPlan, Home } from './lib/sketch/apartments';
+import { insideRing } from './lib/sketch/clip';
+import { homeAt } from './lib/sketch/places';
 import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
@@ -31,12 +35,22 @@ export interface Apartments {
   layout: Layout | undefined;
   /** Shows a layout while something is being dragged. null goes back to the real one. */
   preview: (layout: Layout | null) => void;
+  /** The apartment picked while arranging. */
+  pickedHome: Picked | null;
+  pick: (at: Position | null) => void;
+}
+export interface Picked {
+  home: Home;
+  /** Its number on the plan. */
+  number: number;
+  floor: FloorPlan;
 }
 
 /** Breaks an apartment building into homes once it is drawn. Waits while a wall is being pulled. */
 export function useApartments(state: SketchState, blocks: BuiltBlock[] | null, streetDeg: number | null): Apartments | null {
   const [shown, setShown] = useState(true);
   const [draft, setDraft] = useState<Layout | null>(null);
+  const [pickAt, setPickAt] = useState<Position | null>(null);
   const [cut, setCut] = useState<number | null>(null);
   const building = state.kind === 'closed' && state.confirmed && !state.pull && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
   const ring = building?.ring;
@@ -59,5 +73,13 @@ export function useApartments(state: SketchState, blocks: BuiltBlock[] | null, s
   }, [plan, chosen, streetDeg, groundUse]);
   const tallest = Math.max(1, ...(blocks ?? []).map((b) => b.storeys));
   const floor = Math.min(cut ?? tallest, tallest);
-  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, groundUse, layout, preview: setDraft, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, groundUse, layout, shown, floor, tallest]);
+  const arranging = !!building?.arranging;
+  const pickedHome = useMemo((): Picked | null => {
+    if (!pickAt || !arranging || !shown || opened?.plan.kind !== 'ok') return null;
+    const storeys = blocks?.find((b) => insideRing(pickAt, b.ring))?.storeys ?? 0;
+    const on = opened.plan.floors.find((f) => f.from <= Math.min(storeys, floor) && f.to >= Math.min(storeys, floor));
+    const home = on && homeAt(on, pickAt);
+    return home ? { home, number: on.homes.indexOf(home) + 1, floor: on } : null;
+  }, [pickAt, arranging, shown, opened, blocks, floor]);
+  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, groundUse, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, groundUse, layout, shown, floor, tallest, pickedHome]);
 }

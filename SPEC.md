@@ -226,13 +226,21 @@ Kelvin (25 Dec 2026): "add ability to add other building programs for ground flo
 5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
 6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
 
-### Arranging the layout (draft PR, not merged)
+### Arranging the layout (merged to main 26 Dec 2026, PR #21, squash c249925)
 Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving the core and corridor, and setting the apartment mix and sizes.
 1. Arrange, beside the building, puts handles on every stair, lift core and corridor. The apartments rearrange as one is dragged. A core snaps to the nearest place it fits beside a corridor. A corridor snaps to a side of its wing, or anywhere that leaves 5.5 m for homes on both sides.
 2. The side bar switches each wing between homes on both sides and homes on one named side. It also adds a stair where the walk to one is longest, removes stairs, and hands everything back to Parti.
 3. Once a stair is moved, added or removed, all of them stay where they are. Parti never adds one by itself after that. It says when a front door is too far from a stair. The last lift can't be removed.
 4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
 5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
+
+### Single apartments (approved by Kelvin to merge straight after PR #21, 26 Dec 2026)
+Third item of the same "Do all 6" list.
+1. While arranging, tap an apartment to pick it. Lock holds it as it is when anything else changes. Merge joins it with the one next door. The handles on its shared walls resize it and its neighbour.
+2. A shared wall stops where either home would lose its door, its windows or its smallest size. Homes changed by hand are locked. Stairs are held too, so nothing else jumps.
+3. A change applies on every floor where that home fits, because homes stack. Where a ground floor lobby, shop or townhouse is in the way, that floor is laid out around it.
+4. Stairs dragged onto a locked home land beside it. If the building changes so much that a locked home fits nowhere, Parti lays that part out again and says so in the side bar.
+5. Homes can only be merged along one side of a corridor, not across it or round a stair.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
