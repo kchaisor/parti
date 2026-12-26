@@ -29,6 +29,8 @@ interface Site {
   others?: Building[];
   /** Where the building being worked on sits among them, so each keeps its number. */
   slot?: number;
+  /** The saved option these buildings were opened from or last saved as. */
+  option?: string;
 }
 
 /** A building being dragged or turned. */
@@ -134,6 +136,8 @@ export type SketchAction =
   | { type: 'pullCancel' }
   | { type: 'applyFit'; form: FittedForm }
   | { type: 'setEntrances'; entrances: Position[] }
+  | { type: 'openDesign'; design: SavedDesign }
+  | { type: 'setOption'; id: string | null }
   | { type: 'setUse'; floor: number; block?: string; use: FloorUse }
   | { type: 'startArrange' }
   | { type: 'endArrange' }
@@ -154,6 +158,7 @@ export type SketchAction =
   | { type: 'dragEnd' }
   | { type: 'dragCancel' };
 
+
 export const initialSketch: SketchState = { kind: 'none' };
 
 type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
@@ -173,11 +178,14 @@ type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'se
 export type Building = Omit<Closed, 'kind' | keyof Site | Passing>;
 
 export function buildingOf(s: Closed): Building {
-  const { kind: _kind, others: _others, slot: _slot, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
+  const { kind: _kind, others: _others, slot: _slot, option: _option, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
   return building;
 }
 
-export const siteOf = (s: SketchState): Site => ('others' in s && s.others?.length ? { others: s.others, slot: s.slot ?? s.others.length } : {});
+export const siteOf = (s: SketchState): Site => ({
+  ...('others' in s && s.others?.length ? { others: s.others, slot: s.slot ?? s.others.length } : {}),
+  ...('option' in s && s.option ? { option: s.option } : {}),
+});
 
 export const othersOf = (s: SketchState): Building[] => siteOf(s).others ?? [];
 
@@ -189,10 +197,19 @@ export function buildingsOf(s: SketchState): Building[] {
 
 export const slotOf = (s: SketchState): number | null => (s.kind === 'closed' ? (siteOf(s).slot ?? 0) : null);
 
-const openBuilding = (all: Building[], slot: number): Closed => {
+const openBuilding = (all: Building[], slot: number, option?: string): SavedDesign => {
   const others = all.filter((_, i) => i !== slot);
-  return { kind: 'closed', ...all[slot], ...(others.length ? { others, slot } : {}) };
+  return { kind: 'closed', ...all[slot], ...(others.length ? { others, slot } : {}), ...(option ? { option } : {}) };
 };
+
+/** Everything designed on a lot, as it is kept on the device and in options. */
+export type SavedDesign = { kind: 'closed' } & Building & Site;
+
+/** Null when nothing has been built. While another building is being drawn, it is the ones already there. */
+export function designOf(s: SketchState): SavedDesign | null {
+  const all = buildingsOf(s);
+  return all.length ? openBuilding(all, slotOf(s) ?? all.length - 1, siteOf(s).option) : null;
+}
 
 const ringsOf = (s: SketchState) => othersOf(s).map((b) => b.ring);
 
@@ -521,26 +538,26 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'closed' && state.kind !== 'idle') return state;
       const all = buildingsOf(state);
       if (!validIndex(action.index, all.length) || action.index === slotOf(state) || (state.kind === 'closed' && !isResting(state))) return state;
-      const next = openBuilding(all, action.index);
+      const next = openBuilding(all, action.index, state.option);
       return state.kind === 'closed' && state.placing ? { ...next, placing: true } : next;
     }
     case 'addBuilding': {
       if (!isResting(state)) return state;
       const others = buildingsOf(state);
-      return { kind: 'idle', buildingType: state.buildingType, mode: state.mode, others, slot: others.length };
+      return { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...siteOf(state), others, slot: others.length };
     }
     case 'copyBuilding': {
       if (!isResting(state)) return state;
       const all = buildingsOf(state);
       const copy = moveBuilding(buildingOf(state), { shift: action.shift, turnDeg: 0, about: state.ring[0] });
-      return { ...openBuilding([...all, copy], all.length), placing: true };
+      return { ...openBuilding([...all, copy], all.length, state.option), placing: true };
     }
     case 'removeBuilding': {
       const slot = slotOf(state);
       if (!isResting(state) || slot === null) return state;
       const left = othersOf(state);
       if (!left.length) return sketchReducer(state, { type: 'redraw' });
-      return openBuilding(left, Math.min(slot, left.length - 1));
+      return openBuilding(left, Math.min(slot, left.length - 1), state.option);
     }
     case 'shiftBuildings': {
       const slot = slotOf(state);
@@ -592,6 +609,13 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'closed' || !state.drag) return state;
       const { drag, ...rest } = state;
       return { ...rest, ...drag.from };
+    }
+    case 'openDesign':
+      return state.kind === 'none' ? state : action.design;
+    case 'setOption': {
+      if (state.kind !== 'closed' && state.kind !== 'idle') return state;
+      const { option: _option, ...rest } = state;
+      return action.id === null ? rest : { ...rest, option: action.id };
     }
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...carried(state) } : state;

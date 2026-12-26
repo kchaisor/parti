@@ -26,7 +26,7 @@ interface Props {
 }
 
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
-const gfaOf = (tiers: BuiltTier[]) => tiers.reduce((sum, t) => sum + (t.footprint.kind === 'ok' ? gfaM2(t.footprint.areaM2, floorsOf(t)) : 0), 0);
+export const gfaOf = (tiers: BuiltTier[]) => tiers.reduce((sum, t) => sum + (t.footprint.kind === 'ok' ? gfaM2(t.footprint.areaM2, floorsOf(t)) : 0), 0);
 
 /** Moves the building once the number is entered, not on every key: 1 on the way to 12 would send it across the lot. */
 function GapField({ to, gapM, onSet }: { to: string; gapM: number; onSet: (m: number) => boolean }) {

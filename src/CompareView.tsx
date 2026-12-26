@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AxoView } from './AxoView';
+import { gfaOf } from './BuildingsView';
+import { Notice, cannotOpen, m2, storeysText } from './OptionsView';
+import type { PolygonGeometry, Position } from './lib/geo';
+import { HOME_SIZES } from './lib/sketch/apartmentRules';
+import { apartmentStats } from './lib/sketch/apartmentStats';
+import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
+import { findBuildingType } from './lib/sketch/buildingTypes';
+import { heightsOf, topOf } from './lib/sketch/floors';
+import { buildingName } from './lib/sketch/panelCopy';
+import { standardsSummary } from './lib/sketch/standardChecks';
+import { buildingsOf, type Building, type SavedDesign, type SketchState } from './lib/sketch/state';
+import type { ParcelEdge } from './lib/sketch/streetEdge';
+import { apartmentCollection, massParts } from './map/mass';
+import { MASS_COLOURS } from './theme';
+import type { SavedDesigns } from './useSavedDesigns';
+import { builtTiers, useOthers, type BuiltTier, type OtherOnSite } from './useOthers';
+import { checkEach } from './useStandards';
+
+export interface Site {
+  geometry: PolygonGeometry;
+  edges: ParcelEdge[];
+  zones: string[] | null;
+  streetDeg: number | null;
+}
+
+const NO_NUMBER = '–';
+
+/** The same solids the map draws: apartments where they are laid out, plain storeys where not. */
+function standing(building: Building, tiers: BuiltTier[], floors: OtherOnSite['floors']): Standing {
+  const heights = heightsOf(building);
+  const solid = (f: { geometry: { coordinates: Position[][] }; properties: { base: number; height: number } }, colour: string): Solid => ({ ring: f.geometry.coordinates[0].slice(0, -1), base: f.properties.base, height: f.properties.height, colour });
+  if (floors) return { ring: building.ring, solids: apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour)) };
+  const parts = tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, storeys: t.storeys, from: t.from }] : []));
+  return { ring: building.ring, solids: massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA)) };
+}
+
+/** A design without its apartments, which is quicker to work out and takes up the same space. */
+export const plainAxo = (design: SavedDesign | null, geometry: PolygonGeometry, streetDeg: number | null) =>
+  axoOf(design ? buildingsOf(design).map((b) => standing(b, builtTiers(b, geometry), null)) : [], geometry, streetDeg);
+
+/** Every building worked out as the ones beside the active one are, by asking for the lot with none active. */
+function useAll(design: SavedDesign, { geometry, streetDeg }: Site): OtherOnSite[] {
+  const lot = useMemo((): SketchState => ({ kind: 'idle', buildingType: design.buildingType, mode: design.mode, others: buildingsOf(design) }), [design]);
+  return useOthers(lot, geometry, streetDeg);
+}
+
+function standardsText(all: OtherOnSite[], { zones, geometry, edges }: Site): string {
+  const lines = [...checkEach(all, null, zones, geometry, edges)].map(([index, result]) => [index, standardsSummary(result)] as const);
+  if (!lines.length) return NO_NUMBER;
+  if (lines.every(([, text]) => text === lines[0][1])) return lines[0][1];
+  return lines.map(([index, text]) => `${buildingName(index)}: ${text}`).join(' ');
+}
+
+const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
+
+/** One design's drawing and numbers, for every building on the lot. */
+function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
+  const { geometry, streetDeg } = site;
+  const all = useAll(design, site);
+  const axo = useMemo(() => axoOf(all.map((o) => standing(o.building, o.tiers, o.floors)), geometry, streetDeg), [all, geometry, streetDeg]);
+  const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges]);
+  const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
+  const stats = planned.length ? apartmentStats(planned.flat()) : null;
+  const tallestM = Math.max(...all.flatMap((o) => o.blocks.map((b) => topOf(heightsOf(o.building), b.storeys))));
+  const types = [...new Set(all.map((o) => findBuildingType(o.building.buildingType)?.label ?? NO_NUMBER))].join(', ');
+  const premises = stats && [...counted(stats.shops, 'shop'), ...counted(stats.offices, 'office'), ...counted(stats.townhouses, 'townhouse')].join(', ');
+  const mix = stats?.mix.filter((r) => HOME_SIZES.some((h) => h.kind === r.kind)).map((r) => `${r.count} × ${r.label.toLowerCase()}`);
+  // Lifts and stairs run down to the ground, so the lowest floor has them all.
+  const cores = planned.flatMap((floors) => floors.find((f) => f.from === 1)?.cores ?? []);
+  const rows: [string, string][] = [
+    ['Type', `${all.length > 1 ? `${all.length} buildings: ` : ''}${types}`],
+    ['Height', `${storeysText(all.flatMap((o) => o.blocks))}, ${tallestM.toFixed(1)} m`],
+    ['Footprint', m2(all.reduce((sum, o) => sum + o.footprintM2, 0))],
+    ['GFA', m2(all.reduce((sum, o) => sum + gfaOf(o.tiers), 0))],
+    ['Apartments', stats ? `${stats.homes}` : NO_NUMBER],
+    ['Mix', mix?.join(', ') || NO_NUMBER],
+    ['Other uses', premises || NO_NUMBER],
+    ['Net area', stats ? `${m2(stats.netM2)}, ${Math.round(stats.efficiency * 100)}% of gross` : NO_NUMBER],
+    ['Lifts and stairs', stats ? `${cores.reduce((n, c) => n + c.lifts.length, 0)} and ${cores.length}` : NO_NUMBER],
+    ['Housing standards', standards],
+  ];
+  return (
+    <>
+      <AxoView axo={axo} box={box} label={`${name}, drawn on the lot`} />
+      <dl>
+        {rows.map(([term, value]) => (
+          <div key={term}>
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+function NameField({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]);
+  const done = () => {
+    if (draft.trim() && draft.trim() !== name) onRename(draft);
+    else setDraft(name);
+  };
+  return <input type="text" aria-label="Option name" data-testid="option-name" value={draft} maxLength={40} onChange={(e) => setDraft(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+}
+
+/** The lot's options side by side, from one angle and at one scale. */
+export function CompareView({ designs, site, onClose }: { designs: SavedDesigns; site: Site; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+  const { options, current, showing } = designs;
+  const columns = useMemo(() => [...(current && showing === null ? [{ id: null, name: 'Now, not saved', design: current }] : []), ...options], [options, current, showing]);
+  const box = useMemo(
+    () => boxOf(columns.flatMap(({ design }) => (design ? [plainAxo(design, site.geometry, site.streetDeg)] : []))),
+    [columns, site.geometry, site.streetDeg],
+  );
+  return (
+    // Keys pressed in here must not reach the drawing underneath.
+    <dialog ref={ref} className="compare" aria-label="Compare options" data-testid="compare-view" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>
+      <div className="compare-head">
+        <h2>Compare options</h2>
+        <button type="button" data-testid="compare-close" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <Notice designs={designs} />
+      <div className="compare-columns">
+        {columns.map(({ id, name, design }) => (
+          <section key={id ?? 'now'} aria-label={name} data-testid="compare-column" data-showing={id === showing}>
+            {id === null ? <strong className="name">{name}</strong> : <NameField name={name} onRename={(to) => designs.rename(id, to)} />}
+            {design ? <Design design={design} site={site} box={box} name={name} /> : <p className="error">{cannotOpen}</p>}
+            <div className="row">
+              {id === null ? (
+                <button type="button" data-testid="compare-save" onClick={designs.saveNew}>
+                  Save as an option
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid="compare-open"
+                    disabled={!design || id === showing}
+                    onClick={() => {
+                      designs.open(id);
+                      onClose();
+                    }}
+                  >
+                    {id === showing ? 'On the map' : 'Open'}
+                  </button>
+                  <button type="button" data-testid="compare-delete" aria-label={`Delete ${name}`} onClick={() => designs.remove(id)}>
+                    Delete
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        ))}
+      </div>
+      <p className="muted">Drawn at the same scale and from the same side. The numbers are guides, worked out the same way as in the side bar.</p>
+    </dialog>
+  );
+}

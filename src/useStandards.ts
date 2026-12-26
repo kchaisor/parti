@@ -66,19 +66,12 @@ export function useStandards(
   return useMemo(() => (result ? { result, fit } : null), [result, fit]);
 }
 
-/** Which of the other buildings miss a figure, by their place on the lot, so a problem out of view is not missed. */
-export function useMisses(
-  others: OtherOnSite[],
-  /** The building being worked on, once it is drawn. */
-  current: OtherBuilding | null,
-  zones: string[] | null,
-  parcel: PolygonGeometry | null,
-  edges: ParcelEdge[],
-): ReadonlySet<number> {
-  return useMemo(() => {
-    const missing = others.filter((o) => {
+/** The result for each of the given buildings, by its place on the lot. `current` is one more that stands beside them. */
+export function checkEach(buildings: OtherOnSite[], current: OtherBuilding | null, zones: string[] | null, parcel: PolygonGeometry | null, edges: ParcelEdge[]): Map<number, StandardsResult> {
+  return new Map(
+    buildings.flatMap((o): [number, StandardsResult][] => {
       const kind = findBuildingType(o.building.buildingType)?.kind;
-      if (!parcel || !kind) return false;
+      if (!parcel || !kind) return [];
       const { ring } = o.building;
       const result = checkStandards({
         kind,
@@ -89,10 +82,24 @@ export function useMisses(
         outline: ring,
         footprintM2: o.footprintM2,
         within: !!measureSketch(ring, true, parcel)?.within,
-        others: [...others.filter((p) => p !== o).map(asOther), ...(current ? [current] : [])],
+        others: [...buildings.filter((p) => p !== o).map(asOther), ...(current ? [current] : [])],
       });
-      return result.state !== 'no-zone' && result.checks.some((c) => c.status === 'over');
-    });
-    return new Set(missing.map((o) => o.index));
+      return [[o.index, result]];
+    }),
+  );
+}
+
+/** Which of the other buildings miss a figure, by their place on the lot, so a problem out of view is not missed. */
+export function useMisses(
+  others: OtherOnSite[],
+  /** The building being worked on, once it is drawn. */
+  current: OtherBuilding | null,
+  zones: string[] | null,
+  parcel: PolygonGeometry | null,
+  edges: ParcelEdge[],
+): ReadonlySet<number> {
+  return useMemo(() => {
+    const checked = checkEach(others, current, zones, parcel, edges);
+    return new Set([...checked].filter(([, r]) => r.state !== 'no-zone' && r.checks.some((c) => c.status === 'over')).map(([index]) => index));
   }, [others, current, zones, parcel, edges]);
 }

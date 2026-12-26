@@ -188,7 +188,7 @@ Kelvin (25 Dec 2026) picked this first from the design tools list (https://claud
 5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Flat ground. Only the buildings drawn in Parti, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
 
 ### Next iPad slices (proposed, not built)
-2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs. 5. Draft C.
+2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save (done, see Save and compare options). 4. More editability: roof drag for height, upper-storey step-backs. 5. Draft C.
 
 ## Housing standards (merged to main 25 Dec 2026, PR #16, squash be91737)
 Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the best plan/volume size at least the minimum requirements ... we would use this as a standard in the app". Research, with sources: https://claude.ai/artifact/G3cfrtewnGuiF5vbN1RX7e
@@ -277,6 +277,16 @@ Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, 
 8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
 9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. The building still stands on flat ground, and heights are not measured from the slope. Easements are lines only, with no purpose or width.
 10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
+
+## Save and compare options (merged to main 26 Dec 2026, PR #22)
+Kelvin (26 Dec 2026) said "Do all 6" to a list that included "Save and compare options: keep versions of a scheme and see them side by side".
+1. Every building on each lot is kept on the device as it is worked on. Reloading the page opens the same lot with the same buildings. Undo history is not kept.
+2. "Save as an option", in the side bar, keeps a version: Option A, B and so on. After more changes, Update replaces it or "Save as new option" adds another. Tapping an option puts it on the lot, and undo brings back what was there.
+3. Compare shows every option side by side, drawn at one scale from one side, with height, footprint, GFA, apartments, mix, other uses, net area, lifts and stairs, and the housing standards. With several buildings, the figures are for all of them together. Unsaved work has its own column. Options are renamed, opened and deleted there. A delete can be undone until something else is done.
+4. "Saved designs" lists the lots with a design when no lot is open. A lot is named by its address if it was found by address search, or by its PFI. "Clear and return to plan" is now "Close and return to plan", because the building is kept.
+5. Only the design is saved, never a result. Numbers and checks are worked out again each time, so they follow the current rules. The zone, roads and other site conditions are looked up again. The lot opens with its saved shape until Vicmap loads, then uses Vicmap's, and Parti says so if Vicmap no longer has the lot.
+6. For anyone adding to what a building holds: `src/lib/sketch/savedBuilding.ts` won't compile until it has a check for the new field. This covers the fields of a building and of the lot (`others`, `slot`, `option`). Make new fields optional, so older saved designs still open; a test holds one from 26 Dec 2026 to prove it. A design that can't be read is reported and left alone, not deleted.
+7. Limits. Saved in one browser on one device: no account, no syncing, no file to share. Safari can delete a site's saved data after 7 days of use without a visit. Options belong to one lot, so two lots can't be compared. After Redraw on a lot with one building, the old one is kept until a new one is drawn.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
