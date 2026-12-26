@@ -142,3 +142,13 @@ export const CLOSE_BUTTON = {
   disabledBackground: '#EEF1F4',
   disabledText: '#8A939E',
 };
+
+export const SITE_COLOURS = { tree: '#2F7D4F', easement: '#B45309', contour: '#7A5C3E', halo: '#FFFFFF' };
+export const SITE_STYLE = {
+  treeOpacity: 0.12,
+  largeTreeOpacity: 0.3,
+  trunkRadius: 2.5,
+  easementWidth: 2,
+  easementDash: [3, 2],
+  contourWidth: 1.25,
+};

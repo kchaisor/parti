@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { PolygonGeometry } from '../geo';
-import { streetEdgeBearing } from './streetEdge';
+import { parcelEdges, streetEdgeBearing as bearingOf } from './streetEdge';
 import { localProjector, type Metres } from './projection';
 import { ORIGIN, parcelRect, ringAt } from './testGeo';
 
+const streetEdgeBearing = (parcel: PolygonGeometry, neighbours: PolygonGeometry[]) => bearingOf(parcelEdges(parcel, neighbours));
 const DEG = Math.PI / 180;
 const poly = (pts: Metres[]): PolygonGeometry => ({ type: 'Polygon', coordinates: [ringAt([...pts, pts[0]])] });
 const rotated = (cx: number, cy: number, w: number, h: number, deg: number): PolygonGeometry => {

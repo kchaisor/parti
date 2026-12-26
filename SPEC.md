@@ -178,7 +178,7 @@ Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the
 3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
 4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
 5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
-6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
+6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. Which boundaries are streets comes from Site conditions, below. With Trim on, an outline over the boundary gets no setback check.
 7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
 
 ### Fit to standard
@@ -218,6 +218,19 @@ Kelvin (25 Dec 2026): "add ability to add other building programs for ground flo
 5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
 6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
 
+## Site conditions (draft PR, not merged)
+Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, existing trees, easements and slope on the lot.
+1. Clicking a lot also looks up the roads, road reserves, address points, trees, easements and contours around it. Each loads on its own. One that fails says so, with Retry, and is never shown as "none".
+2. Streets come from the real roads, not from which lots are missing next door. A boundary is on a road when the road reserve starts just past it, and takes the name of the road opposite. Setback checks, Fit, "Along street" and the usual entrance all follow it.
+3. A lane (no name, or named Lane, Alley, Walk or Path) counts as a side or rear boundary, unless it is the only way in or the lot's address is on it. A reserve or railway beside the lot is never a street.
+4. On a corner, "Along street" follows the street in the lot's address. Which street is the front for setbacks is still "Check by hand", because that depends on the way the new building faces.
+5. If the roads fail to load, or none touches the lot (a unit behind others), the old guess from neighbouring lots stands.
+6. Trees are drawn at their mapped canopy size. The panel counts those on the lot and says when the building stands on one. A tree at least 5 m high with a 4 m canopy is "large": removing one can need a permit in the residential zones (Clause 52.37).
+7. Easement lines are dashed. The panel warns when the building sits over one.
+8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
+9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. The building still stands on flat ground, and heights are not measured from the slope. Easements are lines only, with no purpose or width.
+10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
+
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
 
@@ -226,6 +239,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 - Vicmap Address: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Address/FeatureServer/0
 - Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
 - Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
+- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1. Queried on click only.
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
 - Basemap POI icons hidden (Kelvin, 1 Dec). Street and suburb names stay.
 - Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".

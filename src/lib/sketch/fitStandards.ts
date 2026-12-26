@@ -146,7 +146,7 @@ function pullToSetbacks(start: FittedForm, lot: FitLot, ground: Ground, need: Ne
         if (needM === null) continue;
         const near = block.walls.map((wall) => ({ wall, d: clearance(wall, e, ground), cos: dot(outward(wall, block.turn), edgeOut(e)) }));
         const d = Math.min(...near.map((n) => n.d));
-        const allowedOnBoundary = !e.free && d >= 0 && d <= BOUNDARY_WALL.withinM + EPS_M && block.heightM <= BOUNDARY_WALL.maxHeightM + EPS_M && !longOnBoundary;
+        const allowedOnBoundary = !e.street && d >= 0 && d <= BOUNDARY_WALL.withinM + EPS_M && block.heightM <= BOUNDARY_WALL.maxHeightM + EPS_M && !longOnBoundary;
         if (allowedOnBoundary || needM - d <= SHORT_M) continue;
         const facing = near.filter((n) => n.cos > FACING_COS && needM - n.d > SHORT_M).sort((a, b) => a.d - b.d || b.cos - a.cos)[0];
         if (!facing) return null;
@@ -235,7 +235,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
   const ground = groundOf(lot);
   if (crosses && !ground.convex) return { kind: 'cannot', reason: "Fit can't bring an outline back inside a lot this shape. Pull it inside first." };
   const lotM2 = parcelAreaM2(lot.parcel);
-  const streets = lot.edges.filter((e) => e.free);
+  const streets = lot.edges.filter((e) => e.street);
   const streetKnown = streets.length > 0 && streets.length < lot.edges.length;
   const longestStreet = streetKnown ? streets.reduce((a, b) => (b.lengthM > a.lengthM ? b : a)) : null;
   const tallest = blocksIn(start).reduce((n, b) => Math.max(n, b.storeys), 1);
@@ -258,7 +258,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
       (rule: SideSetback | null): Need =>
       (e, heightM) => {
         if (rule && streetKnown) {
-          if (!e.free) return rule.needM(heightM, facesSouth(e));
+          if (!e.street) return rule.needM(heightM, facesSouth(e));
           if (code.clause === '57') return midRiseStreetM;
         }
         return crosses ? INSIDE_M : null;
