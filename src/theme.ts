@@ -152,3 +152,13 @@ export const SITE_STYLE = {
   easementDash: [3, 2],
   contourWidth: 1.25,
 };
+
+export const SHADOW_COLOURS = {
+  shadow: '#1B2430',
+  lot: '#1A73E8',
+};
+
+export const SHADOW_STYLE = {
+  opacity: 0.38,
+  lotLineWidth: 3,
+};

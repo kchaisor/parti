@@ -10,6 +10,8 @@ import { parcelEdges, type ParcelEdge } from './lib/sketch/streetEdge';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
+import { SunCard } from './SunCard';
+import { useSun } from './useSun';
 import { useParcelMap } from './useParcelMap';
 import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 
@@ -18,7 +20,7 @@ const NO_EDGES: ParcelEdge[] = [];
 export function App() {
   const container = useRef<HTMLDivElement>(null);
   const selectionLocked = useRef(false);
-  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, retrySite } = useParcelMap(container, selectionLocked);
+  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, retrySite, lotsNear } = useParcelMap(container, selectionLocked);
   const geometry = selection?.geometry ?? null;
   const neighbours = selection?.neighbours;
   const site = selection?.site.state === 'done' ? selection.site.data : null;
@@ -28,6 +30,7 @@ export function App() {
     if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
   }, [mapRef, mapReady, geometry, site, siteShown]);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges);
+  const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, geometry, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
   const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, zones, geometry, edges);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -139,6 +142,7 @@ export function App() {
         </aside>
       )}
 
+      {sun && <SunCard sun={sun} />}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
