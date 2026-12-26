@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ParcelFeature } from './geo';
 import { ParcelStore } from './parcelStore';
-import type { Tile } from './tiles';
+import { tileBounds, type Tile } from './tiles';
 
 const parcel = (pfi: string): ParcelFeature => ({
   type: 'Feature',
@@ -49,5 +49,18 @@ describe('ParcelStore', () => {
     expect(near).toHaveLength(1);
     expect(near[0]).toBe(store.get('b')!.geometry);
     expect(store.neighbours('missing', 0.1)).toEqual([]);
+  });
+
+  it('gives the loaded lots in an area and says when part of it has not loaded', async () => {
+    const at: Tile = { z: 17, x: 118316, y: 80402 };
+    const [w, s, e, n] = tileBounds(at);
+    const [x, y] = [(w + e) / 2, (s + n) / 2];
+    const box = (d: number): [number, number, number, number] => [x - d, y - d, x + d, y + d];
+    const square: ParcelFeature = { ...parcel('here'), geometry: { type: 'Polygon', coordinates: [[[x, y], [x + 1e-5, y], [x + 1e-5, y + 1e-5], [x, y]]] } };
+    const store = new ParcelStore(async () => [square]);
+    expect(store.near(box(1e-5))).toEqual({ lots: [], complete: false });
+    await store.ensure([at], new AbortController().signal);
+    expect(store.near(box(1e-5))).toEqual({ lots: [square], complete: true });
+    expect(store.near(box(0.01)).complete).toBe(false);
   });
 });

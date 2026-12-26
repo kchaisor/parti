@@ -142,3 +142,13 @@ export const CLOSE_BUTTON = {
   disabledBackground: '#EEF1F4',
   disabledText: '#8A939E',
 };
+
+export const SHADOW_COLOURS = {
+  shadow: '#1B2430',
+  lot: '#1A73E8',
+};
+
+export const SHADOW_STYLE = {
+  opacity: 0.38,
+  lotLineWidth: 3,
+};

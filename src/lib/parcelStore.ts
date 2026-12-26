@@ -1,11 +1,17 @@
 import { geometryBounds, type Bounds, type ParcelCollection, type ParcelFeature, type PolygonGeometry } from './geo';
-import { tileKey, type Tile } from './tiles';
+import { tileKey, tilesForBounds, type Tile } from './tiles';
 
 export type TileFetcher = (tile: Tile, signal: AbortSignal) => Promise<ParcelFeature[]>;
 
 export interface EnsureResult {
   loaded: number;
   failed: { tile: Tile; error: Error }[];
+}
+
+export interface LotsNear {
+  lots: ParcelFeature[];
+  /** False when part of the area has not been loaded. */
+  complete: boolean;
 }
 
 export class ParcelStore {
@@ -33,6 +39,16 @@ export class ParcelStore {
       if (fe >= w - marginDeg && fw <= e + marginDeg && fn >= s - marginDeg && fs <= n + marginDeg) out.push(f.geometry);
     }
     return out;
+  }
+
+  /** Loaded parcels that touch the area. Never fetches. */
+  near(bounds: Bounds): LotsNear {
+    const [w, s, e, n] = bounds;
+    const lots = [...this.parcels.values()].filter((f) => {
+      const [fw, fs, fe, fn] = geometryBounds(f.geometry);
+      return fe >= w && fw <= e && fn >= s && fs <= n;
+    });
+    return { lots, complete: tilesForBounds(bounds).every((t) => this.has(t)) };
   }
 
   collection(): ParcelCollection {

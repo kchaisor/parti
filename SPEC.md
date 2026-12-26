@@ -168,6 +168,14 @@ Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
 9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground.
 
+### Sun and shadow (merged to main 26 Dec 2026, PR #17)
+Kelvin (25 Dec 2026) picked this first from the design tools list (https://claude.ai/artifact/J2oTuRKcBEeeS2WLz5r4TW).
+1. "Sun and shadow", at the top right once there is a building, opens a card with 22 September or 21 June and a time slider from 7 am to 6 pm. The building's shadow is drawn on the ground and follows the slider, pulls, splits and storey changes.
+2. The card lists the lots the shadow falls on between 9 am and 3 pm, longest first: which side of the site, for how long, and the largest share of the lot shaded at once. Tapping a row outlines that lot.
+3. How it works: the sun's position is calculated, and the shadow is exact geometry for each block's height. The list samples every quarter hour. Lots come from parcels already loaded, with no network call. Lots stacked on the same land are counted once. If the shadow reaches ground whose lots have not loaded, the card says so.
+4. Both days are outside daylight saving, so times are Victorian standard time.
+5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Flat ground. This building only, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
+
 ### Next iPad slices (proposed, not built)
 2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, several masses on a lot. 5. Draft C.
 
