@@ -37,21 +37,23 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
   const [dragging, setDragging] = useState<number | null>(null);
   const building = state.kind === 'closed' && state.arranging && !state.pull ? state : null;
   const plan = building && apartments?.shown && apartments.plan.kind === 'ok' ? apartments.plan : null;
-  const top = apartments?.floor;
+  const shownTo = apartments?.floor ?? Infinity;
   const chosen = apartments?.pickedHome ?? null;
+  // Floors above can cover part of a home, so its walls are found on its own floor.
+  const homeTop = Math.min(shownTo, chosen?.floor.to ?? Infinity);
   const walls = chosen
     ? (['start', 'end'] as const).flatMap((way) => {
         const other = besideHome(chosen.floor, chosen.home, way);
         const { at } = chosen.floor.rows[chosen.home.row];
         const { a0, a1 } = chosen.home;
         const wall = way === 'start' ? a0 : a1;
-        return other ? [{ kind: 'wall' as const, at: at(wall), toward: [at(wall - 1), at(wall + 1)] as [Position, Position], label: 'Shared wall', other, hold: at(way === 'start' ? a1 - 0.3 : a0 + 0.3) }] : [];
+        return other ? [{ kind: 'wall' as const, top: homeTop, at: at(wall), toward: [at(wall - 1), at(wall + 1)] as [Position, Position], label: 'Shared wall', other, hold: at(way === 'start' ? a1 - 0.3 : a0 + 0.3) }] : [];
       })
     : [];
   const grips = plan
     ? [
-        ...plan.corridors.map((c) => ({ kind: 'corridor' as const, at: c.at, toward: c.oneSide, label: 'Corridor' })),
-        ...plan.cores.map((c) => ({ kind: 'core' as const, at: c.at, toward: null, label: c.lift ? 'Lifts and fire stair' : 'Fire stair' })),
+        ...plan.corridors.map((c) => ({ kind: 'corridor' as const, top: shownTo, at: c.at, toward: c.oneSide, label: 'Corridor' })),
+        ...plan.cores.map((c) => ({ kind: 'core' as const, top: shownTo, at: c.at, toward: null, label: c.lift ? 'Lifts and fire stair' : 'Fire stair' })),
         ...walls,
       ]
     : [];
@@ -62,12 +64,12 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
     const place = () =>
       grips.forEach((g, i) => {
         const el = refs.current[i];
-        const spot = el && roofPoint(map, building, g.at, top);
+        const spot = el && roofPoint(map, building, g.at, g.top);
         if (!el || !spot) return;
         el.style.transform = `translate(${spot.px.x.toFixed(1)}px, ${spot.px.y.toFixed(1)}px) translate(-50%, -50%)`;
         el.dataset.behind = String(spot.behind);
         if (!g.toward) return;
-        const [a, b] = g.toward.map((p) => roofPoint(map, building, p, top)?.px);
+        const [a, b] = g.toward.map((p) => roofPoint(map, building, p, g.top)?.px);
         if (a && b) el.style.setProperty('--turn', `${((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI).toFixed(1)}deg`);
       });
     place();
@@ -100,7 +102,7 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
   };
   const onDown = (e: ReactPointerEvent<HTMLButtonElement>, i: number) => {
     const map = mapRef.current;
-    const spot = map && roofPoint(map, building, grips[i].at, top);
+    const spot = map && roofPoint(map, building, grips[i].at, grips[i].top);
     if (!map || !spot || dragRef.current || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = pointIn(e, map);

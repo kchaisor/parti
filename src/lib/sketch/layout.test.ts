@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from '../geo';
 import { planApartments, type FloorPlan } from './apartments';
+import { addCut, blocksOf } from './blocks';
+import { insideRing } from './clip';
 import { designReducer, initialDesign, type DesignAction } from './design';
 import { openEntrances } from './entrances';
 import { sizesFor, targetsOf, tidyLayout, type Layout } from './layout';
 import { polygonAreaM2 } from './measure';
 import { besideHome, homeAt, loadedOn, locked, merged, unlocked, wallMover, movedCore, movedCorridor, sideOf, withStair, withoutCore } from './places';
 import { localProjector, type Metres } from './projection';
+import { tiersOf } from './stepBacks';
 import { ORIGIN, at, ringAt } from './testGeo';
 import { rng } from './testShapes';
 
@@ -22,6 +25,7 @@ function planOf(pts: Metres[], layout?: Layout, storeys = 5) {
 }
 const areaOf = (f: FloorPlan) =>
   [...f.homes.map((h) => h.ring), ...f.corridors, ...f.lobbies, ...f.cores.map((c) => c.ring), ...f.spare.map((s) => s.ring)].reduce((sum, r) => sum + polygonAreaM2(r), 0);
+const areaOfAll = (f: FloorPlan) => areaOf(f) + f.premises.reduce((sum, p) => sum + polygonAreaM2(p.ring), 0);
 const xy = (p: Position) => project(p).map((v) => Number(v.toFixed(1)));
 const share = (floors: FloorPlan[], kind: string) => {
   const homes = floors.flatMap((f) => f.homes);
@@ -201,5 +205,42 @@ describe('layout history', () => {
     expect(run(typed, { type: 'undo' }).sketch).toMatchObject({ layout: { corridors: [at(25, 1)] } });
     expect(run(typed, { type: 'undo' }).sketch).not.toHaveProperty('layout.mix');
     expect(run(moved, { type: 'startSplit' }).sketch).not.toHaveProperty('arranging');
+  });
+});
+
+describe('arranging a building with step-backs and other uses', () => {
+  const ring = ringAt([[0, 0], [60, 0], [60, 20], [0, 20]]);
+  const split = addCut({ storeys: 6 }, { path: '', cut: [at(30, 0), at(30, 20)] });
+  const tiers = tiersOf(ring, split, [{ from: 5, depthM: 3 }]);
+  const west = blocksOf(ring, split).find((b) => insideRing(at(10, 10), b.ring))!.path;
+  const uses = [{ floor: 1, use: 'shops' as const }, { floor: 2, block: west, use: 'offices' as const }];
+  const build = (layout?: Layout) => {
+    const plan = planApartments(ring, tiers, { usualM: 3, own: { 1: 4 } }, layout);
+    if (plan.kind !== 'ok') throw new Error(plan.reason);
+    return { plan, floors: openEntrances(plan, undefined, 180, uses).floors };
+  };
+  const on = (floors: FloorPlan[], n: number) => floors.find((f) => f.from <= n && f.to >= n)!;
+
+  it('holds a locked home on every floor of homes, and gives way to shops and offices', () => {
+    const { plan, floors } = build();
+    const third = on(floors, 3);
+    const spot = (x: number) => third.homes.filter((h) => insideRing(h.label, ringAt([[x, 0], [x + 30, 0], [x + 30, 20], [x, 20]])))[1];
+    for (const [x, homesOnSecond] of [[0, false], [30, true]] as const) {
+      const home = spot(x);
+      const held = build(locked(plan, undefined, third, home));
+      const same = (n: number) => on(held.floors, n).homes.filter((h) => h.kept).map((h) => Math.round(h.areaM2));
+      expect([3, 4].map(same)).toEqual([[Math.round(home.areaM2)], [Math.round(home.areaM2)]]);
+      expect(same(2)).toEqual(homesOnSecond ? [Math.round(home.areaM2)] : []);
+      expect(on(held.floors, 1).uses).toEqual(['shops']);
+      expect(on(held.floors, 2).uses).toContain('offices');
+      expect(held.plan.dropped).toBe(0);
+      for (const n of [1, 2, 3, 6]) expect(areaOfAll(on(held.floors, n))).toBeCloseTo(n > 4 ? 54 * 14 : 1200, 0);
+    }
+  });
+
+  it('keeps your own smallest sizes on the floors that share with offices', () => {
+    const { floors } = build({ minM2: { studio: 60, one: 60, two: 90, three: 110 } });
+    expect(on(floors, 2).homes.length).toBeGreaterThan(0);
+    for (const h of floors.flatMap((f) => f.homes)) expect(h.areaM2).toBeGreaterThan(58);
   });
 });

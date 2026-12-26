@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { ApartmentsView } from './ApartmentsView';
 import { CodesNote } from './CodesNote';
 import { planApartments } from './lib/sketch/apartments';
-import type { GroundUse } from './lib/sketch/apartmentRules';
 import { openEntrances } from './lib/sketch/entrances';
 import { SketchPanel } from './SketchPanel';
 import { StandardsView } from './StandardsView';
@@ -73,17 +72,17 @@ describe('housing standards box', () => {
 });
 
 describe('apartments box', () => {
-  const box = (plan: ReturnType<typeof planApartments>, groundUse: GroundUse = 'apartments') => renderToString(createElement(ApartmentsView, { plan, entrances: plan.kind === 'ok' ? openEntrances(plan, undefined, 180).entrances : [], picked: false, shut: false, streetDeg: 180, groundUse, useProblem: null, layout: undefined, preview: () => {}, pickedHome: null, pick: () => {}, dispatch: () => {}, shown: true, setShown: () => {}, floor: 4, tallest: 4, setFloor: () => {} })).replace(/<!-- -->/g, '');
+  const box = (plan: ReturnType<typeof planApartments>) => renderToString(createElement(ApartmentsView, { plan, entrances: plan.kind === 'ok' ? openEntrances(plan, undefined, 180).entrances : [], picked: false, shut: false, streetDeg: 180, useProblem: null, layout: undefined, preview: () => {}, pickedHome: null, pick: () => {}, dispatch: () => {}, shown: true, setShown: () => {}, floor: 4, tallest: 4, setFloor: () => {} })).replace(/<!-- -->/g, '');
 
   it('shows shops and townhouses apart from the apartments', () => {
     const outline = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
     const plan = planApartments(outline, [{ path: '', ring: outline, storeys: 4 }], 3);
     if (plan.kind !== 'ok') throw new Error(plan.reason);
-    for (const [use, id] of [['mixed', 'shops'], ['townhouses', 'townhouses']] as const) {
-      const { floors } = openEntrances(plan, undefined, 180, use);
-      const html = box({ ...plan, floors }, use);
-      expect(html).toContain(`data-testid="${id}">${floors[0].premises.length}<`);
-      expect(html).toMatch(/data-testid="on-street">\d+ of \d+ on the street side\./);
+    for (const use of ['shops', 'townhouses'] as const) {
+      const { floors } = openEntrances(plan, undefined, 180, [{ floor: 1, use }]);
+      const html = box({ ...plan, floors });
+      expect(html).toContain(`data-testid="${use}">${floors[0].premises.length}<`);
+      expect(html).toMatch(/data-testid="on-street">[^<]* \d+ of \d+ on the street side\./);
     }
   });
 

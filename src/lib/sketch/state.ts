@@ -1,10 +1,12 @@
-import type { GroundUse } from './apartmentRules';
 import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
 import { DEFAULT_STOREYS, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
+import { useAt, withUse, type UseRule } from './floors';
+import { tiersOf, validStep, type StepBack } from './stepBacks';
+import type { FloorUse } from './apartmentRules';
 import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { tidyLayout, type Layout } from './layout';
@@ -43,8 +45,10 @@ export type SketchState =
       selectedBlock?: string;
       /** Where people come in, on the ground. Left out, Parti picks. */
       entrances?: Position[];
-      /** What the bottom of an apartment building is for. Left out, it is apartments. */
-      groundUse?: GroundUse;
+      /** What the floors of an apartment building are for, where it isn't apartments. */
+      uses?: UseRule[];
+      /** Where the upper floors stand further in. */
+      steps?: StepBack[];
       /** What the person has decided about the apartment layout. */
       layout?: Layout;
       /** Lines drawn now cut the building. */
@@ -93,7 +97,10 @@ export type SketchAction =
   | { type: 'addCuts'; cuts: NewCut[] }
   | { type: 'selectBlock'; path: string | null }
   | { type: 'joinBlocks' }
+  /** For every floor, or for one. null gives a floor back the usual height. */
   | { type: 'setFloorHeight'; value: number }
+  | { type: 'setOwnHeight'; floor: number; value: number | null }
+  | { type: 'setSteps'; steps: StepBack[] }
   | { type: 'setTrim'; trim: boolean }
   | { type: 'confirm' }
   | { type: 'undoSnap' }
@@ -105,7 +112,7 @@ export type SketchAction =
   | { type: 'pullCancel' }
   | { type: 'applyFit'; form: FittedForm }
   | { type: 'setEntrances'; entrances: Position[] }
-  | { type: 'setGroundUse'; use: GroundUse }
+  | { type: 'setUse'; floor: number; block?: string; use: FloorUse }
   | { type: 'startArrange' }
   | { type: 'endArrange' }
   /** Where stairs, lifts and corridors go. Anything left out goes back to Parti's pick. */
@@ -116,7 +123,11 @@ export const initialSketch: SketchState = { kind: 'none' };
 
 type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 
-type Closed = Extract<SketchState, { kind: 'closed' }>;
+export type Closed = Extract<SketchState, { kind: 'closed' }>;
+
+export const splitOf = (s: Closed): Split => s.split ?? { storeys: s.suggestions.storeys };
+/** Every part of the building with its own outline and height. */
+export const tiersIn = (s: Closed) => tiersOf(s.ring, splitOf(s), s.steps);
 
 const guessedStoreys = (s: { buildingType: string }) => findBuildingType(s.buildingType)?.storeys ?? DEFAULT_STOREYS;
 
@@ -188,6 +199,8 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if ((state.kind === 'drawing' || state.kind === 'closed') && state.changingType) {
         const { changingType: _open, ...rest } = state;
         const next = { ...rest, buildingType: action.id };
+        // Only apartment buildings have a use for each floor.
+        if (next.kind === 'closed' && findBuildingType(action.id)?.kind !== 'apartments') delete next.uses;
         // The storeys are still Parti's guess, so guess again for the new type.
         if (next.kind !== 'closed' || next.suggestions.edited.storeys || next.suggestions.drawn || action.id === state.buildingType) return next;
         return { ...next, suggestions: { ...next.suggestions, storeys: guessedStoreys(next) } };
@@ -296,7 +309,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'closed' && state.splitting ? withoutSplitting(state) : state;
     case 'addCuts': {
       if (!isEditable(state) || !action.cuts.length) return state;
-      const split = action.cuts.reduce<Split>(addCut, state.split ?? { storeys: state.suggestions.storeys });
+      const split = action.cuts.reduce<Split>(addCut, splitOf(state));
       const { selectedBlock: _block, ...rest } = state;
       return { ...rest, split };
     }
@@ -307,13 +320,27 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'joinBlocks': {
       if (!isEditable(state) || !state.split) return state;
-      const { split: _split, selectedBlock: _block, ...rest } = state;
-      return rest;
+      const { split: _split, selectedBlock: _block, uses, ...rest } = state;
+      const whole = uses?.filter((u) => !u.block);
+      return whole?.length ? { ...rest, uses: whole } : rest;
     }
     case 'setFloorHeight':
       return state.kind === 'closed' && validFloorHeight(action.value)
         ? { ...state, suggestions: { ...state.suggestions, floorHeightM: action.value, edited: { ...state.suggestions.edited, floorHeightM: true } } }
         : state;
+    case 'setOwnHeight': {
+      if (state.kind !== 'closed' || !validStoreys(action.floor) || (action.value !== null && !validFloorHeight(action.value))) return state;
+      const { ownHeights, ...suggestions } = state.suggestions;
+      const { [action.floor]: before, ...others } = ownHeights ?? {};
+      if (before === (action.value ?? undefined)) return state;
+      const next = action.value === null ? others : { ...others, [action.floor]: action.value };
+      return { ...state, suggestions: Object.keys(next).length ? { ...suggestions, ownHeights: next } : suggestions };
+    }
+    case 'setSteps': {
+      if (!isEditable(state) || state.pull || !action.steps.every((s) => validStep(s.depthM) && Number.isInteger(s.from) && s.from >= 2)) return state;
+      const { steps: _steps, ...rest } = state;
+      return action.steps.length ? { ...rest, steps: action.steps } : rest;
+    }
     case 'setTrim':
       return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;
     case 'confirm':
@@ -379,8 +406,15 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'setEntrances':
       return isEditable(state) && !state.pull && action.entrances.length ? { ...state, entrances: action.entrances } : state;
-    case 'setGroundUse':
-      return isEditable(state) && !state.pull && action.use !== (state.groundUse ?? 'apartments') ? { ...state, groundUse: action.use } : state;
+    case 'setUse': {
+      if (!isEditable(state) || state.pull) return state;
+      const { uses: before, ...rest } = state;
+      // Townhouses are all or nothing, so giving one block another use ends them.
+      const kept = action.block && useAt(before, action.floor) === 'townhouses' ? withUse(before, action.floor, 'apartments') : before;
+      const uses = withUse(kept, action.floor, action.use, action.use === 'townhouses' ? '' : action.block);
+      const same = uses.length === (before?.length ?? 0) && uses.every((u) => before!.includes(u));
+      return same ? state : uses.length ? { ...rest, uses } : rest;
+    }
     case 'startArrange':
       return isEditable(state) && !state.pull ? { ...withoutSplitting(withoutSelection(state)), arranging: true } : state;
     case 'endArrange':

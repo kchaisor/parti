@@ -21,9 +21,9 @@ export function App() {
   const selectionLocked = useRef(false);
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, lotsNear } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
-  const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, selection?.geometry ?? null, lotsNear, tileStatus);
+  const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, selection?.geometry ?? null, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
-  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -98,6 +98,8 @@ export function App() {
               measure={sketch.measure}
               footprint={sketch.footprint}
               blocks={sketch.blocks}
+              tiers={sketch.tiers}
+              streetDeg={sketch.streetDeg}
               apartments={sketch.apartments}
               standards={standards}
               frame={sketch.frame}

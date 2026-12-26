@@ -4,6 +4,8 @@ import type { BuildingKind } from './buildingTypes';
 import { footprintOf, insideRing, selfIntersects, signedAreaM } from './clip';
 import { measureSketch, parcelCentre, pointSegmentDistance, polygonAreaM2, segmentDistance } from './measure';
 import { plateDepthM } from './plateDepth';
+import { topOf, type FloorHeights } from './floors';
+import { floorsOf, steppedInM, tiersOf, type StepBack } from './stepBacks';
 import { localProjector, type Metres } from './projection';
 import { outersOf, pushPullEdge } from './pushPull';
 import {
@@ -34,7 +36,9 @@ export interface FitLot {
   zones: string[] | null;
   parcel: PolygonGeometry;
   edges: ParcelEdge[];
-  floorHeightM: number;
+  heights: FloorHeights;
+  /** Fit keeps these as they are. */
+  steps?: StepBack[];
   trim: boolean;
 }
 
@@ -51,6 +55,7 @@ const FACING_COS = 0.3;
 const CONVEX_TOLERANCE_M = 0.3;
 
 const blocksIn = (f: FittedForm) => blocksOf(f.ring, f.split ?? { storeys: f.storeys });
+const tiersIn = (f: FittedForm, lot: FitLot) => tiersOf(f.ring, f.split ?? { storeys: f.storeys }, lot.steps);
 const wallsOf = (ring: Metres[]) => ring.map((p, i): Wall => [p, ring[(i + 1) % ring.length]]);
 const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
 
@@ -58,7 +63,7 @@ export function checkForm(form: FittedForm, lot: FitLot): StandardsResult {
   const footprint = footprintOf(form.ring, lot.parcel, lot.trim);
   return checkStandards({
     ...lot,
-    blocks: blocksIn(form).map((b) => ({ ring: b.ring, storeys: b.storeys, floorHeightM: lot.floorHeightM })),
+    blocks: tiersIn(form, lot).map((t) => ({ ...t, heights: lot.heights })),
     outline: form.ring,
     footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0,
     within: !!measureSketch(form.ring, true, lot.parcel)?.within,
@@ -125,6 +130,14 @@ function sliceBack(ring: Position[], e: ParcelEdge, needM: number, ground: Groun
   return apart.map(ground.unproject);
 }
 
+/** The drawn wall that an upper wall steps back from, or -1. Pulling it moves both. */
+function wallBelow(outline: Wall[], wall: Wall, { from, turn }: { from: number; turn: number }, steps: StepBack[] | undefined): number {
+  const out = outward(wall, turn);
+  const inM = steppedInM(steps, from, [-out[1], out[0]]);
+  const middle: Metres = [(wall[0][0] + wall[1][0]) / 2 + out[0] * inM, (wall[0][1] + wall[1][1]) / 2 + out[1] * inM];
+  return outline.findIndex((w) => Math.abs(dot(outward(w, 1), out)) > 0.999 && pointSegmentDistance(middle, w) <= EPS_M);
+}
+
 /** Metres each boundary needs from a wall this high. null: Parti has no figure for that boundary here. */
 type Need = (e: ParcelEdge, heightM: number) => number | null;
 
@@ -133,11 +146,11 @@ function pullToSetbacks(start: FittedForm, lot: FitLot, ground: Ground, need: Ne
   for (let k = 0; k < MAX_PULLS; k++) {
     const m = form.ring.map(ground.project);
     const outline = wallsOf(m);
-    const blocks = blocksIn(form).map((b) => {
+    const blocks = tiersIn(form, lot).map((b) => {
       const ring = b.ring.map(ground.project);
-      return { path: b.path, storeys: b.storeys, heightM: b.storeys * lot.floorHeightM, walls: wallsOf(ring), turn: Math.sign(signedAreaM(ring)) };
+      return { path: b.path, from: b.from, storeys: b.storeys, heightM: topOf(lot.heights, b.storeys), walls: wallsOf(ring), turn: Math.sign(signedAreaM(ring)) };
     });
-    const allWalls = blocks.flatMap((b) => b.walls);
+    const allWalls = blocks.filter((b) => b.from === 1).flatMap((b) => b.walls);
     let worst: { e: ParcelEdge; block: (typeof blocks)[number]; wall: Wall; cos: number; needM: number; shortM: number } | null = null;
     for (const e of lot.edges) {
       const longOnBoundary = lengthOnBoundary(allWalls, e) > boundaryWallAllowedM(e) + EPS_M;
@@ -156,7 +169,8 @@ function pullToSetbacks(start: FittedForm, lot: FitLot, ground: Ground, need: Ne
     }
     if (!worst) return form;
     const { e, block, wall, cos, needM, shortM } = worst;
-    const i = outline.findIndex((w) => wall.every((p) => pointSegmentDistance(p, w) <= EPS_M));
+    const onWall = outline.findIndex((w) => wall.every((p) => pointSegmentDistance(p, w) <= EPS_M));
+    const i = onWall < 0 && block.from > 1 ? wallBelow(outline, wall, block, lot.steps) : onWall;
     if (i < 0) {
       // The wall stands above a lower block, so pulling the outline can't move it.
       if (block.storeys <= 1) return null;
@@ -203,7 +217,7 @@ function pullToCoverage(form: FittedForm, limitM2: number, street: ParcelEdge | 
   return { ...form, ring };
 }
 
-const floorAreaM2 = (f: FittedForm) => blocksIn(f).reduce((sum, b) => sum + polygonAreaM2(b.ring) * b.storeys, 0);
+const floorAreaM2 = (f: FittedForm, lot: FitLot) => tiersIn(f, lot).reduce((sum, t) => sum + polygonAreaM2(t.ring) * floorsOf(t), 0);
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
 function summaryOf(before: FittedForm, after: FittedForm): string {
@@ -247,7 +261,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
     const limit = heightLimit(zone, code, lotM2);
     if (limit && !limit.advisory && (missed.has('height') || cap < tallest)) {
       const topStoreys = limit.maxStoreys ?? limit.storeys;
-      if (cap * lot.floorHeightM > (limit.maxM ?? limit.m) + EPS_M || (topStoreys !== null && cap > topStoreys)) continue;
+      if (topOf(lot.heights, cap) > (limit.maxM ?? limit.m) + EPS_M || (topStoreys !== null && cap > topStoreys)) continue;
     }
 
     const nearStreet = Math.min(...streets.flatMap((e) => wallsOf(capped.ring.map(ground.project)).map((w) => clearance(w, e, ground))));
@@ -279,7 +293,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
       return [form];
     });
     if (fits.length) {
-      const form = fits.reduce((a, b) => (floorAreaM2(b) > floorAreaM2(a) ? b : a));
+      const form = fits.reduce((a, b) => (floorAreaM2(b, lot) > floorAreaM2(a, lot) ? b : a));
       return { kind: 'fit', form, summary: summaryOf(start, form) };
     }
   }

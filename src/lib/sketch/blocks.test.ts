@@ -21,7 +21,7 @@ const size = { width: 1000, height: 1000 };
 const F = 500 / Math.tan((36.87 * Math.PI) / 360);
 const down = ([x, y]: Metres) => ({ x: 500 + (F * x) / 200, y: 500 - (F * y) / 200 });
 const G: Metres[] = [[-20, -20], [20, -20], [20, 20], [-20, 20]];
-const view: BlockView = { cam: viewCamera(G, G.map(down), size, 36.87)!, ...local, floorHeightM: 3, flat: false };
+const view: BlockView = { cam: viewCamera(G, G.map(down), size, 36.87)!, ...local, heights: 3, flat: false };
 const px = (m: Metres, h = 9) => view.cam.project([...m, h]);
 
 describe('splitting at the corners', () => {

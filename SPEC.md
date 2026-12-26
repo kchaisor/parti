@@ -160,13 +160,13 @@ Kelvin (25 Dec 2026): "make the sketches conform to a rigid geometry so if i dra
 Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can have multiple heights in the same floor plan. Like the l shape plan split into 3 blocks can have different heights".
 1. Split, in the toolbar beside the building, turns on a cutting line. Draw across the building where it shows on screen; the cut appears as you draw and is made on lift. It turns to run along or square to the walls when within 12 degrees, and lands on an inner corner when close.
 2. "At corners" extends the walls at every inner corner in one tap: an L becomes three blocks, a U five.
-3. Tap a block, on the building or in the panel, then + and - change its storeys. With no block picked they change all blocks together. All blocks share one floor height.
+3. Tap a block, on the building or in the panel, then + and - change its storeys. With no block picked they change all blocks together. All blocks share the same floor heights (see Different floors).
 4. Footprint and GFA add up per block; the panel shows the tallest height. Trim applies to each block.
 5. Walls can still be pulled. The blocks beside them change shape and keep their heights. A wall pulled past a cut drops that block, and pulling it back restores it.
 6. Join all makes it one block again, at the tallest height. Cuts, heights and joining can all be undone.
 7. How it is stored: the outline, plus a tree of cut lines with storeys at the ends (`split` in the sketch state). `blocksOf` in `src/lib/sketch/blocks.ts` turns that into block outlines.
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
-9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground.
+9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground. Upper floors can step back: see Different floors.
 
 ### Sun and shadow (merged to main 26 Dec 2026, PR #17)
 Kelvin (25 Dec 2026) picked this first from the design tools list (https://claude.ai/artifact/J2oTuRKcBEeeS2WLz5r4TW).
@@ -219,12 +219,12 @@ Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entr
 
 ### Ground floor use
 Kelvin (25 Dec 2026): "add ability to add other building programs for ground floor like mixuse and townhouses".
-1. Apartments (the default), Mixed use (shops or offices on the ground floor), or Townhouses (two-storey homes on the bottom two floors). One choice for the whole ground floor.
-2. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
-3. The side bar counts them apart from the apartments and says how many are on the street side.
-4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
-5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
-6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
+Now one part of Different floors, below, which replaced the single choice for the whole ground floor.
+1. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
+2. The side bar counts them apart from the apartments and says how many are on the street side.
+3. Townhouses take the whole of the bottom two floors. They need 2 storeys in every block, 3 in the tallest, and no step-back at floor 2. Otherwise Parti says so and keeps apartments.
+4. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
+5. Limits. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
 
 ### Arranging the layout (merged to main 26 Dec 2026, PR #21, squash c249925)
 Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving the core and corridor, and setting the apartment mix and sizes.
@@ -234,13 +234,25 @@ Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving th
 4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
 5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
 
-### Single apartments (approved by Kelvin to merge straight after PR #21, 26 Dec 2026)
+### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
 Third item of the same "Do all 6" list.
 1. While arranging, tap an apartment to pick it. Lock holds it as it is when anything else changes. Merge joins it with the one next door. The handles on its shared walls resize it and its neighbour.
 2. A shared wall stops where either home would lose its door, its windows or its smallest size. Homes changed by hand are locked. Stairs are held too, so nothing else jumps.
-3. A change applies on every floor where that home fits, because homes stack. Where a ground floor lobby, shop or townhouse is in the way, that floor is laid out around it.
+3. A change applies on every floor where that home fits, because homes stack. Where a lobby, shop, office or townhouse is in the way, that floor is laid out around it.
 4. Stairs dragged onto a locked home land beside it. If the building changes so much that a locked home fits nowhere, Parti lays that part out again and says so in the side bar.
 5. Homes can only be merged along one side of a corridor, not across it or round a stair.
+
+## Different floors (approved by Kelvin to merge 26 Dec 2026, PR #23)
+Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller ground floor for shops, upper levels that step back, and a different use on each floor or part of a floor".
+1. A Floors box in the side bar shows the building in section, one row a floor. Tap a floor to change it. Every change is one undo.
+2. Height: any floor can have its own floor to floor height. Shops on the ground floor raise it to 4 m, a guess, until it is typed over.
+3. Step back: from any floor up, all sides, the street side or the rear move in, 3 m to start with (a guess). Steps add up. A step the building is too narrow for is left out, and Parti says so.
+4. Use: apartments or offices on any floor, and shops or townhouses at the ground. With the building split, pick a block to change only its part of the floor. House and Townhouses types have heights and step-backs but no uses.
+5. Offices open off the corridor: 5 m of outside wall, 50 to about 150 m² (guesses).
+6. The layout, floor area, shadow, housing standards and Fit all follow. Each setback is checked at the height that stands there. Fit keeps the step-backs and moves the drawn walls.
+7. How it is stored: `ownHeights`, `steps` and `uses` in the sketch state. `topOf` in `src/lib/sketch/floors.ts` gives heights and `tiersOf` in `src/lib/sketch/stepBacks.ts` gives the outline of each run of floors.
+8. Limits. Heights and step-backs apply to every block. A step-back follows the drawn outline, so a wall that rises above a lower block stays put. Every floor is at least as big as the one above: no overhangs. Terraces are not counted as open space. Offices use the stair distances for apartments.
+9. With Arrange: stairs, corridors and locked apartments hold on every floor. A locked apartment gives way where its part of a floor is shops, offices or townhouses. The mix is worked out as if every floor were apartments, so the real share can drift when some are not.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

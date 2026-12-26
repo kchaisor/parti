@@ -20,7 +20,7 @@ function check(kind: BuildingKind, zone: string, ring: Metres[], storeys: number
   const parcel = over.parcel ?? lot;
   const result = checkStandards({
     kind, zones: [zone], parcel, edges: parcelEdges(parcel, neighbours),
-    blocks: [{ ring: ringAt(ring), storeys, floorHeightM: 3 }], outline: ringAt(ring), footprintM2: area(ring), within: true, ...over,
+    blocks: [{ ring: ringAt(ring), storeys, heights: 3 }], outline: ringAt(ring), footprintM2: area(ring), within: true, ...over,
   });
   const byId = Object.fromEntries((result.state === 'no-zone' ? [] : result.checks).map((c) => [c.id, c]));
   return { result, byId };
@@ -92,7 +92,7 @@ describe('checkStandards', () => {
   });
 
   it('allows a metre more only as something to check, for sloping land', () => {
-    const at = (floorHeightM: number) => check('house', 'NRZ', box(5, 6, 15, 30), 2, { blocks: [{ ring: ringAt(box(5, 6, 15, 30)), storeys: 2, floorHeightM }] }).byId.height.status;
+    const at = (floorHeightM: number) => check('house', 'NRZ', box(5, 6, 15, 30), 2, { blocks: [{ ring: ringAt(box(5, 6, 15, 30)), storeys: 2, heights: floorHeightM }] }).byId.height.status;
     expect([at(4.5), at(4.9), at(5.1)]).toEqual(['meets', 'check', 'over']);
   });
 
@@ -139,8 +139,8 @@ describe('checkStandards', () => {
   });
 
   it('checks each block at its own height', () => {
-    const low = { ring: ringAt(box(2, 6, 10, 30)), storeys: 1, floorHeightM: 3 };
-    const tall = { ring: ringAt(box(10, 6, 15, 30)), storeys: 3, floorHeightM: 3 };
+    const low = { ring: ringAt(box(2, 6, 10, 30)), storeys: 1, heights: 3 };
+    const tall = { ring: ringAt(box(10, 6, 15, 30)), storeys: 3, heights: 3 };
     const { byId } = check('townhouses', 'GRZ', box(2, 6, 15, 30), 3, { blocks: [low, tall] });
     expect(byId.sides.status).toBe('meets');
     expect(byId.height.detail).toContain('9.0 m, 3 storeys');

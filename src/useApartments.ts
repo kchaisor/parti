@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import type { GroundUse } from './lib/sketch/apartmentRules';
 import type { Layout } from './lib/sketch/layout';
 import { planApartments, type ApartmentPlan } from './lib/sketch/apartments';
 import type { Position } from './lib/geo';
@@ -9,7 +8,8 @@ import { homeAt } from './lib/sketch/places';
 import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
-import type { BuiltBlock } from './useSketch';
+import { heightsOf } from './lib/sketch/floors';
+import type { BuiltTier } from './useSketch';
 
 export const TRIMMED = 'Trim has cut this outline, so Parti can’t lay it out. Pull the walls inside the boundary, or turn Trim to boundary off.';
 
@@ -21,9 +21,7 @@ export interface Apartments {
   /** Part of the building has no way in. */
   shut: boolean;
   streetDeg: number | null;
-  /** What was asked for at the bottom of the building. */
-  groundUse: GroundUse;
-  /** Why it isn't built that way. */
+  /** Why the townhouses asked for aren't there. */
   useProblem: string | null;
   /** Drawn in the building. */
   shown: boolean;
@@ -47,39 +45,40 @@ export interface Picked {
 }
 
 /** Breaks an apartment building into homes once it is drawn. Waits while a wall is being pulled. */
-export function useApartments(state: SketchState, blocks: BuiltBlock[] | null, streetDeg: number | null): Apartments | null {
+export function useApartments(state: SketchState, tiers: BuiltTier[] | null, streetDeg: number | null): Apartments | null {
   const [shown, setShown] = useState(true);
   const [draft, setDraft] = useState<Layout | null>(null);
   const [pickAt, setPickAt] = useState<Position | null>(null);
   const [cut, setCut] = useState<number | null>(null);
   const building = state.kind === 'closed' && state.confirmed && !state.pull && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
   const ring = building?.ring;
-  const floorHeightM = building?.suggestions.floorHeightM;
-  // Picking a block makes new block objects without changing the building.
-  const heights = building && blocks ? blocks.map((b) => `${b.path}:${b.storeys}`).join() : null;
-  const trimmed = !!blocks?.some((b) => b.footprint.kind !== 'ok' || b.footprint.trimmed);
+  const heights = building && heightsOf(building);
+  // Picking a block makes new objects without changing the building.
+  const floors = building && tiers ? JSON.stringify([heights, tiers.map((t) => [t.path, t.from, t.storeys])]) : null;
+  const trimmed = !!tiers?.some((b) => b.footprint.kind !== 'ok' || b.footprint.trimmed);
   const split = building?.split;
+  const steps = building?.steps;
   const layout = (building && draft) ?? building?.layout;
   const plan = useMemo((): ApartmentPlan | null => {
-    if (!ring || !blocks || floorHeightM === undefined) return null;
-    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, blocks, floorHeightM, layout);
-  }, [ring, split, heights, floorHeightM, trimmed, layout]);
+    if (!ring || !tiers || heights === null) return null;
+    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights, layout);
+  }, [ring, split, steps, floors, trimmed, layout]);
   const chosen = building?.entrances;
-  const groundUse = building?.groundUse ?? 'apartments';
+  const uses = building?.uses;
   const opened = useMemo(() => {
     if (plan?.kind !== 'ok') return plan && { plan, entrances: [], shut: false, useProblem: null };
-    const { floors, ...rest } = openEntrances(plan, chosen, streetDeg, groundUse);
+    const { floors, ...rest } = openEntrances(plan, chosen, streetDeg, uses);
     return { plan: { ...plan, floors }, ...rest };
-  }, [plan, chosen, streetDeg, groundUse]);
-  const tallest = Math.max(1, ...(blocks ?? []).map((b) => b.storeys));
+  }, [plan, chosen, streetDeg, uses]);
+  const tallest = Math.max(1, ...(tiers ?? []).map((t) => t.storeys));
   const floor = Math.min(cut ?? tallest, tallest);
   const arranging = !!building?.arranging;
   const pickedHome = useMemo((): Picked | null => {
     if (!pickAt || !arranging || !shown || opened?.plan.kind !== 'ok') return null;
-    const storeys = blocks?.find((b) => insideRing(pickAt, b.ring))?.storeys ?? 0;
+    const storeys = Math.max(0, ...(tiers ?? []).filter((t) => insideRing(pickAt, t.ring)).map((t) => t.storeys));
     const on = opened.plan.floors.find((f) => f.from <= Math.min(storeys, floor) && f.to >= Math.min(storeys, floor));
     const home = on && homeAt(on, pickAt);
     return home ? { home, number: on.homes.indexOf(home) + 1, floor: on } : null;
-  }, [pickAt, arranging, shown, opened, blocks, floor]);
-  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, groundUse, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, groundUse, layout, shown, floor, tallest, pickedHome]);
+  }, [pickAt, arranging, shown, opened, tiers, floor]);
+  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, layout, shown, floor, tallest, pickedHome]);
 }
