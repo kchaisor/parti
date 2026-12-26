@@ -62,7 +62,7 @@ describe('parcelEdges', () => {
   it('knows which way each edge faces, whichever way the ring runs', () => {
     const reversed: PolygonGeometry = { type: 'Polygon', coordinates: [[...(lot.coordinates as number[][][])[0]].reverse()] };
     for (const parcel of [lot, reversed]) {
-      const free = parcelEdges(parcel, [...sides, rear]).filter((e) => e.free);
+      const free = parcelEdges(parcel, [...sides, rear]).filter((e) => e.street);
       expect(free).toHaveLength(1);
       expect(free[0].facingDeg).toBeCloseTo(180, 3);
     }

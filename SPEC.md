@@ -186,7 +186,7 @@ Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the
 3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
 4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
 5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
-6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
+6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. Which boundaries are streets comes from Site conditions, below. With Trim on, an outline over the boundary gets no setback check.
 7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
 
 ### Fit to standard
@@ -242,7 +242,7 @@ Third item of the same "Do all 6" list.
 4. Stairs dragged onto a locked home land beside it. If the building changes so much that a locked home fits nowhere, Parti lays that part out again and says so in the side bar.
 5. Homes can only be merged along one side of a corridor, not across it or round a stair.
 
-## Different floors (approved by Kelvin to merge 26 Dec 2026, PR #23)
+## Different floors (merged to main 26 Dec 2026, PR #23, squash d680497)
 Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller ground floor for shops, upper levels that step back, and a different use on each floor or part of a floor".
 1. A Floors box in the side bar shows the building in section, one row a floor. Tap a floor to change it. Every change is one undo.
 2. Height: any floor can have its own floor to floor height. Shops on the ground floor raise it to 4 m, a guess, until it is typed over.
@@ -254,6 +254,19 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller 
 8. Limits. Heights and step-backs apply to every block. A step-back follows the drawn outline, so a wall that rises above a lower block stays put. Every floor is at least as big as the one above: no overhangs. Terraces are not counted as open space. Offices use the stair distances for apartments.
 9. With Arrange: stairs, corridors and locked apartments hold on every floor. A locked apartment gives way where its part of a floor is shops, offices or townhouses. The mix is worked out as if every floor were apartments, so the real share can drift when some are not.
 
+## Site conditions (merged to main 26 Dec 2026, PR #20)
+Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, existing trees, easements and slope on the lot.
+1. Clicking a lot also looks up the roads, road reserves, address points, trees, easements and contours around it. Each loads on its own. One that fails says so, with Retry, and is never shown as "none".
+2. Streets come from the real roads, not from which lots are missing next door. A boundary is on a road when the road reserve starts just past it, and takes the name of the road opposite. Setback checks, Fit, "Along street" and the usual entrance all follow it.
+3. A lane (no name, or named Lane, Alley, Walk or Path) counts as a side or rear boundary, unless it is the only way in or the lot's address is on it. A reserve or railway beside the lot is never a street.
+4. On a corner, "Along street" follows the street in the lot's address. Which street is the front for setbacks is still "Check by hand", because that depends on the way the new building faces.
+5. If the roads fail to load, or none touches the lot (a unit behind others), the old guess from neighbouring lots stands.
+6. Trees are drawn at their mapped canopy size. The panel counts those on the lot and says when the building stands on one. A tree at least 5 m high with a 4 m canopy is "large": removing one can need a permit in the residential zones (Clause 52.37).
+7. Easement lines are dashed. The panel warns when the building sits over one.
+8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
+9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. The building still stands on flat ground, and heights are not measured from the slope. Easements are lines only, with no purpose or width.
+10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
+
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
 
@@ -262,6 +275,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 - Vicmap Address: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Address/FeatureServer/0
 - Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
 - Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
+- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1. Queried on click only.
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
 - Basemap POI icons hidden (Kelvin, 1 Dec). Street and suburb names stay.
 - Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".

@@ -4,8 +4,11 @@ import { geometryBounds, type Bounds, type PolygonGeometry } from './lib/geo';
 import { ParcelStore, type LotsNear } from './lib/parcelStore';
 import { fetchParcelTile } from './lib/net/parcels';
 import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
+import { lookupSite } from './lib/net/site';
+import type { SiteLookup } from './lib/site';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
 import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers } from './map/layers';
+import { addSiteLayers } from './map/siteLayers';
 import { attachParcelHover } from './map/hover';
 import { attachRhinoNav } from './map/rhinoNav';
 import { withoutExtrusions, withoutPoi } from './map/basemap';
@@ -32,6 +35,7 @@ export interface Selection {
   geometry: PolygonGeometry;
   neighbours: PolygonGeometry[];
   lookup: Lookup;
+  site: SiteLookup;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -44,6 +48,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
   const [mapError, setMapError] = useState<string | null>(null);
   const clearRef = useRef<() => void>(() => {});
   const retryRef = useRef<() => void>(() => {});
+  const retrySiteRef = useRef<() => void>(() => {});
   const storeRef = useRef<ParcelStore | null>(null);
   const lotsNear = useCallback((bounds: Bounds): LotsNear => storeRef.current?.near(bounds) ?? { lots: [], complete: false }, []);
 
@@ -70,6 +75,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     storeRef.current = store;
     let tileAbort = new AbortController();
     let lookupAbort = new AbortController();
+    let siteAbort = new AbortController();
     let selectedPfi: string | null = null;
     let selectedGeometry: PolygonGeometry | null = null;
     let selectedNeighbours: PolygonGeometry[] = [];
@@ -128,21 +134,33 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       }
     };
 
+    const update = (pfi: string, change: Partial<Selection>) => setSelection((cur) => (cur && cur.pfi === pfi ? { ...cur, ...change } : cur));
+
     const runLookup = (pfi: string) => {
-      if (!lastClick || !selectedGeometry) return;
-      const geometry = selectedGeometry;
+      if (!lastClick) return;
       lookupAbort.abort();
       lookupAbort = new AbortController();
       const signal = lookupAbort.signal;
-      setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'loading' } });
+      update(pfi, { lookup: { state: 'loading' } });
       lookupPlanning(lastClick.lng, lastClick.lat, signal).then(
         (codes) => {
-          if (!signal.aborted) setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'done', codes } });
+          if (!signal.aborted) update(pfi, { lookup: { state: 'done', codes } });
         },
         (error: unknown) => {
-          if (!signal.aborted) setSelection({ pfi, geometry, neighbours: selectedNeighbours, lookup: { state: 'failed', message: message(error) } });
+          if (!signal.aborted) update(pfi, { lookup: { state: 'failed', message: message(error) } });
         },
       );
+    };
+
+    const runSite = (pfi: string) => {
+      if (!selectedGeometry) return;
+      siteAbort.abort();
+      siteAbort = new AbortController();
+      const signal = siteAbort.signal;
+      update(pfi, { site: { state: 'loading' } });
+      void lookupSite(geometryBounds(selectedGeometry), signal).then((data) => {
+        if (!signal.aborted) update(pfi, { site: { state: 'done', data } });
+      });
     };
 
     const deselect = () => {
@@ -152,6 +170,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       selectedNeighbours = [];
       lastClick = null;
       lookupAbort.abort();
+      siteAbort.abort();
       setSelection(null);
     };
 
@@ -159,6 +178,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       const kept = new Set(withoutPoi(withoutExtrusions(map.getStyle().layers)).map((l) => l.id));
       for (const layer of map.getStyle().layers) if (!kept.has(layer.id)) map.removeLayer(layer.id);
       addParcelLayers(map);
+      addSiteLayers(map);
       detachHover = attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
       map.on('click', PARCEL_FILL, (e) => {
         if (selectionLocked.current) return;
@@ -186,7 +206,9 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
             essential: true,
           },
         );
+        setSelection({ pfi: selectedPfi, geometry: parcel.geometry, neighbours: selectedNeighbours, lookup: { state: 'loading' }, site: { state: 'loading' } });
         runLookup(selectedPfi);
+        runSite(selectedPfi);
       });
       map.on('moveend', () => {
         window.clearTimeout(moveTimer);
@@ -208,11 +230,15 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     retryRef.current = () => {
       if (selectedPfi) runLookup(selectedPfi);
     };
+    retrySiteRef.current = () => {
+      if (selectedPfi) runSite(selectedPfi);
+    };
 
     return () => {
       window.clearTimeout(moveTimer);
       tileAbort.abort();
       lookupAbort.abort();
+      siteAbort.abort();
       detachNav();
       detachHover?.();
       map.remove();
@@ -229,6 +255,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     mapError,
     clearSelection: () => clearRef.current(),
     retryLookup: () => retryRef.current(),
+    retrySite: () => retrySiteRef.current(),
     lotsNear,
   };
 }

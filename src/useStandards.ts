@@ -7,7 +7,7 @@ import { defaultSuggestions } from './lib/sketch/mass';
 import type { Measure } from './lib/sketch/measure';
 import { checkStandards, type StandardsResult } from './lib/sketch/standardChecks';
 import type { SketchState } from './lib/sketch/state';
-import { parcelEdges } from './lib/sketch/streetEdge';
+import type { ParcelEdge } from './lib/sketch/streetEdge';
 import { heightsOf } from './lib/sketch/floors';
 import type { BuiltTier } from './useSketch';
 
@@ -25,9 +25,8 @@ export function useStandards(
   tiers: BuiltTier[] | null,
   zones: string[] | null,
   parcel: PolygonGeometry | null,
-  neighbours: PolygonGeometry[],
+  edges: ParcelEdge[],
 ): StandardsReport | null {
-  const edges = useMemo(() => (parcel ? parcelEdges(parcel, neighbours) : []), [parcel, neighbours]);
   const result = useMemo(() => {
     if (!parcel || !measure || (state.kind !== 'closed' && state.kind !== 'drawing')) return null;
     const type = findBuildingType(state.buildingType);

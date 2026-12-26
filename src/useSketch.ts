@@ -4,7 +4,7 @@ import type { PolygonGeometry } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
-import { streetEdgeBearing, streetFacingDeg, type StreetEdge } from './lib/sketch/streetEdge';
+import { streetEdgeBearing, streetFacingDeg, type ParcelEdge, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import { splitOf, type SketchState } from './lib/sketch/state';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
@@ -60,7 +60,7 @@ export function useSketch(
   lockRef: RefObject<boolean>,
   pfi: string | null,
   geometry: PolygonGeometry | null,
-  neighbours: PolygonGeometry[],
+  edges: ParcelEdge[],
 ) {
   const [design, dispatch] = useReducer(designReducer, initialDesign);
   const state = design.sketch;
@@ -87,7 +87,7 @@ export function useSketch(
     return tiersOf(state.ring, splitOf(state), state.steps).map((t) => ({ ...t, footprint: footprintOf(t.ring, geometry, state.suggestions.trim) }));
   }, [state, geometry]);
 
-  const streetDeg = useMemo(() => (geometry ? streetFacingDeg(geometry, neighbours) : null), [geometry, neighbours]);
+  const streetDeg = useMemo(() => streetFacingDeg(edges), [edges]);
   const apartments = useApartments(state, tiers, streetDeg);
   /** The homes to draw in the building. The split tool needs the plain blocks. */
   const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
@@ -429,7 +429,7 @@ export function useSketch(
     };
   }, [mapRef, mapReady]);
 
-  const frame: StreetEdge | null = useMemo(() => (geometry ? streetEdgeBearing(geometry, neighbours) : null), [geometry, neighbours]);
+  const frame: StreetEdge | null = useMemo(() => streetEdgeBearing(edges), [edges]);
 
   const measure: Measure | null = useMemo(() => {
     if (!geometry) return null;

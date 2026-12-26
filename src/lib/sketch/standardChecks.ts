@@ -187,8 +187,8 @@ export function checkStandards(input: StandardsInput): StandardsResult {
     walls: (closed ? ring : ring.slice(0, -1)).map((p, k): Wall => [p, ring[(k + 1) % ring.length]]),
   }));
   if (SIDE_SETBACKS[code.clause].length && placed.every((b) => b.walls.length)) {
-    const streets = edges.filter((e) => e.free);
-    const sides = edges.filter((e) => !e.free);
+    const streets = edges.filter((e) => e.street);
+    const sides = edges.filter((e) => !e.street);
     const setbacks = { id: 'sides' as const, label: 'Setbacks', status: 'check' as const, sourceUrl: clauseUrl(`${code.clause}.02`) };
     if (!input.within) checks.push({ ...setbacks, detail: 'The outline crosses the boundary, so setbacks are not checked.' });
     else if (!streets.length || !sides.length) checks.push({ ...setbacks, detail: "Parti can't tell which boundary is the street here, so setbacks are not checked." });

@@ -8,7 +8,7 @@ import { insideRing } from './clip';
 import { polygonAreaM2 } from './measure';
 import { localProjector, type Metres } from './projection';
 import { ORIGIN, at, parcelRect, ringAt } from './testGeo';
-import { streetFacingDeg } from './streetEdge';
+import { parcelEdges, streetFacingDeg } from './streetEdge';
 
 const { project } = localProjector(ORIGIN);
 function planOf(pts: Metres[], storeys = 4) {
@@ -94,8 +94,8 @@ describe('streetFacingDeg', () => {
   it('is the way the free boundary faces, or null when none stands out', () => {
     const lot = parcelRect(0, 0, 40, 30);
     const around = [parcelRect(-20, 0, 0, 30), parcelRect(40, 0, 60, 30), parcelRect(0, 30, 40, 60)];
-    expect(streetFacingDeg(lot, around)).toBeCloseTo(180, 0);
-    expect(streetFacingDeg(lot, [])).toBeNull();
+    expect(streetFacingDeg(parcelEdges(lot, around))).toBeCloseTo(180, 0);
+    expect(streetFacingDeg(parcelEdges(lot, []))).toBeNull();
   });
 });
 
