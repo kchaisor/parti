@@ -286,7 +286,7 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller 
 8. Limits. Heights and step-backs apply to every block. A step-back follows the drawn outline, so a wall that rises above a lower block stays put. Every floor is at least as big as the one above: no overhangs. Terraces are not counted as open space. Offices use the stair distances for apartments.
 9. With Arrange: stairs, corridors and locked apartments hold on every floor. A locked apartment gives way where its part of a floor is shops, offices or townhouses. The mix is worked out as if every floor were apartments, so the real share can drift when some are not.
 
-## Roofs and raised cores (draft PR, not merged)
+## Roofs and raised cores (merged to main 26 Dec 2026, PR #28)
 Kelvin (26 Dec 2026): "also top should be roof and the cores should protrude up", on a screenshot of the apartment massing.
 1. Every building has a flat roof in the tilted view, on each block and step-back. Stairs and lifts rise 2.7 m through it (a guess, `CORE_RISE_M` in `src/lib/sketch/apartmentRules.ts`).
 2. "Roof off", in the toolbar beside the building, shows the top floor's plan. In the side bar, "Lift the roof off" is the first step before lifting floors off, and "See the plan of" any floor works too. Arrange takes the roof off and puts it back after. Looking straight down always shows the plan.
