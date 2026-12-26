@@ -18,7 +18,7 @@ export type DesignAction = SketchAction | { type: 'undo' } | { type: 'redo' };
 export const initialDesign: Design = { sketch: initialSketch, settled: initialSketch, past: [], future: [], lastEdit: null };
 
 export const MAX_UNDO_STEPS = 100;
-const MERGED_EDITS: ReadonlySet<SketchAction['type']> = new Set(['setStoreys', 'stepStoreys', 'setFloorHeight', 'setOwnHeight', 'setMix']);
+const MERGED_EDITS: ReadonlySet<SketchAction['type']> = new Set(['setStoreys', 'stepStoreys', 'setFloorHeight', 'setOwnHeight', 'setMix', 'setPitch']);
 
 const floorOf = (a: SketchAction) => (a.type === 'setOwnHeight' ? a.floor : undefined);
 
@@ -31,7 +31,7 @@ export const canRedo = (d: Design) => (inkOf(d.sketch)?.undone.length ?? 0) > 0 
 
 function sameDesign(a: SketchState, b: SketchState): boolean {
   if (siteOf(a).others !== siteOf(b).others) return false;
-  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.entrances === b.entrances && a.uses === b.uses && a.steps === b.steps && a.layout === b.layout && a.buildingType === b.buildingType;
+  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.entrances === b.entrances && a.uses === b.uses && a.steps === b.steps && a.roofs === b.roofs && a.layout === b.layout && a.buildingType === b.buildingType;
   return a.kind === b.kind;
 }
 

@@ -52,7 +52,7 @@ export function useSun(
   const parts: ShadowPart[] = useMemo(() => {
     const standing = [...(suggestions && tiers ? [{ tiers, heads: heads ?? [], heights: heightsOf({ suggestions, uses }) }] : []), ...others.map((o) => ({ tiers: o.tiers, heads: o.heads, heights: heightsOf(o.building) }))];
     return standing.flatMap((b) => [
-      ...b.tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, heightM: topOf(b.heights, t.storeys) }] : [])),
+      ...b.tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, heightM: topOf(b.heights, t.storeys), slopes: t.roof?.faces.map((f) => f.map((p) => ({ at: p.at, heightM: topOf(b.heights, t.storeys) + p.up }))) }] : [])),
       ...b.heads.map((h) => ({ rings: [h.ring], heightM: topOf(b.heights, h.storeys) })),
     ]);
   }, [tiers, heads, suggestions, uses, others]);

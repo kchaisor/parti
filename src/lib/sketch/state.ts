@@ -7,6 +7,7 @@ import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Sp
 import { insideRing } from './clip';
 import { useAt, withUse, type UseRule } from './floors';
 import { tiersOf, validStep, type StepBack } from './stepBacks';
+import { roofRuleAt, validPitch, withRoof, type RoofRule } from './roofs';
 import type { FloorUse } from './apartmentRules';
 import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
@@ -75,6 +76,8 @@ export type SketchState =
       uses?: UseRule[];
       /** Where the upper floors stand further in. */
       steps?: StepBack[];
+      /** The form of the roof, where it isn't flat. */
+      roofs?: RoofRule[];
       /** What the person has decided about the apartment layout. */
       layout?: Layout;
       /** Lines drawn now cut the building. */
@@ -132,6 +135,9 @@ export type SketchAction =
   | { type: 'setFloorHeight'; value: number }
   | { type: 'setOwnHeight'; floor: number; value: number | null }
   | { type: 'setSteps'; steps: StepBack[] }
+  /** For a block, or for the whole building. A flat one takes the rule away. */
+  | { type: 'setRoof'; rule: RoofRule }
+  | { type: 'setPitch'; block?: string; pitchDeg: number }
   | { type: 'setTrim'; trim: boolean }
   | { type: 'confirm' }
   | { type: 'undoSnap' }
@@ -173,7 +179,7 @@ type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 export type Closed = Extract<SketchState, { kind: 'closed' }>;
 
 /** What gives a building its shape. */
-export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'suggestions'>;
+export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'roofs' | 'suggestions'>;
 
 export const splitOf = (s: Form): Split => s.split ?? { storeys: s.suggestions.storeys };
 /** Every part of the building with its own outline and height. */
@@ -244,9 +250,9 @@ function withSplit(s: Closed, split: Split, edited = true): Closed {
   return { ...s, split, suggestions };
 }
 
-/** Cuts the building another way. Each new block takes the storeys and uses of the old one it mostly stands on. */
+/** Cuts the building another way. Each new block takes the storeys, uses and roof of the old one it mostly stands on. */
 function recut(s: Closed, cuts: Split): Closed {
-  const { selectedBlock: _block, uses, ...rest } = s;
+  const { selectedBlock: _block, uses, roofs, ...rest } = s;
   const before = blocksOf(s.ring, splitOf(s));
   const { project } = localProjector(s.ring[0]);
   const old = before.map((b) => ({ ...b, ring: b.ring.map(project) }));
@@ -259,7 +265,8 @@ function recut(s: Closed, cuts: Split): Closed {
   const whole = uses?.filter((u) => !u.block);
   const floors = [...new Set(uses?.map((u) => u.floor))];
   const kept = floors.reduce((all, floor) => from.reduce((n, b) => withUse(n, floor, useAt(uses, floor, b.old.path), b.path), all), whole ?? []);
-  return withSplit({ ...rest, ...(kept.length ? { uses: kept } : {}) }, split, false);
+  const over = from.reduce((all, b) => withRoof(all, { ...roofRuleAt(roofs, b.old.path), block: b.path }), roofs?.filter((r) => !r.block) ?? []);
+  return withSplit({ ...rest, ...(kept.length ? { uses: kept } : {}), ...(over.length ? { roofs: over } : {}) }, split, false);
 }
 
 function withoutSplitting(s: Closed): Closed {
@@ -470,9 +477,10 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'joinBlocks': {
       if (!isEditable(state) || !state.split) return state;
-      const { split: _split, selectedBlock: _block, uses, ...rest } = state;
+      const { split: _split, selectedBlock: _block, uses, roofs, ...rest } = state;
       const whole = uses?.filter((u) => !u.block);
-      return whole?.length ? { ...rest, uses: whole } : rest;
+      const roof = roofs?.filter((r) => !r.block);
+      return { ...rest, ...(whole?.length ? { uses: whole } : {}), ...(roof?.length ? { roofs: roof } : {}) };
     }
     case 'setFloorHeight':
       return state.kind === 'closed' && validFloorHeight(action.value)
@@ -490,6 +498,17 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (!isResting(state) || !action.steps.every((s) => validStep(s.depthM) && Number.isInteger(s.from) && s.from >= 2)) return state;
       const { steps: _steps, ...rest } = state;
       return action.steps.length ? { ...rest, steps: action.steps } : rest;
+    }
+    case 'setRoof': {
+      if (!isResting(state) || (action.rule.form !== 'flat' && !validPitch(action.rule.pitchDeg))) return state;
+      const { roofs: before, ...rest } = state;
+      const roofs = withRoof(before, action.rule);
+      if (JSON.stringify(roofs) === JSON.stringify(before ?? [])) return state;
+      return roofs.length ? { ...rest, roofs } : rest;
+    }
+    case 'setPitch': {
+      const rule = state.kind === 'closed' && roofRuleAt(state.roofs, action.block);
+      return rule && rule.form !== 'flat' ? sketchReducer(state, { type: 'setRoof', rule: { ...rule, block: action.block, pitchDeg: action.pitchDeg } }) : state;
     }
     case 'setTrim':
       return state.kind === 'closed' ? { ...state, suggestions: { ...state.suggestions, trim: action.trim } } : state;

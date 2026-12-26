@@ -1,5 +1,6 @@
 import type { PolygonGeometry, Position } from '../geo';
-import { signedAreaM } from './clip';
+import { insideRing, signedAreaM } from './clip';
+import { facingOf } from './roofs';
 import { localProjector, type Metres } from './projection';
 
 /** A flat-topped piece of building, standing between two heights. */
@@ -9,10 +10,17 @@ export interface Solid {
   height: number;
   colour: string;
 }
-/** One building: its outline, and everything stacked on it. */
+/** A flat piece of a sloped roof, or an upright side of one, anticlockwise from outside. */
+export interface Slope {
+  points: { at: Position; z: number }[];
+  colour: string;
+}
+/** One building, or a block of one: its outline, and everything stacked on it. */
 export interface Standing {
   ring: Position[];
   solids: Solid[];
+  /** The sloped roof on top of it all, with whatever comes up through that. */
+  roof?: { slopes: Slope[]; through: { ring: Position[]; slopes: Slope[] }[] };
 }
 export interface Face {
   points: [number, number][];
@@ -53,13 +61,15 @@ function inFront(a: Metres[], b: Metres[]): boolean {
   });
 }
 
-/** Furthest first, so each building is drawn over the ones behind it. */
-function backToFront<T extends { ring: Metres[] }>(items: T[]): T[] {
-  const left = [...items];
+/** Furthest first, so each piece is drawn over the ones behind it. */
+function backToFront<T extends { ring: Metres[] }>(items: T[], over = (a: T, b: T) => inFront(a.ring, b.ring)): T[] {
+  const behind = items.map((a) => new Set(items.filter((b) => a !== b && over(a, b))));
+  const left = items.map((_, i) => i);
   const out: T[] = [];
   while (left.length) {
-    const clear = left.findIndex((a) => left.every((b) => a === b || !inFront(a.ring, b.ring)));
-    out.push(...left.splice(Math.max(0, clear), 1));
+    const [next] = left.splice(Math.max(0, left.findIndex((i) => !behind[i].size)), 1);
+    behind.forEach((b) => b.delete(items[next]));
+    out.push(items[next]);
   }
   return out;
 }
@@ -73,6 +83,22 @@ export function axoOf(buildings: Standing[], lot: PolygonGeometry, frontDeg: num
   const turn = ([x, y]: Metres): Metres => [x * ahead[1] - y * ahead[0], x * ahead[0] + y * ahead[1]];
   const onPage = ([across, away]: Metres, z: number): [number, number] => [across, -away * Math.sin(TILT) - z * Math.cos(TILT)];
 
+  const roofOf = ({ slopes, through }: NonNullable<Standing['roof']>): Face[] => {
+    const drawn = ({ points, colour }: Slope) => {
+      const p = points.map(({ at, z }) => ({ m: turn(project(at)), z }));
+      const page = p.map(({ m, z }) => onPage(m, z));
+      // Turned from the viewer. The page's y runs down, which swaps the direction.
+      if (signedAreaM(page) >= -1e-6) return [];
+      const n = facingOf(p.map(({ m, z }) => [...m, z]));
+      const light = Math.min(1, LIGHT.left + (LIGHT.top - LIGHT.left) * Math.max(0, n[2] * 0.9 + n[0] * 0.45));
+      return [{ ring: p.map((q) => q.m), core: false, faces: [{ points: page, colour, light }] }];
+    };
+    const pieces = slopes.flatMap(drawn);
+    const cores = through.map((c) => ({ ring: c.ring.map((p) => turn(project(p))), core: true, faces: backToFront(c.slopes.flatMap(drawn)).flatMap((f) => f.faces) }));
+    const covers = (a: Metres[], b: Metres[]) => a.some((p) => insideRing(p, b)) || b.some((p) => insideRing(p, a));
+    // A core comes up through the slope it stands in, so it goes over that one.
+    return backToFront([...pieces, ...cores], (a, b) => (a.core !== b.core && covers(a.ring, b.ring) ? a.core : inFront(a.ring, b.ring))).flatMap((f) => f.faces);
+  };
   const facesOf = (solids: Solid[]): Face[] => {
     const floors = new Map<number, { walls: (Face & { away: number })[]; tops: Face[] }>();
     for (const s of solids) {
@@ -92,8 +118,8 @@ export function axoOf(buildings: Standing[], lot: PolygonGeometry, frontDeg: num
     // Within a building, nothing lower hides anything higher, and nothing on a floor hides that floor's roofs.
     return [...floors].sort(([a], [b]) => a - b).flatMap(([, f]) => [...f.walls.sort((a, b) => b.away - a.away).map(({ away: _away, ...face }) => face), ...f.tops]);
   };
-  const placed = buildings.map((b) => ({ solids: b.solids, ring: b.ring.map((p) => turn(project(p))) }));
-  const faces = backToFront(placed).flatMap((b) => facesOf(b.solids));
+  const placed = buildings.map((b) => ({ ...b, ring: b.ring.map((p) => turn(project(p))) }));
+  const faces = backToFront(placed).flatMap((b) => [...facesOf(b.solids), ...(b.roof ? roofOf(b.roof) : [])]);
   return { lot: outers.map((ring) => ring.map((p) => onPage(turn(project(p)), 0))), faces };
 }
 

@@ -58,6 +58,9 @@ const moveLayout = ({ cores, corridors, kept, ...rest }: Layout, move: (p: Posit
 type Carry = { [K in keyof Required<Building>]: (value: NonNullable<Building[K]>, move: (p: Position) => Position, turnDeg: number) => NonNullable<Building[K]> };
 const same = <T,>(value: T) => value;
 /** How each part of a building moves with it. A new field on a building must be added here: anything holding a map position has to move too. */
+/** Bearings run clockwise from north, turns the other way. */
+const turnFacing = <T extends { facingDeg?: number }>(s: T, turnDeg: number): T => (s.facingDeg === undefined ? s : { ...s, facingDeg: (((s.facingDeg - turnDeg) % 360) + 360) % 360 });
+
 const CARRY: Carry = {
   buildingType: same,
   mode: same,
@@ -68,8 +71,8 @@ const CARRY: Carry = {
   snap: (snap, move) => ({ ...snap, original: snap.original.map(move) }),
   split: moveSplit,
   entrances: (doors, move) => doors.map(move),
-  // Bearings run clockwise from north, turns the other way.
-  steps: (steps, _move, turnDeg) => (turnDeg ? steps.map((s) => (s.facingDeg === undefined ? s : { ...s, facingDeg: (((s.facingDeg - turnDeg) % 360) + 360) % 360 })) : steps),
+  steps: (steps, _move, turnDeg) => (turnDeg ? steps.map((s) => turnFacing(s, turnDeg)) : steps),
+  roofs: (roofs, _move, turnDeg) => (turnDeg ? roofs.map((r) => turnFacing(r, turnDeg)) : roofs),
   layout: moveLayout,
 };
 

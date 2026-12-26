@@ -9,12 +9,13 @@ import { floorsOf } from './lib/sketch/stepBacks';
 import { FloorsView } from './FloorsView';
 import { NumberField } from './NumberField';
 import { slotOf } from './lib/sketch/state';
-import type { BuiltBlock, BuiltTier } from './useOthers';
+import { reachM, type BuiltBlock, type BuiltTier } from './useOthers';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import type { StandardsReport } from './useStandards';
 import { ApartmentsView } from './ApartmentsView';
 import type { Apartments } from './useApartments';
+import { RoofView } from './RoofView';
 import { StandardsView } from './StandardsView';
 import { MEASURE_BASIS_COPY, blockName, dimsView, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
@@ -167,6 +168,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
       {state.kind === 'closed' && (
         <>
           <FloorsView key={slotOf(state)} state={state} blocks={blocks} tiers={tiers} streetDeg={streetDeg} apartments={apartments} dispatch={dispatch} />
+          <RoofView state={state} blocks={blocks} tiers={tiers} onChoose={() => apartments?.setFloor(Infinity)} dispatch={dispatch} />
           {apartments && <ApartmentsView {...apartments} dispatch={dispatch} />}
           <div className="outline-head">
             <h3>Outline ({MODE_LABEL[state.mode]})</h3>
@@ -342,7 +344,7 @@ function Suggestions({ state, footprint, blocks, tiers, dispatch, notesOpen }: {
             </div>
             <div>
               <dt>{split ? 'Tallest' : 'Height'}</dt>
-              <dd data-testid="total-height">{m1(topOf(heightsOf(state), top))}</dd>
+              <dd data-testid="total-height">{m1(built ? reachM(built, heightsOf(state)) : topOf(heightsOf(state), top))}</dd>
             </div>
             <div>
               <dt>GFA</dt>

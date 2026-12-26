@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { PolygonGeometry } from './lib/geo';
+import { CORE_RISE_M } from './lib/sketch/apartmentRules';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { Footprint } from './lib/sketch/clip';
 import { fitToStandards, type FitPlan } from './lib/sketch/fitStandards';
@@ -23,7 +24,7 @@ const asOther = (o: OtherOnSite): OtherBuilding => ({ ring: o.building.ring, foo
 /** The top of the highest stair or lift above the roof. */
 const coreTop = (heads: Tier[] | undefined, heights: FloorHeights) => (heads?.length ? Math.max(...heads.map((h) => topOf(heights, h.storeys))) : undefined);
 
-const asBlocks = (tiers: BuiltTier[], heights: FloorHeights): CheckBlock[] => tiers.map((t) => ({ ring: t.ring, storeys: t.storeys, from: t.from, heights }));
+const asBlocks = (tiers: BuiltTier[], heights: FloorHeights): CheckBlock[] => tiers.map((t) => ({ ring: t.ring, storeys: t.storeys, from: t.from, heights, riseM: t.roof?.riseM, wallM: t.roof?.wallM }));
 
 /** Checks the drawn building against the housing standards, live. Uses only what is already loaded. */
 export function useStandards(
@@ -61,13 +62,14 @@ export function useStandards(
   }, [state, measure, footprint, tiers, heads, zones, parcel, edges, around]);
 
   const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag ? state : null;
-  const { ring, split, suggestions, buildingType, uses, steps } = building ?? {};
+  const { ring, split, suggestions, buildingType, uses, steps, roofs } = building ?? {};
+  const coreRiseM = heads?.length ? CORE_RISE_M : undefined;
   const fit = useMemo(() => {
     const type = buildingType && findBuildingType(buildingType);
     if (!ring || !suggestions || !type || !parcel) return null;
     const { storeys, trim } = suggestions;
-    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, trim, others: around });
-  }, [ring, split, suggestions, uses, steps, buildingType, zones, parcel, edges, around]);
+    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, coreRiseM, trim, others: around });
+  }, [ring, split, suggestions, uses, steps, roofs, coreRiseM, buildingType, zones, parcel, edges, around]);
 
   return useMemo(() => (result ? { result, fit } : null), [result, fit]);
 }

@@ -44,6 +44,9 @@ export interface CheckBlock {
   heights: FloorHeights;
   /** The lowest floor with this outline. Left out, the ground floor. */
   from?: number;
+  /** How far a sloped roof rises above the top floor, and how far the outside walls rise with it. */
+  riseM?: number;
+  wallM?: number;
 }
 
 /** Another building on the same lot. */
@@ -81,10 +84,10 @@ export function parcelAreaM2(parcel: PolygonGeometry): number {
   return polygons.reduce((sum, [outer, ...holes]) => sum + polygonAreaM2(outer as Position[]) - holes.reduce((h, r) => h + polygonAreaM2(r as Position[]), 0), 0);
 }
 
-export const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys);
+const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys);
 
 function heightCheck(blocks: CheckBlock[], limit: HeightLimit, coreTopM = 0): StandardCheck {
-  const h = Math.max(...blocks.map(heightOf));
+  const h = Math.max(...blocks.map((b) => heightOf(b) + (b.riseM ?? 0)));
   const n = Math.max(...blocks.map((b) => b.storeys));
   const topM = limit.maxM ?? limit.m;
   const topStoreys = limit.maxStoreys ?? limit.storeys;
@@ -107,6 +110,8 @@ export type Wall = [Metres, Metres];
 interface Placed {
   walls: Wall[];
   heightM: number;
+  /** With the part of the wall that rises into a sloped roof. */
+  gableM: number;
   onGround: boolean;
 }
 
@@ -165,6 +170,14 @@ function sidesCheck(code: Code, blocks: Placed[], sides: ParcelEdge[]): Standard
   return { ...base, status: meets ? 'meets' : 'over', detail: `${m1(best.d)} at the tightest boundary. It needs ${m1(best.need)} at this height.` };
 }
 
+/** Measured to the eaves. A wall that rises higher under a sloped roof may need more, and Parti doesn't check that wall by wall. */
+function sidesWithRoof(code: Code, blocks: Placed[], sides: ParcelEdge[]): StandardCheck {
+  const atEaves = sidesCheck(code, blocks, sides);
+  if (atEaves.status !== 'meets' || blocks.every((b) => b.gableM <= b.heightM + EPS_M)) return atEaves;
+  if (sidesCheck(code, blocks.map((b) => ({ ...b, heightM: b.gableM })), sides).status === 'meets') return atEaves;
+  return { ...atEaves, status: 'check', detail: `${atEaves.detail} That is to the eaves. The sloped roof takes some walls up to ${m1(Math.max(...blocks.map((b) => b.gableM)))}, which could need more.` };
+}
+
 function plateCheck(clause: string, outline: Metres[], floorHeightM: number): StandardCheck {
   const depth = plateDepthM(outline);
   const room = floorHeightM > ROOM_DEPTH.openPlanCeilingM ? ROOM_DEPTH.openPlanM : ROOM_DEPTH.timesCeiling * floorHeightM;
@@ -198,6 +211,7 @@ export function checkStandards(input: StandardsInput): StandardsResult {
   const rings = blocks.map((b) => b.ring.map(project));
   const placed = rings.map((ring, i): Placed => ({
     heightM: heightOf(blocks[i]),
+    gableM: heightOf(blocks[i]) + (blocks[i].wallM ?? 0),
     onGround: (blocks[i].from ?? 1) === 1,
     walls: (closed ? ring : ring.slice(0, -1)).map((p, k): Wall => [p, ring[(k + 1) % ring.length]]),
   }));
@@ -207,7 +221,7 @@ export function checkStandards(input: StandardsInput): StandardsResult {
     const setbacks = { id: 'sides' as const, label: 'Setbacks', status: 'check' as const, sourceUrl: clauseUrl(`${code.clause}.02`) };
     if (!input.within) checks.push({ ...setbacks, detail: 'The outline crosses the boundary, so setbacks are not checked.' });
     else if (!streets.length || !sides.length) checks.push({ ...setbacks, detail: "Parti can't tell which boundary is the street here, so setbacks are not checked." });
-    else checks.push(streetCheck(code, placed, streets), sidesCheck(code, placed, sides));
+    else checks.push(streetCheck(code, placed, streets), sidesWithRoof(code, placed, sides));
   }
   const cover = maxCoverage(zone, code);
   if (cover !== null && input.footprintM2 !== null) {

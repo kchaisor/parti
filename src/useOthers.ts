@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import type { PolygonGeometry } from './lib/geo';
 import { planApartments, type FloorPlan } from './lib/sketch/apartments';
 import { blocksOf, type Block } from './lib/sketch/blocks';
-import { heightsOf } from './lib/sketch/floors';
+import { heightsOf, topOf, type FloorHeights } from './lib/sketch/floors';
 import { coreHeads } from './lib/sketch/coreHeads';
+import { roofRuleAt, roofShape, roofsOver, type RoofShape } from './lib/sketch/roofs';
 import type { Tier } from './lib/sketch/stepBacks';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
@@ -18,12 +19,30 @@ export interface BuiltBlock extends Block {
 /** The same for one tier of the building: the floors between two step-backs. */
 export interface BuiltTier extends Tier {
   footprint: Footprint;
+  /** Left out where the roof is flat. A trimmed outline always has a flat one. */
+  roof?: RoofShape;
 }
 
 const standOn = <B extends Block>(parts: B[], s: Form, parcel: PolygonGeometry | null) => parts.map((b) => ({ ...b, footprint: footprintOf(b.ring, parcel, s.suggestions.trim) }));
 
 export const builtBlocks = (s: Form, parcel: PolygonGeometry | null): BuiltBlock[] => standOn(blocksOf(s.ring, splitOf(s)), s, parcel);
-export const builtTiers = (s: Form, parcel: PolygonGeometry | null): BuiltTier[] => standOn(tiersIn(s), s, parcel);
+export function builtTiers(s: Form, parcel: PolygonGeometry | null): BuiltTier[] {
+  const tiers = standOn(tiersIn(s), s, parcel);
+  const roofs = roofsOver(tiers, s.roofs, s.ring);
+  return tiers.map((t, i) => (roofs[i] && t.footprint.kind === 'ok' && !t.footprint.trimmed ? { ...t, roof: roofs[i] } : t));
+}
+/** Folds the faceted roofs up over the stairs and lifts. These are only known once the apartments are laid out under the roof. */
+export function hideCores(tiers: BuiltTier[], heads: Tier[], s: Form): BuiltTier[] {
+  if (!heads.length) return tiers;
+  const heights = heightsOf(s);
+  return tiers.map((t) => {
+    const rule = roofRuleAt(s.roofs, t.path);
+    const cores = heads.filter((h) => h.from === t.storeys + 1).map((h) => ({ ring: h.ring, topM: topOf(heights, h.storeys) - topOf(heights, t.storeys) }));
+    return t.roof && rule.form === 'faceted' && cores.length ? { ...t, roof: roofShape(t.ring, rule, s.ring, cores) ?? t.roof } : t;
+  });
+}
+/** How high a building reaches above the ground: its floors, and the roof on them. Stairs and lifts are left out. */
+export const reachM = (tiers: BuiltTier[], heights: FloorHeights): number => Math.max(...tiers.map((t) => topOf(heights, t.storeys) + (t.roof?.riseM ?? 0)));
 
 /** Another building on the lot, worked out in full. */
 export interface OtherOnSite {
@@ -53,10 +72,12 @@ function workOut(building: Building, parcel: PolygonGeometry | null, streetDeg: 
   const kept = worked.get(building);
   if (kept && kept.parcel === parcel && kept.streetDeg === streetDeg) return kept;
   const blocks = builtBlocks(building, parcel);
-  const tiers = builtTiers(building, parcel);
+  const plain = builtTiers(building, parcel);
   const footprint = footprintOf(building.ring, parcel, building.suggestions.trim);
-  const floors = homesOf(building, tiers, streetDeg);
-  const made = { building, blocks, tiers, footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0, floors, heads: floors ? coreHeads(floors, tiers, heightsOf(building)) : [], parcel, streetDeg };
+  const floors = homesOf(building, plain, streetDeg);
+  const heads = floors ? coreHeads(floors, plain, heightsOf(building)) : [];
+  const tiers = hideCores(plain, heads, building);
+  const made = { building, blocks, tiers, footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0, floors, heads, parcel, streetDeg };
   worked.set(building, made);
   return made;
 }
