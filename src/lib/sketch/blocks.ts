@@ -240,7 +240,8 @@ export function hitAt<B extends Block>(blocks: B[], px: Px, view: BlockView): { 
       });
     }
     // On one sight line, the higher point is the nearer one.
-    if (height >= 0 && (!best || height > best.height)) best = { block: b, height };
+    // Looking straight down everything is at 0, and the taller tier is the one on top.
+    if (height >= 0 && (!best || height > best.height || (height === best.height && b.storeys > best.block.storeys))) best = { block: b, height };
   }
   return best;
 }

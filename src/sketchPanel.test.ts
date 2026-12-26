@@ -72,7 +72,7 @@ describe('housing standards box', () => {
 });
 
 describe('apartments box', () => {
-  const box = (plan: ReturnType<typeof planApartments>) => renderToString(createElement(ApartmentsView, { plan, entrances: plan.kind === 'ok' ? openEntrances(plan, undefined, 180).entrances : [], picked: false, shut: false, streetDeg: 180, useProblem: null, layout: undefined, preview: () => {}, pickedHome: null, pick: () => {}, dispatch: () => {}, shown: true, setShown: () => {}, floor: 4, tallest: 4, setFloor: () => {} })).replace(/<!-- -->/g, '');
+  const box = (plan: ReturnType<typeof planApartments>, roof = false) => renderToString(createElement(ApartmentsView, { plan, entrances: plan.kind === 'ok' ? openEntrances(plan, undefined, 180).entrances : [], picked: false, shut: false, streetDeg: 180, useProblem: null, layout: undefined, preview: () => {}, pickedHome: null, pick: () => {}, dispatch: () => {}, shown: true, setShown: () => {}, floor: 4, tallest: 4, setFloor: () => {}, roof, arranging: false, heads: [] })).replace(/<!-- -->/g, '');
 
   it('shows shops and townhouses apart from the apartments', () => {
     const outline = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
@@ -98,6 +98,8 @@ describe('apartments box', () => {
     expect(html).toContain(`data-testid="lifts">${plan.lifts}<`);
     expect(html).toMatch(/data-testid="efficiency">\d\d%</);
     expect(html).toContain('Showing floor 4 of 4');
+    expect(box(plan, true)).toContain('Roof on');
+    expect(box(plan, true)).toContain('aria-label="Lift the roof off"');
     expect(html.match(/<tr>/g)).toHaveLength(each + 1 + 5);
     expect(html).toContain('Parti&#x27;s guesses');
     expect(html).toContain('South side, to the street, by a lobby');

@@ -58,6 +58,8 @@ export interface StandardsInput {
   zones: string[] | null;
   parcel: PolygonGeometry;
   edges: ParcelEdge[];
+  /** How high the stairs and lifts reach above the ground, where they rise above the roof. */
+  coreTopM?: number;
   blocks: CheckBlock[];
   /** The whole building's outline. Walls between blocks are inside it. */
   outline: Position[];
@@ -81,7 +83,7 @@ export function parcelAreaM2(parcel: PolygonGeometry): number {
 
 export const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys);
 
-function heightCheck(blocks: CheckBlock[], limit: HeightLimit): StandardCheck {
+function heightCheck(blocks: CheckBlock[], limit: HeightLimit, coreTopM = 0): StandardCheck {
   const h = Math.max(...blocks.map(heightOf));
   const n = Math.max(...blocks.map((b) => b.storeys));
   const topM = limit.maxM ?? limit.m;
@@ -89,6 +91,10 @@ function heightCheck(blocks: CheckBlock[], limit: HeightLimit): StandardCheck {
   const cap = (m: number, s: number | null) => (s === null ? m1(m) : `${m1(m)} and ${s} storeys`);
   const now = `${m1(h)}, ${n} ${n === 1 ? 'storey' : 'storeys'}`;
   const base = { id: 'height' as const, label: 'Height', sourceUrl: clauseUrl(limit.clause) };
+  // Building height runs to "the roof or parapet at any point" (Clause 73.01), and nothing there leaves out stairs and lifts.
+  const cores = h <= limit.m + EPS_M && coreTopM > limit.m + EPS_M;
+  if (cores && (limit.storeys === null || n <= limit.storeys))
+    return { ...base, status: 'check', detail: `${now} to the main roof. Stairs and lifts rise to about ${m1(coreTopM)}, over the ${m1(limit.m)} limit. Ask the council whether they count.` };
   if (h <= limit.m + EPS_M && (limit.storeys === null || n <= limit.storeys)) return { ...base, status: 'meets', detail: `${now}. The limit is ${cap(limit.m, limit.storeys)}.` };
   if (topStoreys !== null && n > topStoreys) return { ...base, status: 'over', detail: `${now}. The limit is ${cap(topM, topStoreys)}.` };
   if (limit.advisory) return { ...base, status: 'check', detail: `${now}. The zone says it should be no more than ${m1(limit.m)}.` };
@@ -182,7 +188,7 @@ export function checkStandards(input: StandardsInput): StandardsResult {
   const code = codeFor(kind, storeys, zone, lotM2);
   const limit = heightLimit(zone, code, lotM2);
   const closed = input.footprintM2 !== null;
-  const checks: StandardCheck[] = closed && limit ? [heightCheck(blocks, limit)] : [];
+  const checks: StandardCheck[] = closed && limit ? [heightCheck(blocks, limit, input.coreTopM)] : [];
   if (!code) {
     const what = { house: 'houses', townhouses: `${storeys}-storey townhouses`, apartments: `${storeys}-storey apartments` }[kind];
     return { state: 'no-code', reason: `Parti has no code for ${what} in ${zone}.`, checks };

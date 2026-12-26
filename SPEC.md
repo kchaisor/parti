@@ -265,6 +265,15 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller 
 8. Limits. Heights and step-backs apply to every block. A step-back follows the drawn outline, so a wall that rises above a lower block stays put. Every floor is at least as big as the one above: no overhangs. Terraces are not counted as open space. Offices use the stair distances for apartments.
 9. With Arrange: stairs, corridors and locked apartments hold on every floor. A locked apartment gives way where its part of a floor is shops, offices or townhouses. The mix is worked out as if every floor were apartments, so the real share can drift when some are not.
 
+## Roofs and raised cores (draft PR, not merged)
+Kelvin (26 Dec 2026): "also top should be roof and the cores should protrude up", on a screenshot of the apartment massing.
+1. Every building has a flat roof in the tilted view, on each block and step-back. Stairs and lifts rise 2.7 m through it (a guess, `CORE_RISE_M` in `src/lib/sketch/apartmentRules.ts`).
+2. "Roof off", in the toolbar beside the building, shows the top floor's plan. In the side bar, "Lift the roof off" is the first step before lifting floors off, and "See the plan of" any floor works too. Arrange takes the roof off and puts it back after. Looking straight down always shows the plan.
+3. The raised cores count in the shadow and show in Compare. Height, GFA, setbacks and Fit leave them out.
+4. Clause 73.01 measures building height to "the roof or parapet at any point" and has no exemption for stairs and lifts (read 26 Dec 2026, VC330). So when the main roof meets the height limit but a core passes it, the height check says "Check by hand" instead of "Meets". Some local overlays do exempt them.
+5. How it works: `coreHeads` in `src/lib/sketch/coreHeads.ts` gives the raised part of each core as a tier whose storeys end part way up a floor. A core that ends under higher floors has none. Nothing is saved: whether the roof is on is only a view.
+6. Limits. Flat roofs only, with no parapet, plant or roof terrace. Stairs and lifts rise by the same amount. A building with no apartment layout (houses, townhouses, curves, a trimmed outline) has a roof but no cores. Tapping a raised core picks whatever is behind it.
+
 ## Site conditions (merged to main 26 Dec 2026, PR #20)
 Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, existing trees, easements and slope on the lot.
 1. Clicking a lot also looks up the roads, road reserves, address points, trees, easements and contours around it. Each loads on its own. One that fails says so, with Retry, and is never shown as "none".

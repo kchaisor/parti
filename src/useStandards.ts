@@ -6,9 +6,10 @@ import { fitToStandards, type FitPlan } from './lib/sketch/fitStandards';
 import { defaultSuggestions } from './lib/sketch/mass';
 import { measureSketch, type Measure } from './lib/sketch/measure';
 import { checkStandards, type CheckBlock, type OtherBuilding, type StandardsResult } from './lib/sketch/standardChecks';
+import type { Tier } from './lib/sketch/stepBacks';
 import type { SketchState } from './lib/sketch/state';
 import type { ParcelEdge } from './lib/sketch/streetEdge';
-import { heightsOf, type FloorHeights } from './lib/sketch/floors';
+import { heightsOf, topOf, type FloorHeights } from './lib/sketch/floors';
 import type { BuiltTier, OtherOnSite } from './useOthers';
 
 export interface StandardsReport {
@@ -19,6 +20,9 @@ export interface StandardsReport {
 
 const asOther = (o: OtherOnSite): OtherBuilding => ({ ring: o.building.ring, footprintM2: o.footprintM2 });
 
+/** The top of the highest stair or lift above the roof. */
+const coreTop = (heads: Tier[] | undefined, heights: FloorHeights) => (heads?.length ? Math.max(...heads.map((h) => topOf(heights, h.storeys))) : undefined);
+
 const asBlocks = (tiers: BuiltTier[], heights: FloorHeights): CheckBlock[] => tiers.map((t) => ({ ring: t.ring, storeys: t.storeys, from: t.from, heights }));
 
 /** Checks the drawn building against the housing standards, live. Uses only what is already loaded. */
@@ -27,6 +31,7 @@ export function useStandards(
   measure: Measure | null,
   footprint: Footprint | null,
   tiers: BuiltTier[] | null,
+  heads: Tier[] | undefined,
   others: OtherOnSite[],
   zones: string[] | null,
   parcel: PolygonGeometry | null,
@@ -47,12 +52,13 @@ export function useStandards(
       parcel,
       edges,
       blocks: closed && tiers ? asBlocks(tiers, heightsOf(state)) : [{ ring: outline, storeys, heights: floorHeightM }],
+      ...(closed ? { coreTopM: coreTop(heads, heightsOf(state)) } : {}),
       outline,
       footprintM2: closed && footprint?.kind === 'ok' ? footprint.areaM2 : null,
       within: measure.within,
       others: around,
     });
-  }, [state, measure, footprint, tiers, zones, parcel, edges, around]);
+  }, [state, measure, footprint, tiers, heads, zones, parcel, edges, around]);
 
   const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag ? state : null;
   const { ring, split, suggestions, buildingType, uses, steps } = building ?? {};
@@ -79,6 +85,7 @@ export function checkEach(buildings: OtherOnSite[], current: OtherBuilding | nul
         parcel,
         edges,
         blocks: asBlocks(o.tiers, heightsOf(o.building)),
+        coreTopM: coreTop(o.heads, heightsOf(o.building)),
         outline: ring,
         footprintM2: o.footprintM2,
         within: !!measureSketch(ring, true, parcel)?.within,

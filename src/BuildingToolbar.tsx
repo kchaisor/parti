@@ -160,6 +160,11 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
                   Arrange
                 </button>
               )}
+              {canArrange && apartments && (
+                <button type="button" data-testid="roof" onClick={() => apartments.setFloor(apartments.roof ? apartments.tallest : Infinity)}>
+                  {apartments.roof ? 'Roof off' : 'Roof on'}
+                </button>
+              )}
               {split && (
                 <button type="button" data-testid="join" onClick={() => dispatch({ type: 'joinBlocks' })}>
                   Join all

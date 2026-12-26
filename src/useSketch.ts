@@ -13,6 +13,7 @@ import { heightsOf } from './lib/sketch/floors';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import type { Position } from './lib/geo';
+import type { Tier } from './lib/sketch/stepBacks';
 import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from './lib/sketch/tolerances';
 import { addDrawingLayers } from './map/drawingLayers';
 import { readFormWhenIdle } from './map/formReading';
@@ -43,6 +44,8 @@ type Px = { x: number; y: number };
 /** Freehand strokes and pulls own the mouse drag, so the map's own drag pan is off for them. */
 const drawsForm = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'form';
 const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && (!!s.pull || !!s.splitting || !!s.drag));
+
+const NO_HEADS: Tier[] = [];
 
 export function useSketch(
   mapRef: RefObject<MapLibreMap | null>,
@@ -79,24 +82,28 @@ export function useSketch(
   const apartments = useApartments(state, tiers, streetDeg);
   /** The homes to draw in the building. The split tool needs the plain blocks. */
   const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
+  /** Out of the way while a cut is drawn across the roof. */
+  const heads = state.kind === 'closed' && !state.splitting && apartments ? apartments.heads : NO_HEADS;
   const pickedRing = apartments?.pickedHome?.home.ring ?? null;
   const pickRef = useRef(apartments?.pick);
   pickRef.current = apartments?.pick;
   const others = useOthers(state, geometry, streetDeg);
   // The other buildings follow the last choice, because there is no plan here while a wall is pulled or a new outline is drawn.
-  const homesView = useRef({ shown: true, top: Infinity });
-  if (apartments) homesView.current = { shown: apartments.shown, top: apartments.shown && apartments.floor < apartments.tallest ? apartments.floor : Infinity };
+  const homesView = useRef({ shown: true, top: Infinity, roof: true });
+  if (apartments) homesView.current = { shown: apartments.shown, top: apartments.shown && apartments.floor < apartments.tallest ? apartments.floor : Infinity, roof: !apartments.shown || apartments.roof };
   // This building has no floors to lift off, so there would be no way to put them back on the others.
-  else if (state.kind === 'closed' && !state.pull && !state.drag) homesView.current.top = Infinity;
-  const { shown: homesShown, top } = homesView.current;
+  else if (state.kind === 'closed' && !state.pull && !state.drag) homesView.current = { ...homesView.current, top: Infinity, roof: true };
+  const { shown: homesShown, top, roof } = homesView.current;
   const planned: PlannedBuilding[] = useMemo(() => {
-    const rest = others.map((o) => ({ form: o.building, floors: homesShown ? o.floors : null }));
-    return state.kind === 'closed' ? [{ form: state, floors: homes, selectedBlock: state.selectedBlock, picked: pickedRing }, ...rest] : rest;
-  }, [state, homes, others, homesShown, pickedRing]);
+    const rest = others.map((o) => ({ form: o.building, floors: homesShown ? o.floors : null, heads: o.heads }));
+    return state.kind === 'closed' ? [{ form: state, floors: homes, heads, selectedBlock: state.selectedBlock, picked: pickedRing }, ...rest] : rest;
+  }, [state, homes, heads, others, homesShown, pickedRing]);
   const plannedRef = useRef(planned);
   plannedRef.current = planned;
   const topRef = useRef(top);
   topRef.current = top;
+  const roofRef = useRef(roof);
+  roofRef.current = roof;
   const homesRef = useRef(homes);
   homesRef.current = homes;
 
@@ -440,9 +447,9 @@ export function useSketch(
     liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
     syncBlockCuts(map, state, !!homes);
-    syncApartments(map, planned, top);
+    syncApartments(map, planned, top, roof);
     syncPlacing(map, state);
-  }, [mapRef, mapReady, state, live, geometry, homes, planned, top]);
+  }, [mapRef, mapReady, state, live, geometry, homes, planned, top, roof]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -450,7 +457,7 @@ export function useSketch(
     const relabel = () => {
       setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
       syncBlockCuts(map, stateRef.current, !!homesRef.current);
-      syncApartments(map, plannedRef.current, topRef.current);
+      syncApartments(map, plannedRef.current, topRef.current, roofRef.current);
       syncPlacing(map, stateRef.current);
     };
     map.on('move', relabel);
@@ -518,16 +525,16 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const partsOf = (all: BuiltTier[], selected?: string) => all.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys, from: b.from, selected: b.path === selected }] : []));
-    const standing = others.map((o): MassBuilding => ({ parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, still: true }));
+    const standing = others.map((o): MassBuilding => ({ parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
     if (preview) {
-      setMassData(map, [{ parts: [preview], heights: preview.floorHeightM }, ...standing], top);
+      setMassData(map, [{ parts: [preview], heights: preview.floorHeightM }, ...standing], top, roof);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
-      setMassData(map, [{ parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes }, ...standing], top);
+      setMassData(map, [{ parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads }, ...standing], top, roof);
     } else {
-      setMassData(map, standing, top);
+      setMassData(map, standing, top, roof);
     }
-  }, [mapRef, mapReady, state, footprint, tiers, preview, homes, top, others, homesShown]);
+  }, [mapRef, mapReady, state, footprint, tiers, preview, homes, heads, top, roof, others, homesShown]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';
