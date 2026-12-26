@@ -1,7 +1,8 @@
 import type { Position } from '../geo';
-import { LOBBY_M, groundUseProblem, type GroundUse } from './apartmentRules';
+import { LOBBY_M, TOWNHOUSE_FLOORS, townhouseProblem } from './apartmentRules';
 import { coreRect, lineOf, type ApartmentPlan, type Core, type FloorPlan, type GroundFloor } from './apartments';
 import { EPS, acrossOf, alongOf, junction, pointOf } from './corridors';
+import { useAt, type UseRule } from './floors';
 import { storeysAt } from './floorPlate';
 import { pointSegmentDistance } from './measure';
 import type { Metres } from './projection';
@@ -39,6 +40,8 @@ const STREET_WITHIN_DEG = 50;
 /** An end costs no homes, so it wins when a side does no better. */
 const SIDE_PENALTY_DEG = 10;
 const COMPASS = ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west'];
+
+export const compassName = (deg: number) => COMPASS[Math.round(deg / 45) % 8];
 
 const turnBetween = (a: number, b: number) => {
   const d = Math.abs(a - b) % 360;
@@ -159,7 +162,7 @@ function describe(g: GroundFloor, s: Spot, streetDeg: number | null): Entrance {
     door: g.plate.toMap(door),
     outside: g.plate.toMap([door[0] + s.out[0] * OUTSIDE_M, door[1] + s.out[1] * OUTSIDE_M]),
     facingDeg: s.facingDeg,
-    name: `${COMPASS[Math.round(s.facingDeg / 45) % 8]} ${s.kind}`,
+    name: `${compassName(s.facingDeg)} ${s.kind}`,
     street: facesStreet(s.facingDeg, streetDeg),
   };
 }
@@ -174,19 +177,39 @@ export interface OpenedPlan {
   entrances: Entrance[];
   /** Part of the building has no way in. */
   shut: boolean;
-  /** Why the ground floor is still apartments when something else was asked for. */
+  /** Why the bottom floors are still apartments when townhouses were asked for. */
   useProblem: string | null;
 }
 
-/** Puts the entrances and the ground floor's use into the plan. `chosen` left out means Parti picks. */
-export function openEntrances({ ground, floors }: Built, chosen: Position[] | undefined, streetDeg: number | null, asked: GroundUse = 'apartments'): OpenedPlan {
+/** Puts the entrances and the uses into the plan. `chosen` left out means Parti picks. */
+export function openEntrances({ ground, floors, ranges }: Built, chosen: Position[] | undefined, streetDeg: number | null, uses?: readonly UseRule[]): OpenedPlan {
   const spots = distinct(chosen ? chosen.flatMap((p) => nearest(ground, p) ?? []) : usual(ground, streetDeg));
   const lobbies = spots.filter((s) => s.kind === 'side' && s.depth > 0).map((s) => lobbyOf(ground, s));
-  const [low, ...rest] = floors;
-  const useProblem = groundUseProblem(asked, ground.lowestStoreys, floors[floors.length - 1].to);
-  const use = useProblem ? 'apartments' : asked;
-  const bottom = lobbies.length || use !== 'apartments' ? ground.redraw(lobbies, use) : null;
-  const opened = bottom ? [bottom, ...(low.to > bottom.to ? [{ ...low, from: bottom.to + 1 }] : []), ...rest] : floors;
+  const wantsTownhouses = useAt(uses, 1) === 'townhouses';
+  const useProblem = wantsTownhouses ? townhouseProblem(ground.lowestStoreys, ranges[ranges.length - 1].to) : null;
+  const townhouses = wantsTownhouses && !useProblem;
+  const useOn = (floor: number) => (block: string) => {
+    if (townhouses && floor <= TOWNHOUSE_FLOORS) return 'townhouses';
+    const use = useAt(uses, floor, block);
+    return use === 'townhouses' ? 'apartments' : use;
+  };
+  const blocks = [...new Set(ground.strips.flatMap((s) => s.bays.map((b) => b.block)))];
+  const opened = ranges.flatMap((range, i): FloorPlan[] => {
+    const plans: FloorPlan[] = [];
+    let like = '';
+    for (let n = range.from; n <= range.to; n++) {
+      const useOf = useOn(n);
+      const cut = n === 1 || (townhouses && n <= TOWNHOUSE_FLOORS) ? lobbies : [];
+      const key = `${cut.length > 0}|${blocks.map(useOf).join()}`;
+      const last = plans[plans.length - 1];
+      // Floors that come out the same share a plan.
+      if (last && key === like) last.to = n;
+      else if (!cut.length && blocks.every((b) => useOf(b) === 'apartments')) plans.push({ ...floors[i], from: n, to: n });
+      else plans.push(range.redraw(n, n, useOf, cut));
+      like = key;
+    }
+    return plans;
+  });
   const group = groupsOf(ground);
   return { floors: opened, entrances: spots.map((s) => describe(ground, s, streetDeg)), shut: group.some((id) => !spots.some((s) => group[s.corridor] === id)), useProblem };
 }

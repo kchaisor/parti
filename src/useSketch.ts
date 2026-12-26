@@ -6,10 +6,12 @@ import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys'
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, streetFacingDeg, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
-import type { SketchState } from './lib/sketch/state';
+import { splitOf, type SketchState } from './lib/sketch/state';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { blocksOf, type Block } from './lib/sketch/blocks';
+import { heightsOf } from './lib/sketch/floors';
+import { tiersOf, type Tier } from './lib/sketch/stepBacks';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
 import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import type { Position } from './lib/geo';
@@ -35,6 +37,11 @@ const MIN_CUT_PX = 12;
 
 /** A block with its footprint on the lot, after any trim. */
 export interface BuiltBlock extends Block {
+  footprint: Footprint;
+}
+
+/** The same for one tier of the building: the floors between two step-backs. */
+export interface BuiltTier extends Tier {
   footprint: Footprint;
 }
 
@@ -73,12 +80,15 @@ export function useSketch(
 
   const blocks: BuiltBlock[] | null = useMemo(() => {
     if (state.kind !== 'closed') return null;
-    const { ring, split, suggestions } = state;
-    return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
+    return blocksOf(state.ring, splitOf(state)).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, state.suggestions.trim) }));
+  }, [state, geometry]);
+  const tiers: BuiltTier[] | null = useMemo(() => {
+    if (state.kind !== 'closed') return null;
+    return tiersOf(state.ring, splitOf(state), state.steps).map((t) => ({ ...t, footprint: footprintOf(t.ring, geometry, state.suggestions.trim) }));
   }, [state, geometry]);
 
   const streetDeg = useMemo(() => (geometry ? streetFacingDeg(geometry, neighbours) : null), [geometry, neighbours]);
-  const apartments = useApartments(state, blocks, streetDeg);
+  const apartments = useApartments(state, tiers, streetDeg);
   /** The homes to draw in the building. The split tool needs the plain blocks. */
   const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
   const top = homes && apartments ? apartments.floor : undefined;
@@ -459,15 +469,15 @@ export function useSketch(
     if (preview) {
       setMassData(map, [preview], preview.floorHeightM);
     } else if (homes && state.kind === 'closed') {
-      setApartmentData(map, homes, state.suggestions.floorHeightM, top ?? Infinity);
+      setApartmentData(map, homes, heightsOf(state), top ?? Infinity);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
-      const parts = (blocks ?? []).flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys, selected: b.path === selected }] : []));
-      setMassData(map, parts, state.suggestions.floorHeightM);
+      const parts = (tiers ?? []).flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys, from: b.from, selected: b.path === selected }] : []));
+      setMassData(map, parts, heightsOf(state));
     } else {
       setMassData(map, [], 0);
     }
-  }, [mapRef, mapReady, state, footprint, blocks, preview, homes, top]);
+  }, [mapRef, mapReady, state, footprint, tiers, preview, homes, top]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';
@@ -479,5 +489,5 @@ export function useSketch(
     return () => finishRise(map);
   }, [mapRef, mapReady, justDrawn]);
 
-  return { state, dispatch, measure, footprint, blocks, apartments, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
+  return { state, dispatch, measure, footprint, blocks, tiers, apartments, streetDeg, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

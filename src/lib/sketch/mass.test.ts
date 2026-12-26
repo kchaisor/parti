@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MASS_STOREY_GAP_M, MASS_STOREY_GAP_MAX_FRACTION, storeyBlocks, DEFAULT_FLOOR_HEIGHT_M, DEFAULT_STOREYS, defaultSuggestions, gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './mass';
+import { MASS_STOREY_GAP_M, MASS_STOREY_GAP_MAX_FRACTION, storeyBlocks, DEFAULT_FLOOR_HEIGHT_M, DEFAULT_STOREYS, defaultSuggestions, gfaM2, parseNumber, validFloorHeight, validStoreys } from './mass';
+import { topOf } from './floors';
 
 describe('mass numbers', () => {
   it('total height is storeys times floor-to-floor', () => {
-    expect(totalHeightM(4, 3)).toBe(12);
-    expect(totalHeightM(1, 2.7)).toBeCloseTo(2.7, 9);
+    expect(topOf(3, 4)).toBe(12);
+    expect(topOf(2.7, 1)).toBeCloseTo(2.7, 9);
   });
 
   it('GFA is footprint area times storeys', () => {
@@ -56,7 +57,7 @@ describe('storeyBlocks', () => {
     expect(MASS_STOREY_GAP_M).toBe(0);
     const b = storeyBlocks(5, 3.3);
     for (let i = 1; i < b.length; i++) expect(b[i].base).toBe(b[i - 1].height);
-    expect(b[b.length - 1].height).toBeCloseTo(totalHeightM(5, 3.3), 9);
+    expect(b[b.length - 1].height).toBeCloseTo(topOf(3.3, 5), 9);
   });
 
   it('alternates tone starting at 0', () => {
@@ -67,7 +68,7 @@ describe('storeyBlocks', () => {
     for (const [n, f] of [[1, 3], [4, 3], [12, 3.3], [3, 0.1]] as const) {
       const b = storeyBlocks(n, f);
       const gap = Math.min(MASS_STOREY_GAP_M, MASS_STOREY_GAP_MAX_FRACTION * f);
-      expect(b[b.length - 1].height + gap).toBeCloseTo(totalHeightM(n, f), 9);
+      expect(b[b.length - 1].height + gap).toBeCloseTo(topOf(f, n), 9);
     }
   });
 

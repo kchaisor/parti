@@ -1,6 +1,7 @@
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
+import { topOf, usualHeight, type FloorHeights } from '../lib/sketch/floors';
 import type { FloorPlan } from '../lib/sketch/apartments';
 import { HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS } from '../theme';
 
@@ -30,8 +31,8 @@ interface MassCollection {
   features: MassFeature[];
 }
 
-export function massCollection(rings: Position[][] | null, storeys: number, floorHeightM: number): MassCollection {
-  const blocks = storeyBlocks(storeys, floorHeightM);
+export function massCollection(rings: Position[][] | null, storeys: number, heights: FloorHeights, from = 1): MassCollection {
+  const blocks = storeyBlocks(storeys, heights, undefined, from);
   const features = (rings ?? []).flatMap((ring) =>
     blocks.map((block): MassFeature => ({
       type: 'Feature',
@@ -48,8 +49,8 @@ interface PlanFeature {
   geometry: { type: 'Polygon'; coordinates: Position[][] };
 }
 
-export function massPlanCollection(rings: Position[][] | null, storeys: number, floorHeightM: number): { type: 'FeatureCollection'; features: PlanFeature[] } {
-  const features = !validStoreys(storeys) || !validFloorHeight(floorHeightM)
+export function massPlanCollection(rings: Position[][] | null, storeys: number, heights: FloorHeights): { type: 'FeatureCollection'; features: PlanFeature[] } {
+  const features = !validStoreys(storeys) || !validFloorHeight(usualHeight(heights))
     ? []
     : (rings ?? []).map((ring): PlanFeature => ({
         type: 'Feature',
@@ -112,10 +113,12 @@ export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   });
 }
 
-/** One block of the building: its footprint pieces and how many storeys it has. */
+/** One tier of the building: its footprint pieces and the floors it has. */
 export interface MassPart {
   rings: Position[][];
   storeys: number;
+  /** The lowest floor drawn. Left out, the ground floor. */
+  from?: number;
   selected?: boolean;
 }
 
@@ -124,12 +127,12 @@ function joinParts<F extends { properties: object }>(parts: MassPart[], collect:
   return { type: 'FeatureCollection' as const, features };
 }
 
-export const massParts = (parts: MassPart[], floorHeightM: number) => joinParts(parts, (p) => massCollection(p.rings, p.storeys, floorHeightM));
-export const massPlanParts = (parts: MassPart[], floorHeightM: number) => joinParts(parts, (p) => massPlanCollection(p.rings, p.storeys, floorHeightM));
+export const massParts = (parts: MassPart[], heights: FloorHeights) => joinParts(parts, (p) => massCollection(p.rings, p.storeys, heights, p.from));
+export const massPlanParts = (parts: MassPart[], heights: FloorHeights) => joinParts(parts, (p) => massPlanCollection(p.rings, p.storeys, heights));
 
-export function setMassData(map: MapLibreMap, parts: MassPart[], floorHeightM: number): void {
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massParts(parts, floorHeightM));
-  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanParts(parts, floorHeightM));
+export function setMassData(map: MapLibreMap, parts: MassPart[], heights: FloorHeights): void {
+  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massParts(parts, heights));
+  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanParts(parts, heights));
 }
 
 interface RoomFeature {
@@ -139,26 +142,26 @@ interface RoomFeature {
 }
 
 /** The building made of its apartments, corridors and cores, up to `top` floors. Lower floors come first, so the top one shows in plan. */
-export function apartmentCollection(floors: FloorPlan[], floorHeightM: number, top: number): { type: 'FeatureCollection'; features: RoomFeature[] } {
+export function apartmentCollection(floors: FloorPlan[], heights: FloorHeights, top: number): { type: 'FeatureCollection'; features: RoomFeature[] } {
   const features: RoomFeature[] = [];
   for (const plan of floors) {
     for (let n = plan.from; n <= Math.min(plan.to, top); n++) {
       const add = (ring: Position[], tints: readonly string[], i = 0) =>
-        features.push({ type: 'Feature', properties: { colour: tints[(n + i) % 2], base: (n - 1) * floorHeightM, height: n * floorHeightM }, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
+        features.push({ type: 'Feature', properties: { colour: tints[(n + i) % 2], base: topOf(heights, n - 1), height: topOf(heights, n) }, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
       plan.spare.forEach((s) => add(s.ring, PLAN_COLOURS.spare));
       plan.corridors.forEach((ring) => add(ring, PLAN_COLOURS.corridor));
       plan.lobbies.forEach((ring) => add(ring, PLAN_COLOURS.corridor));
       plan.homes.forEach((h, i) => add(h.ring, HOME_COLOURS[h.kind], i));
       // One tint up its whole height, so a two-storey home reads as one.
-      plan.premises.forEach((p, i) => add(p.ring, PREMISES_COLOURS[p.kind], i + n));
+      plan.premises.forEach((p, i) => add(p.ring, PREMISES_COLOURS[p.kind], p.floors > 1 ? i + n : i));
       plan.cores.forEach((c) => add(c.ring, PLAN_COLOURS.core));
     }
   }
   return { type: 'FeatureCollection', features };
 }
 
-export function setApartmentData(map: MapLibreMap, floors: FloorPlan[], floorHeightM: number, top: number): void {
-  const data = apartmentCollection(floors, floorHeightM, top);
+export function setApartmentData(map: MapLibreMap, floors: FloorPlan[], heights: FloorHeights, top: number): void {
+  const data = apartmentCollection(floors, heights, top);
   (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(data);
   (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(data);
 }

@@ -38,7 +38,7 @@ describe('massParts', () => {
     expect([heights(Infinity), heights(2)]).toEqual([12, 6]);
     const [f] = plan.floors;
     expect(apartmentCollection(plan.floors, 3, 1).features).toHaveLength(f.homes.length + f.corridors.length + f.cores.length + f.spare.length);
-    const [ground] = openEntrances(plan, undefined, 180, 'townhouses').floors;
+    const [ground] = openEntrances(plan, undefined, 180, [{ floor: 1, use: 'townhouses' }]).floors;
     const drawn = apartmentCollection([ground], 3, 2).features;
     expect(drawn).toHaveLength(2 * (ground.premises.length + ground.corridors.length + ground.lobbies.length + ground.cores.length + ground.spare.length));
     // A townhouse keeps one tint over both of its floors.

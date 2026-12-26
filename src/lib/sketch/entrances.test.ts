@@ -102,13 +102,13 @@ describe('streetFacingDeg', () => {
 describe('ground floor uses', () => {
   const area = (f: ReturnType<typeof openEntrances>['floors'][number]) =>
     [...f.homes.map((h) => h.ring), ...f.premises.map((p) => p.ring), ...f.corridors, ...f.lobbies, ...f.cores.map((c) => c.ring), ...f.spare.map((s) => s.ring)].reduce((sum, r) => sum + polygonAreaM2(r), 0);
-  const ranges = (o: ReturnType<typeof openEntrances>) => o.floors.map((f) => [f.from, f.to, f.use]);
+  const ranges = (o: ReturnType<typeof openEntrances>) => o.floors.map((f) => [f.from, f.to, f.uses]);
 
   it.each([['bar', BAR, 720], ['L', ELL, 45 * 17 + 17 * 23]] as const)('puts shops under the apartments of a %s, with no gaps', (_, pts, m2) => {
     const plan = planOf([...pts]);
     const plain = openEntrances(plan, undefined, 180);
-    const opened = openEntrances(plan, undefined, 180, 'mixed');
-    expect(ranges(opened)).toEqual([[1, 1, 'mixed'], [2, 4, 'apartments']]);
+    const opened = openEntrances(plan, undefined, 180, [{ floor: 1, use: 'shops' }]);
+    expect(ranges(opened)).toEqual([[1, 1, ['shops']], [2, 4, ['apartments']]]);
     const [ground, above] = opened.floors;
     expect(ground.homes).toHaveLength(0);
     expect(ground.premises.length).toBeGreaterThan(3);
@@ -120,8 +120,8 @@ describe('ground floor uses', () => {
   });
 
   it('puts two-storey townhouses on the bottom two floors, each counted once', () => {
-    const opened = openEntrances(planOf(BAR), undefined, 180, 'townhouses');
-    expect(ranges(opened)).toEqual([[1, 2, 'townhouses'], [3, 4, 'apartments']]);
+    const opened = openEntrances(planOf(BAR), undefined, 180, [{ floor: 1, use: 'townhouses' }]);
+    expect(ranges(opened)).toEqual([[1, 2, ['townhouses']], [3, 4, ['apartments']]]);
     const [ground] = opened.floors;
     expect(area(ground)).toBeCloseTo(720, 0);
     expect(apartmentStats(opened.floors).townhouses).toBe(ground.premises.length);
@@ -134,20 +134,18 @@ describe('ground floor uses', () => {
   });
 
   it('says why and keeps apartments when the building is too low', () => {
-    for (const [storeys, use] of [[1, 'mixed'], [2, 'townhouses']] as const) {
-      const opened = openEntrances(planOf(BAR, storeys), undefined, 90, use);
-      expect(opened.useProblem).toMatch(/storeys/);
-      expect(opened.floors.every((f) => f.use === 'apartments')).toBe(true);
-    }
-    expect(openEntrances(planOf(BAR, 3), undefined, 90, 'townhouses').useProblem).toBeNull();
+    const opened = openEntrances(planOf(BAR, 2), undefined, 90, [{ floor: 1, use: 'townhouses' }]);
+    expect(opened.useProblem).toMatch(/storeys/);
+    expect(opened.floors.map((f) => f.uses)).toEqual([['apartments']]);
+    expect(openEntrances(planOf(BAR, 3), undefined, 90, [{ floor: 1, use: 'townhouses' }]).useProblem).toBeNull();
   });
 
   it('can be undone', () => {
     const idle = { kind: 'idle', buildingType: 'multi-storey-apartment', mode: 'freehand' } as const;
     const ring = ringAt(BAR);
-    const actions: DesignAction[] = [{ type: 'strokeStart', point: ring[0] }, { type: 'strokeEnd', outline: { ring, curved: false } }, { type: 'setGroundUse', use: 'mixed' }];
+    const actions: DesignAction[] = [{ type: 'strokeStart', point: ring[0] }, { type: 'strokeEnd', outline: { ring, curved: false } }, { type: 'setUse', floor: 1, use: 'shops' }];
     const used = actions.reduce(designReducer, { ...initialDesign, sketch: idle, settled: idle });
-    expect(used.sketch).toMatchObject({ groundUse: 'mixed' });
-    expect(designReducer(used, { type: 'undo' }).sketch).not.toHaveProperty('groundUse');
+    expect(used.sketch).toMatchObject({ uses: [{ floor: 1, use: 'shops' }] });
+    expect(designReducer(used, { type: 'undo' }).sketch).not.toHaveProperty('uses');
   });
 });

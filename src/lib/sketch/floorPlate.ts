@@ -17,6 +17,8 @@ export interface FloorPlate {
   ys: number[];
   /** Storeys standing on cell [column][row]; 0 is outside the building. */
   storeys: number[][];
+  /** The block each cell belongs to, by path, and that block's full storeys, whatever steps back above it. */
+  owner: ({ path: string; storeys: number } | null)[][];
   /** Takes a point on a squared-up wall back to the wall as drawn. Other points stay. */
   toDrawn(p: Metres): Metres;
   toMap(p: Metres): Position;
@@ -67,7 +69,7 @@ function wallRuns(ring: Metres[]): Run[] | null {
   return runs.length >= 4 ? runs : null;
 }
 
-/** null when walls are curved or clearly angled. */
+/** `blocks` can be tiers. null when walls are curved or clearly angled. */
 export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | null {
   const local = localProjector(outline[0]);
   const flatRing = outline.map(local.project);
@@ -106,14 +108,18 @@ export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | n
   const [gx, gy] = [tidy(xs), tidy(ys)];
   const at = (v: number, list: number[]) => list.reduce((best, k) => (Math.abs(k - v) < Math.abs(best - v) ? k : best));
   const squared = corners.map(([x, y]): Metres => [at(x, gx), at(y, gy)]);
-  const storeysAt = (p: Metres): number => {
-    if (!insideRing(p, squared)) return 0;
-    const inside = rings.findIndex((r) => insideRing(p, r));
-    if (inside >= 0) return blocks[inside].storeys;
+  const topBlock = (p: Metres): Block | null => {
+    if (!insideRing(p, squared)) return null;
+    const over = blocks.filter((_, i) => insideRing(p, rings[i]));
+    if (over.length) return over.reduce((a, b) => (b.storeys > a.storeys ? b : a));
     const gap = rings.map((r) => Math.min(...edgesOf(r).map((e) => pointSegmentDistance(p, e))));
-    return blocks[gap.indexOf(Math.min(...gap))].storeys;
+    return blocks[gap.indexOf(Math.min(...gap))];
   };
-  const storeys = gx.slice(1).map((x1, i) => gy.slice(1).map((y1, j) => storeysAt([(gx[i] + x1) / 2, (gy[j] + y1) / 2])));
+  const top = gx.slice(1).map((x1, i) => gy.slice(1).map((y1, j) => topBlock([(gx[i] + x1) / 2, (gy[j] + y1) / 2])));
+  const storeys = top.map((column) => column.map((b) => b?.storeys ?? 0));
+  const full = new Map<string, number>();
+  for (const b of blocks) full.set(b.path, Math.max(full.get(b.path) ?? 0, b.storeys));
+  const owner = top.map((column) => column.map((b) => b && { path: b.path, storeys: full.get(b.path)! }));
 
   const toDrawn = (p: Metres): Metres => {
     const near = squared.findIndex((c) => Math.hypot(c[0] - p[0], c[1] - p[1]) < ON_WALL_M);
@@ -130,6 +136,7 @@ export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | n
     xs: gx,
     ys: gy,
     storeys,
+    owner,
     toDrawn,
     toMap: (p) => local.unproject(unspin(p)),
     fromMap: (p) => spin(local.project(p)),

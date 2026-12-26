@@ -12,14 +12,14 @@ const BEDROOM_WIDTH_M = 3;
 /** Guess. */
 const WALL_M = 0.2;
 
-export type PremisesKind = 'shop' | 'town2' | 'town3';
+export type PremisesKind = 'shop' | 'office' | 'town2' | 'town3';
 
 /** What the packer needs to know. Areas are on one floor. */
 export interface UnitSize<K extends string = HomeKind | PremisesKind> {
   kind: K;
   label: string;
   short: string;
-  /** Outside wall needed to give the living room and every bedroom its own window. For a shop, its frontage. */
+  /** Outside wall needed to give the living room and every bedroom its own window. For a shop or office, its frontage. */
   windowWallM: number;
   /** Guesses: Victoria sets no smallest apartment. */
   minM2: number;
@@ -45,8 +45,8 @@ export const MAX_HOME_DEPTH_M = ROOM_DEPTH.openPlanM + 2;
 export const DOUBLE_LOADED_M = CORRIDOR_M + 2 * MIN_HOME_DEPTH_M;
 export const SINGLE_LOADED_M = CORRIDOR_M + MIN_HOME_DEPTH_M;
 
-/** What the bottom of the building is for. Apartments when nobody has said otherwise. */
-export type GroundUse = 'apartments' | 'mixed' | 'townhouses';
+/** What a floor, or part of one, is for. Townhouses take the whole of the bottom two floors. */
+export type FloorUse = 'apartments' | 'shops' | 'offices' | 'townhouses';
 export const TOWNHOUSE_FLOORS = 2;
 
 /** Living room below and two bedrooms above. The third bedroom sits beside the living room. Areas are guesses, for each of the two floors. */
@@ -55,8 +55,9 @@ const TOWNHOUSE_SIZES: readonly UnitSize<PremisesKind>[] = [
   { kind: 'town3', label: 'Townhouse, 3 bedrooms', short: '3 bed', windowWallM: LIVING_WIDTH.twoBedM + BEDROOM_WIDTH_M + 3 * WALL_M, minM2: 55, idealM2: 65 },
 ];
 /** All guesses. */
-const SHOP_SIZES: readonly UnitSize<PremisesKind>[] = [{ kind: 'shop', label: 'Shop or office', short: 'Shop', windowWallM: 5, minM2: 40, idealM2: 100 }];
-const PREMISES_SIZES = [...SHOP_SIZES, ...TOWNHOUSE_SIZES];
+const SHOP_SIZES: readonly UnitSize<PremisesKind>[] = [{ kind: 'shop', label: 'Shop', short: 'Shop', windowWallM: 5, minM2: 40, idealM2: 100 }];
+const OFFICE_SIZES: readonly UnitSize<PremisesKind>[] = [{ kind: 'office', label: 'Office', short: 'Office', windowWallM: 5, minM2: 50, idealM2: 150 }];
+const PREMISES_SIZES = [...SHOP_SIZES, ...OFFICE_SIZES, ...TOWNHOUSE_SIZES];
 export const premisesSize = (kind: PremisesKind) => PREMISES_SIZES.find((p) => p.kind === kind)!;
 
 /** How a row of floor is shared out. */
@@ -66,18 +67,17 @@ export interface Program {
   /** Front doors open off the corridor, or straight outside. */
   door: 'corridor' | 'outside';
 }
-export const PROGRAMS: Record<GroundUse, Program> = {
+export const PROGRAMS: Record<FloorUse, Program> = {
   apartments: { sizes: HOME_SIZES, maxDepthM: MAX_HOME_DEPTH_M, door: 'corridor' },
-  mixed: { sizes: SHOP_SIZES, maxDepthM: Infinity, door: 'outside' },
+  shops: { sizes: SHOP_SIZES, maxDepthM: Infinity, door: 'outside' },
+  offices: { sizes: OFFICE_SIZES, maxDepthM: Infinity, door: 'corridor' },
   townhouses: { sizes: TOWNHOUSE_SIZES, maxDepthM: MAX_HOME_DEPTH_M, door: 'outside' },
 };
 
-/** Why the ground floor can't be used this way, or null. */
-export function groundUseProblem(use: GroundUse, lowestStoreys: number, tallestStoreys: number): string | null {
-  if (use === 'mixed' && tallestStoreys < 2) return 'Mixed use needs at least 2 storeys, so there are apartments above.';
-  if (use === 'townhouses' && (lowestStoreys < TOWNHOUSE_FLOORS || tallestStoreys <= TOWNHOUSE_FLOORS))
-    return 'Townhouses take the bottom 2 floors, so every block needs 2 storeys and the tallest needs 3.';
-  return null;
+/** Why the bottom floors can't be townhouses, or null. */
+export function townhouseProblem(lowestStoreys: number, tallestStoreys: number): string | null {
+  if (lowestStoreys >= TOWNHOUSE_FLOORS && tallestStoreys > TOWNHOUSE_FLOORS) return null;
+  return 'Townhouses take the bottom 2 floors, so every block needs 2 storeys, the tallest needs 3, and nothing can step back at floor 2.';
 }
 
 /** Guess. An entrance through the side of a building takes this much of the row of homes. */
