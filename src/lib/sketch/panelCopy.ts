@@ -1,7 +1,7 @@
 import type { Position } from '../geo';
 import { isAlignedRectangle, type Measure } from './measure';
 import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
-import type { SnapKind } from './rationalise';
+import type { Snap } from './state';
 import type { SketchState } from './state';
 
 export const MEASURE_BASIS_COPY = 'Measured along the street edge';
@@ -84,8 +84,9 @@ export function outsideMessage(args: {
   return `The sketch is not inside the parcel${where}. ${outsideTail(false)}`;
 }
 
-export function snapNote(kind: SnapKind): string {
-  return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up';
+export function snapNote({ kind, lined }: Pick<Snap, 'kind' | 'lined'>): string {
+  if (kind === 'turned') return 'Lined up with the site';
+  return `${kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up'}${lined ? ', in line with the site' : ''}`;
 }
 
 export const buildingName = (index: number) => `Building ${index + 1}`;
