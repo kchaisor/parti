@@ -155,7 +155,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
 
       {state.kind === 'closed' && (
         <>
-          {apartments && <ApartmentsView {...apartments} />}
+          {apartments && <ApartmentsView {...apartments} dispatch={dispatch} />}
           <div className="outline-head">
             <h3>Outline ({MODE_LABEL[state.mode]})</h3>
             {state.snap && (

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
+import { EntranceMarkers } from './EntranceMarkers';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { useStandards } from './useStandards';
@@ -117,6 +118,7 @@ export function App() {
         </aside>
       )}
 
+      {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">

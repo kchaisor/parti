@@ -103,6 +103,13 @@ export function parcelEdges(parcel: PolygonGeometry, neighbours: PolygonGeometry
     }));
 }
 
+/** Compass direction from the lot to its street, or null when no boundary stands out as one. */
+export function streetFacingDeg(parcel: PolygonGeometry, neighbours: PolygonGeometry[]): number | null {
+  const all = parcelEdges(parcel, neighbours);
+  const free = all.filter((e) => e.free);
+  return free.length > 0 && free.length < all.length ? free.reduce((best, e) => (e.lengthM > best.lengthM ? e : best)).facingDeg : null;
+}
+
 export function streetEdgeBearing(parcel: PolygonGeometry, neighbours: PolygonGeometry[]): StreetEdge | null {
   const all = parcelEdges(parcel, neighbours);
   if (all.length === 0) return null;

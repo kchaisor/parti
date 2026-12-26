@@ -99,3 +99,6 @@ export function removeBlockOverlay(map: MapLibreMap): void {
   overlays.get(map)?.svg.remove();
   overlays.delete(map);
 }
+
+/** Whether the building stands in front of this spot on the ground outside it. */
+export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBlock(map, s, at, top) !== null;

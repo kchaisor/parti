@@ -200,7 +200,23 @@ Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each 
 6. Lifts and stairs run straight down through lower blocks. Where blocks have different heights, each range of floors has its own plan.
 7. The side bar shows apartments, net area, net to gross, lifts, stairs, the mix with sizes, and for each range of floors the loading, depth, leftover floor and a table of every apartment, numbered as on the building. "Showing floor" lifts floors off to look inside.
 8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
-9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No lobby, parking, balconies, rooms or cross-ventilation check. The ground floor is laid out like the others. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+
+### Entrances
+Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
+1. Parti starts with one entrance per separate corridor system, on the side that looks like the street (the boundary with no neighbouring parcel) and near a lift.
+2. Drag the arrow on the ground to any wall, or use Flip, Open both ends, Add entrance and Remove in the side bar. All of it can be undone.
+3. An entrance at the end of a corridor costs no floor. One through a side cuts a 2.4 m lobby (a guess) through the row of homes, clear of stairs and lifts, and the homes beside it are laid out again on that floor only. Two entrances dropped on the same spot become one.
+4. Entrances are kept as points and snap to the nearest wall when the building changes shape.
+
+### Ground floor use
+Kelvin (25 Dec 2026): "add ability to add other building programs for ground floor like mixuse and townhouses".
+1. Apartments (the default), Mixed use (shops or offices on the ground floor), or Townhouses (two-storey homes on the bottom two floors). One choice for the whole ground floor.
+2. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
+3. The side bar counts them apart from the apartments and says how many are on the street side.
+4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
+5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
+6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

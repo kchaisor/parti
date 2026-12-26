@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { planApartments } from '../lib/sketch/apartments';
+import { openEntrances } from '../lib/sketch/entrances';
 import { ringAt } from '../lib/sketch/testGeo';
 import { addMassLayers, apartmentCollection, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
 import { defaultSuggestions } from '../lib/sketch/mass';
@@ -37,6 +38,12 @@ describe('massParts', () => {
     expect([heights(Infinity), heights(2)]).toEqual([12, 6]);
     const [f] = plan.floors;
     expect(apartmentCollection(plan.floors, 3, 1).features).toHaveLength(f.homes.length + f.corridors.length + f.cores.length + f.spare.length);
+    const [ground] = openEntrances(plan, undefined, 180, 'townhouses').floors;
+    const drawn = apartmentCollection([ground], 3, 2).features;
+    expect(drawn).toHaveLength(2 * (ground.premises.length + ground.corridors.length + ground.lobbies.length + ground.cores.length + ground.spare.length));
+    // A townhouse keeps one tint over both of its floors.
+    const homes = drawn.filter((d) => JSON.stringify(d.geometry.coordinates[0][0]) === JSON.stringify(ground.premises[0].ring[0]) && d.geometry.coordinates[0].length === ground.premises[0].ring.length + 1);
+    expect(new Set(homes.map((d) => d.properties.colour)).size).toBe(1);
   });
 
   it('stacks each block to its own height and marks only the selected one', () => {

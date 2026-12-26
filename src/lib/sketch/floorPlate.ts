@@ -20,6 +20,7 @@ export interface FloorPlate {
   /** Takes a point on a squared-up wall back to the wall as drawn. Other points stay. */
   toDrawn(p: Metres): Metres;
   toMap(p: Metres): Position;
+  fromMap(p: Position): Metres;
   /** Adds the building's turn: degrees clockwise from north for a direction on the plate. */
   facingDeg(dir: Metres): number;
 }
@@ -131,9 +132,16 @@ export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | n
     storeys,
     toDrawn,
     toMap: (p) => local.unproject(unspin(p)),
+    fromMap: (p) => spin(local.project(p)),
     facingDeg: (dir) => {
       const [e, north] = unspin(dir);
       return ((Math.atan2(e, north) * 180) / Math.PI + 360) % 360;
     },
   };
+}
+
+/** Storeys standing at a point on the squared-up plate; 0 outside. */
+export function storeysAt({ xs, ys, storeys }: FloorPlate, [x, y]: Metres): number {
+  const cell = (list: number[], v: number) => list.findIndex((from, k) => k < list.length - 1 && v >= from && v < list[k + 1]);
+  return storeys[cell(xs, x)]?.[cell(ys, y)] ?? 0;
 }

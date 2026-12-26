@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { homeSize } from '../lib/sketch/apartmentRules';
+import { homeSize, premisesSize } from '../lib/sketch/apartmentRules';
 import type { FloorPlan } from '../lib/sketch/apartments';
 import { blockAt } from '../lib/sketch/blocks';
 import { insideRing } from '../lib/sketch/clip';
@@ -138,7 +138,7 @@ export function syncApartments(map: MapLibreMap, state: SketchState, floors: Flo
           return d;
         })
         .join('');
-    paths.walls += draw([...plan.homes.map((h) => h.ring), ...plan.corridors, ...plan.cores.map((c) => c.ring)].flatMap(edges));
+    paths.walls += draw([...plan.homes.map((h) => h.ring), ...plan.premises.map((p) => p.ring), ...plan.corridors, ...plan.lobbies, ...plan.cores.map((c) => c.ring)].flatMap(edges));
     paths.symbols += draw(
       plan.cores.flatMap((c) => {
         const [a, b, , d] = c.stair;
@@ -151,7 +151,7 @@ export function syncApartments(map: MapLibreMap, state: SketchState, floors: Flo
       return { width: Math.max(...p.map((q) => q.x)) - Math.min(...p.map((q) => q.x)), height: Math.max(...p.map((q) => q.y)) - Math.min(...p.map((q) => q.y)) };
     };
     plan.wings.forEach((w, i) => {
-      if (w.loading === 'none') return;
+      if (w.loading === 'none' || plan.use !== 'apartments') return;
       const [p, q, r, t] = plan.corridors[i];
       const [from, to] = longer([between(p, t, 0.5), between(q, r, 0.5)], [between(p, q, 0.5), between(r, t, 0.5)]);
       const at = [0.5, 0.3, 0.7, 0.15, 0.85].map((share) => between(from, to, share)).find(seen);
@@ -159,6 +159,13 @@ export function syncApartments(map: MapLibreMap, state: SketchState, floors: Flo
       const [m, n] = [px(from), px(to)];
       const angle = (Math.atan2(n.y - m.y, n.x - m.x) * 180) / Math.PI;
       labels.push({ at: px(at), lines: [LOADING_LABEL[w.loading]], angleDeg: angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle, width: Math.hypot(n.x - m.x, n.y - m.y), height: LINE_PX });
+    });
+    plan.lobbies.forEach((ring) => {
+      const at = between(ring[0], ring[2], 0.5);
+      if (seen(at)) labels.push({ at: px(at), lines: ['Lobby'], ...room(ring) });
+    });
+    plan.premises.forEach((p, i) => {
+      if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${i + 1}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], ...room(p.ring) });
     });
     plan.homes.forEach((h, i) => {
       if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²`], ...room(h.ring) });

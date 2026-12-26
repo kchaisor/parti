@@ -4,7 +4,7 @@ import type { PolygonGeometry } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
-import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
+import { streetEdgeBearing, streetFacingDeg, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import type { SketchState } from './lib/sketch/state';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
@@ -77,7 +77,8 @@ export function useSketch(
     return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
   }, [state, geometry]);
 
-  const apartments = useApartments(state, blocks);
+  const streetDeg = useMemo(() => (geometry ? streetFacingDeg(geometry, neighbours) : null), [geometry, neighbours]);
+  const apartments = useApartments(state, blocks, streetDeg);
   /** The homes to draw in the building. The split tool needs the plain blocks. */
   const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
   const top = homes && apartments ? apartments.floor : undefined;

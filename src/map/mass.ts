@@ -2,7 +2,7 @@ import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 
 import type { Position } from '../lib/geo';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
 import type { FloorPlan } from '../lib/sketch/apartments';
-import { HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS } from '../theme';
+import { HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS } from '../theme';
 
 export const MASS_SOURCE = 'mass';
 export const MASS_LAYER = 'mass-extrusion';
@@ -147,7 +147,10 @@ export function apartmentCollection(floors: FloorPlan[], floorHeightM: number, t
         features.push({ type: 'Feature', properties: { colour: tints[(n + i) % 2], base: (n - 1) * floorHeightM, height: n * floorHeightM }, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
       plan.spare.forEach((s) => add(s.ring, PLAN_COLOURS.spare));
       plan.corridors.forEach((ring) => add(ring, PLAN_COLOURS.corridor));
+      plan.lobbies.forEach((ring) => add(ring, PLAN_COLOURS.corridor));
       plan.homes.forEach((h, i) => add(h.ring, HOME_COLOURS[h.kind], i));
+      // One tint up its whole height, so a two-storey home reads as one.
+      plan.premises.forEach((p, i) => add(p.ring, PREMISES_COLOURS[p.kind], i + n));
       plan.cores.forEach((c) => add(c.ring, PLAN_COLOURS.core));
     }
   }

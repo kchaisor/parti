@@ -3,14 +3,17 @@ import {
   EGRESS,
   HOME_SIZES,
   LIFT,
-  MAX_HOME_DEPTH_M,
+  PROGRAMS,
   MIN_HOME_DEPTH_M,
   SINGLE_LOADED_M,
+  TOWNHOUSE_FLOORS,
   STAIR,
-  homeSize,
   liftsFor,
+  type GroundUse,
   type HomeKind,
-  type HomeSize,
+  type PremisesKind,
+  type Program,
+  type UnitSize,
 } from './apartmentRules';
 import type { Block } from './blocks';
 import { signedAreaM } from './clip';
@@ -24,6 +27,17 @@ export interface Home {
   areaM2: number;
   /** Outside wall it has for windows. */
   windowWallM: number;
+  label: Position;
+}
+/** A shop or townhouse at the bottom of the building, with its own door to the outside. */
+export interface Premises {
+  kind: PremisesKind;
+  ring: Position[];
+  /** On all its floors. */
+  areaM2: number;
+  frontageM: number;
+  /** The ways its outside walls face, in degrees from north. */
+  facingDeg: number[];
   label: Position;
 }
 export interface CorePlan {
@@ -41,9 +55,16 @@ export interface WingPlan {
 export interface FloorPlan {
   from: number;
   to: number;
+  /** What these floors are for. */
+  use: GroundUse;
+  /** Apartments. */
   homes: Home[];
+  /** Shops or townhouses, each counted once however many floors it has. */
+  premises: Premises[];
   corridors: Position[][];
   cores: CorePlan[];
+  /** Ways in from the side of the building, on the ground floor. */
+  lobbies: Position[][];
   /** Floor no home can use: too far from a window, or too small. */
   spare: { ring: Position[]; areaM2: number }[];
   wings: WingPlan[];
@@ -51,10 +72,12 @@ export interface FloorPlan {
   /** Every home's door is close enough to its stairs. */
   escapes: boolean;
 }
-export type ApartmentPlan = { kind: 'ok'; floors: FloorPlan[]; stairs: number; lifts: number } | { kind: 'none'; reason: string };
+export type ApartmentPlan = { kind: 'ok'; floors: FloorPlan[]; stairs: number; lifts: number; ground: GroundFloor } | { kind: 'none'; reason: string };
 
 export const NOT_SQUARE = 'Parti can only lay out apartments where the walls are close to square. This outline has curved or angled walls.';
 export const TOO_NARROW = `Too narrow for apartments off a corridor. It needs to be at least ${SINGLE_LOADED_M.toFixed(1)} m deep.`;
+
+type UnitKind = HomeKind | PremisesKind;
 
 const SLICE_M = 0.5;
 const CORE_STEP_M = 1.5;
@@ -70,9 +93,9 @@ const SEEDS = 24;
 const TUNING_ROUNDS = 2;
 
 /** Weights for choosing between layouts, all in square metres of wasted floor. Working guesses. */
-const COST = { spare: 2.5, oversize: 4, core: 1, failedDoor: 2000, northCore: 4, cornerCore: 90, liftWalkPerM: 1.5, kind: { studio: 40, one: 0, two: 0, three: 4 } as Record<HomeKind, number> };
+const COST = { spare: 2.5, oversize: 4, core: 1, failedDoor: 2000, northCore: 4, cornerCore: 90, liftWalkPerM: 1.5, kind: { studio: 40, one: 0, two: 0, three: 4, shop: 0, town2: 0, town3: 0 } as Record<UnitKind, number> };
 
-interface Bay {
+export interface Bay {
   a0: number;
   a1: number;
   /** From the corridor out to the far side. */
@@ -87,17 +110,27 @@ interface Bay {
   endWall: number;
 }
 /** The floor on one side of a corridor. */
-interface Strip {
+export interface Strip {
   corridor: number;
   side: 1 | -1;
   bays: Bay[];
 }
-interface Core {
+export interface Core {
   strip: { axis: Axis; side: 1 | -1; line: number };
   a0: number;
   a1: number;
   depth: number;
   lifts: number;
+}
+/** What the ground floor was made from, so entrances can be moved without working the building out again. */
+export interface GroundFloor {
+  lowestStoreys: number;
+  plate: FloorPlate;
+  corridors: Corridor[];
+  strips: Strip[];
+  cores: Core[];
+  /** Draws the bottom of the building again with lobbies cut through it, for apartments, shops or townhouses. */
+  redraw: (lobbies: Core[], use: GroundUse) => FloorPlan;
 }
 interface Slice {
   a0: number;
@@ -113,7 +146,7 @@ interface Slice {
   breaks: boolean;
 }
 interface Unit {
-  kind: HomeKind;
+  kind: UnitKind;
   slices: Slice[];
 }
 interface Filled {
@@ -125,7 +158,7 @@ interface Filled {
 /** Up to n of a list, evenly spaced, so the trials differ. */
 const spread = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]));
 
-const lineOf = (k: Corridor, side: 1 | -1) => (side > 0 ? k.c1 : k.c0);
+export const lineOf = (k: Corridor, side: 1 | -1) => (side > 0 ? k.c1 : k.c0);
 const sorted = (values: number[]) => values.sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > EPS);
 
 /** Shares the floor out between the corridors, one strip to each side of each. */
@@ -183,10 +216,10 @@ function stripsOf(plate: FloorPlate, level: number, corridors: Corridor[]): { st
   return { strips, left };
 }
 
-const coreRect = (c: Core): Rect => rectOf(c.strip.axis, c.a0, c.a1, ...(c.strip.side > 0 ? [c.strip.line, c.strip.line + c.depth] : [c.strip.line - c.depth, c.strip.line]) as [number, number]);
+export const coreRect = (c: Core): Rect => rectOf(c.strip.axis, c.a0, c.a1, ...(c.strip.side > 0 ? [c.strip.line, c.strip.line + c.depth] : [c.strip.line - c.depth, c.strip.line]) as [number, number]);
 const onStrip = (c: Core, k: Corridor, side: 1 | -1) => c.strip.axis === k.axis && c.strip.side === side && Math.abs(c.strip.line - lineOf(k, side)) < 0.01;
 
-function slicesOf(strip: Strip, corridor: Corridor, cores: Core[]): Slice[] {
+function slicesOf(strip: Strip, corridor: Corridor, cores: Core[], { maxDepthM }: Program = PROGRAMS.apartments): Slice[] {
   const line = lineOf(corridor, strip.side);
   const slices: Slice[] = [];
   for (const bay of strip.bays) {
@@ -205,7 +238,7 @@ function slicesOf(strip: Strip, corridor: Corridor, cores: Core[]): Slice[] {
       });
       const behind = core && onStrip(core, corridor, strip.side) ? bay.depth - core.depth : 0;
       const blocked = !!core && (!bay.lit || behind < MIN_ROOM_M);
-      const buried = bay.lit ? Math.max(0, bay.depth - MAX_HOME_DEPTH_M) : 0;
+      const buried = bay.lit ? Math.max(0, bay.depth - maxDepthM) : 0;
       const n = Math.max(1, Math.round((cuts[k + 1] - cuts[k]) / SLICE_M));
       const at = (i: number) => cuts[k] + ((cuts[k + 1] - cuts[k]) * i) / n;
       for (let i = 0; i < n; i++) {
@@ -232,9 +265,9 @@ function slicesOf(strip: Strip, corridor: Corridor, cores: Core[]): Slice[] {
 const sliceArea = (s: Slice) => (s.a1 - s.a0) * Math.max(0, s.outer - s.inner);
 
 /** The best kind of home for this much floor and window wall, or null. */
-function bestKind(area: number, wall: number): { size: HomeSize; cost: number } | null {
-  let best: { size: HomeSize; cost: number } | null = null;
-  for (const size of HOME_SIZES) {
+function bestKind(sizes: readonly UnitSize[], area: number, wall: number): { size: UnitSize; cost: number } | null {
+  let best: { size: UnitSize; cost: number } | null = null;
+  for (const size of sizes) {
     if (area < size.minM2 - EPS || wall < size.windowWallM - EPS || area > size.idealM2 * MAX_OVERSIZE) continue;
     const off = area / size.idealM2 - 1;
     const cost = COST.oversize * area * off * off + COST.kind[size.kind];
@@ -244,12 +277,12 @@ function bestKind(area: number, wall: number): { size: HomeSize; cost: number } 
 }
 
 /** Cuts a strip into homes, wasting as little floor as it can. */
-function fillStrip(slices: Slice[]): Filled {
+function fillStrip(slices: Slice[], { sizes, door: doorTo }: Program = PROGRAMS.apartments): Filled {
   const n = slices.length;
   const cost = new Array<number>(n + 1).fill(Infinity);
-  const from = new Array<{ i: number; kind: HomeKind | null }>(n + 1);
+  const from = new Array<{ i: number; kind: UnitKind | null }>(n + 1);
   cost[0] = 0;
-  const biggest = Math.max(...HOME_SIZES.map((h) => h.idealM2)) * MAX_OVERSIZE;
+  const biggest = Math.max(...sizes.map((h) => h.idealM2)) * MAX_OVERSIZE;
   for (let j = 1; j <= n; j++) {
     const last = slices[j - 1];
     // Nobody misses the leftover beside a stair with no window.
@@ -264,12 +297,13 @@ function fillStrip(slices: Slice[]): Filled {
       if (area > biggest) break;
       if (s.lit) wall += s.a1 - s.a0;
       else dark += sliceArea(s);
-      if (s.door) door += s.a1 - s.a0;
-      if (s.door && !inDoor) doorRuns++;
-      inDoor = s.door;
+      const opens = doorTo === 'corridor' ? s.door : s.lit;
+      if (opens) door += s.a1 - s.a0;
+      if (opens && !inDoor) doorRuns++;
+      inDoor = opens;
       if (doorRuns > 1) break;
       if (door >= MIN_DOOR_WALL_M && dark <= MAX_DARK_SHARE * area) {
-        const kind = bestKind(area, wall + s.startWall);
+        const kind = bestKind(sizes, area, wall + s.startWall);
         if (kind && cost[i] + kind.cost < cost[j]) {
           cost[j] = cost[i] + kind.cost;
           from[j] = { i, kind: kind.size.kind };
@@ -524,6 +558,96 @@ function sliceRing(slices: Slice[], k: Corridor, side: 1 | -1): Metres[] {
   return tidyRing(ring);
 }
 
+const isHome = (kind: UnitKind): kind is HomeKind => HOME_SIZES.some((h) => h.kind === kind);
+
+interface DrawnFloor {
+  use: GroundUse;
+  from: number;
+  to: number;
+  corridors: Corridor[];
+  left: Rect[];
+  filled: Map<Strip, Filled>;
+  cores: Core[];
+  lobbies: Core[];
+  escapes: boolean;
+}
+
+/** Puts one floor's plan back on the map, with walls where they were drawn. */
+function drawFloor(plate: FloorPlate, { use, from, to, corridors, left, filled, cores, lobbies, escapes }: DrawnFloor): FloorPlan {
+  const toMap = (ring: Metres[]) => ring.map((p) => plate.toMap(plate.toDrawn(p)));
+  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(ring.map(plate.toDrawn)));
+  const homes: Home[] = [];
+  const premises: Premises[] = [];
+  const { sizes } = PROGRAMS[use];
+  const spare: FloorPlan['spare'] = [];
+  const addSpare = (ring: Metres[]) => {
+    const areaM2 = drawnArea(ring);
+    if (areaM2 > 0.5) spare.push({ ring: toMap(ring), areaM2 });
+  };
+  left.forEach((r) => addSpare(ringOf(r)));
+  const used = new Map<string, number>();
+  for (const [strip, f] of filled) {
+    const k = corridors[strip.corridor];
+    for (const u of f.units) {
+      const ring = sliceRing(u.slices, k, strip.side);
+      const areaM2 = drawnArea(ring);
+      const wall = u.slices.reduce((sum, s) => sum + (s.lit ? s.a1 - s.a0 : 0), u.slices[0].startWall + u.slices[u.slices.length - 1].endWall);
+      // Leaning walls can take a little floor, so the size is read again from the walls as drawn.
+      const kind = areaM2 >= sizes.find((h) => h.kind === u.kind)!.minM2 * 0.98 ? u.kind : sizes.filter((h) => h.minM2 <= areaM2 && h.windowWallM <= wall).pop()?.kind;
+      if (!kind) {
+        addSpare(ring);
+        continue;
+      }
+      const shallowest = Math.min(...u.slices.map((s) => s.inner));
+      const open = u.slices.filter((s) => s.inner === shallowest);
+      const [a0, a1] = [open[0].a0, open[open.length - 1].a1];
+      const deepest = open[Math.floor(open.length / 2)];
+      const centre = pointOf(k.axis, (a0 + a1) / 2, lineOf(k, strip.side) + (strip.side * (deepest.inner + deepest.outer)) / 2);
+      const label = plate.toMap(centre);
+      if (isHome(kind)) homes.push({ kind, ring: toMap(ring), areaM2, windowWallM: wall, label });
+      else {
+        const [first, last] = [u.slices[0], u.slices[u.slices.length - 1]];
+        const ways = [u.slices.some((s) => s.lit) && pointOf(k.axis, 0, strip.side), first.startWall > 0 && pointOf(k.axis, -1, 0), last.endWall > 0 && pointOf(k.axis, 1, 0)];
+        premises.push({ kind, ring: toMap(ring), areaM2: areaM2 * (to - from + 1), frontageM: wall, facingDeg: ways.flatMap((w) => (w ? [plate.facingDeg(w)] : [])), label });
+      }
+      used.set(`${strip.corridor}|${strip.side}`, 1);
+    }
+    f.spare.forEach((s) => addSpare(sliceRing(s, k, strip.side)));
+    // Floor buried behind deep homes still belongs to nobody.
+    for (const u of f.units) {
+      const buried = u.slices.filter((s) => s.door && s.inner > EPS);
+      if (buried.length) addSpare(sliceRing(buried.map((s) => ({ ...s, inner: 0, outer: s.inner })), k, strip.side));
+    }
+  }
+  const areaM2 = plate.storeys.reduce((sum, column, i) => sum + column.reduce((n, s, j) => n + (s >= to || (from === 1 && s > 0) ? drawnArea(ringOf({ x0: plate.xs[i], x1: plate.xs[i + 1], y0: plate.ys[j], y1: plate.ys[j + 1] })) : 0), 0), 0);
+  return {
+    from,
+    to,
+    use,
+    homes,
+    premises,
+    corridors: corridors.map((k) => toMap(ringOf(corridorRect(k)))),
+    cores: cores.map((core) => {
+      const { axis, side, line } = core.strip;
+      const part = (a0: number, a1: number, depth: number) => toMap(ringOf(rectOf(axis, a0, a1, ...((side > 0 ? [line, line + depth] : [line - depth, line]) as [number, number]))));
+      return {
+        ring: part(core.a0, core.a1, core.depth),
+        stair: part(core.a0, core.a0 + STAIR.widthM, STAIR.depthM),
+        lifts: Array.from({ length: core.lifts }, (_, i) => part(core.a0 + STAIR.widthM + i * LIFT.widthM, core.a0 + STAIR.widthM + (i + 1) * LIFT.widthM, LIFT.depthM)),
+      };
+    }),
+    lobbies: lobbies.map((l) => toMap(ringOf(coreRect(l)))),
+    spare,
+    wings: corridors.map((k, i) => {
+      const rows = [1, -1].filter((s) => used.has(`${i}|${s}`)).length;
+      const [c0, c1] = acrossOf(k.axis, k.wing);
+      return { loading: rows === 2 ? 'double' : rows === 1 ? 'single' : 'none', depthM: c1 - c0, ring: toMap(ringOf(k.wing)) };
+    }),
+    areaM2,
+    escapes,
+  };
+}
+
 /**
  * Breaks a building into apartments, floor by floor: corridors first, then lifts and fire stairs that run straight down,
  * then homes in what is left. Nothing here changes the building.
@@ -537,15 +661,14 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
   for (const level of tops) levels.push({ level, corridors: corridorsOf(plate, level, guide, levels.flatMap((l) => l.corridors)) });
   if (!levels.some((l) => l.corridors.length)) return { kind: 'none', reason: TOO_NARROW };
 
-  const toMap = (ring: Metres[]) => ring.map((p) => plate.toMap(plate.toDrawn(p)));
-  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(ring.map(plate.toDrawn)));
-  const cores: { core: Core; top: number }[] = [];
+  const cores: Core[] = [];
   const floors: FloorPlan[] = [];
+  let ground: GroundFloor | null = null;
   levels.forEach((here, index) => {
     const { level, corridors } = here;
     const { strips, left } = stripsOf(plate, level, corridors);
     const { joined } = walker(corridors);
-    const fixed = cores.map((c) => c.core);
+    const fixed = [...cores];
     const filled = new Map<Strip, Filled>();
     let failed = 0;
     const seen = new Set<number>();
@@ -555,70 +678,28 @@ export function planApartments(outline: Position[], blocks: Block[], floorHeight
       members.forEach((m) => seen.add(m));
       const solved = solveGroup(plate, here, levels.slice(index + 1), strips, members, fixed, floorHeightM, tops[0]);
       failed += solved.failed;
-      solved.cores.forEach((core) => cores.push({ core, top: level }));
+      cores.push(...solved.cores);
       strips.filter((s) => members.has(s.corridor)).forEach((s, i) => filled.set(s, solved.filled[i]));
     });
-
-    const homes: Home[] = [];
-    const spare: FloorPlan['spare'] = [];
-    const addSpare = (ring: Metres[]) => {
-      const areaM2 = drawnArea(ring);
-      if (areaM2 > 0.5) spare.push({ ring: toMap(ring), areaM2 });
+    const drawn: DrawnFloor = { use: 'apartments', from: (tops[index + 1] ?? 0) + 1, to: level, corridors, left, filled, cores: [...cores], lobbies: [], escapes: failed === 0 };
+    floors.push(drawFloor(plate, drawn));
+    if (index < levels.length - 1) return;
+    ground = {
+      lowestStoreys: level,
+      plate,
+      corridors,
+      strips,
+      cores: drawn.cores,
+      redraw: (lobbies, use) => {
+        const refilled = new Map(strips.map((s) => {
+          const k = corridors[s.corridor];
+          const own = lobbies.filter((l) => onStrip(l, k, s.side));
+          return [s, own.length || use !== 'apartments' ? fillStrip(slicesOf(s, k, [...drawn.cores, ...own], PROGRAMS[use]), PROGRAMS[use]) : filled.get(s)!];
+        }));
+        return drawFloor(plate, { ...drawn, use, from: 1, to: use === 'townhouses' ? TOWNHOUSE_FLOORS : 1, filled: refilled, lobbies });
+      },
     };
-    left.forEach((r) => addSpare(ringOf(r)));
-    const used = new Map<string, number>();
-    for (const [strip, f] of filled) {
-      const k = corridors[strip.corridor];
-      for (const u of f.units) {
-        const ring = sliceRing(u.slices, k, strip.side);
-        const areaM2 = drawnArea(ring);
-        const wall = u.slices.reduce((sum, s) => sum + (s.lit ? s.a1 - s.a0 : 0), u.slices[0].startWall + u.slices[u.slices.length - 1].endWall);
-        // Leaning walls can take a little floor, so the size is read again from the walls as drawn.
-        const kind = areaM2 >= homeSize(u.kind).minM2 * 0.98 ? u.kind : HOME_SIZES.filter((h) => h.minM2 <= areaM2 && h.windowWallM <= wall).pop()?.kind;
-        if (!kind) {
-          addSpare(ring);
-          continue;
-        }
-        const shallowest = Math.min(...u.slices.map((s) => s.inner));
-        const open = u.slices.filter((s) => s.inner === shallowest);
-        const [a0, a1] = [open[0].a0, open[open.length - 1].a1];
-        const deepest = open[Math.floor(open.length / 2)];
-        const centre = pointOf(k.axis, (a0 + a1) / 2, lineOf(k, strip.side) + (strip.side * (deepest.inner + deepest.outer)) / 2);
-        homes.push({ kind, ring: toMap(ring), areaM2, windowWallM: wall, label: plate.toMap(centre) });
-        used.set(`${strip.corridor}|${strip.side}`, 1);
-      }
-      f.spare.forEach((s) => addSpare(sliceRing(s, k, strip.side)));
-      // Floor buried behind deep homes still belongs to nobody.
-      for (const u of f.units) {
-        const buried = u.slices.filter((s) => s.door && s.inner > EPS);
-        if (buried.length) addSpare(sliceRing(buried.map((s) => ({ ...s, inner: 0, outer: s.inner })), k, strip.side));
-      }
-    }
-    const areaM2 = plate.storeys.reduce((sum, column, i) => sum + column.reduce((n, s, j) => n + (s >= level ? drawnArea(ringOf({ x0: plate.xs[i], x1: plate.xs[i + 1], y0: plate.ys[j], y1: plate.ys[j + 1] })) : 0), 0), 0);
-    floors.push({
-      from: (tops[index + 1] ?? 0) + 1,
-      to: level,
-      homes,
-      corridors: corridors.map((k) => toMap(ringOf(corridorRect(k)))),
-      cores: cores.map(({ core }) => {
-        const { axis, side, line } = core.strip;
-        const part = (a0: number, a1: number, depth: number) => toMap(ringOf(rectOf(axis, a0, a1, ...((side > 0 ? [line, line + depth] : [line - depth, line]) as [number, number]))));
-        return {
-          ring: part(core.a0, core.a1, core.depth),
-          stair: part(core.a0, core.a0 + STAIR.widthM, STAIR.depthM),
-          lifts: Array.from({ length: core.lifts }, (_, i) => part(core.a0 + STAIR.widthM + i * LIFT.widthM, core.a0 + STAIR.widthM + (i + 1) * LIFT.widthM, LIFT.depthM)),
-        };
-      }),
-      spare,
-      wings: corridors.map((k, i) => {
-        const rows = [1, -1].filter((s) => used.has(`${i}|${s}`)).length;
-        const [c0, c1] = acrossOf(k.axis, k.wing);
-        return { loading: rows === 2 ? 'double' : rows === 1 ? 'single' : 'none', depthM: c1 - c0, ring: toMap(ringOf(k.wing)) };
-      }),
-      areaM2,
-      escapes: failed === 0,
-    });
   });
   if (!floors.some((f) => f.homes.length)) return { kind: 'none', reason: 'No apartment fits here with a corridor, lift and stairs. Make the building longer or deeper.' };
-  return { kind: 'ok', floors: floors.reverse(), stairs: cores.length, lifts: cores.reduce((n, c) => n + c.core.lifts, 0) };
+  return { kind: 'ok', floors: floors.reverse(), stairs: cores.length, lifts: cores.reduce((n, c) => n + c.lifts, 0), ground: ground! };
 }

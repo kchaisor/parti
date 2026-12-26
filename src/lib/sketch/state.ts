@@ -1,3 +1,4 @@
+import type { GroundUse } from './apartmentRules';
 import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
 import { DEFAULT_STOREYS, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
@@ -39,6 +40,10 @@ export type SketchState =
       /** Set once the building is split into blocks. suggestions.storeys is then the tallest block. */
       split?: Split;
       selectedBlock?: string;
+      /** Where people come in, on the ground. Left out, Parti picks. */
+      entrances?: Position[];
+      /** What the bottom of an apartment building is for. Left out, it is apartments. */
+      groundUse?: GroundUse;
       /** Lines drawn now cut the building. */
       splitting?: boolean;
     };
@@ -93,7 +98,9 @@ export type SketchAction =
   | { type: 'pullMove'; point: Position; parcel: PolygonGeometry | null }
   | { type: 'pullEnd' }
   | { type: 'pullCancel' }
-  | { type: 'applyFit'; form: FittedForm };
+  | { type: 'applyFit'; form: FittedForm }
+  | { type: 'setEntrances'; entrances: Position[] }
+  | { type: 'setGroundUse'; use: GroundUse };
 
 export const initialSketch: SketchState = { kind: 'none' };
 
@@ -354,6 +361,10 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const lowered = storeys === suggestions.storeys ? suggestions : { ...suggestions, storeys, edited: { ...suggestions.edited, storeys: true } };
       return { ...rest, ring, suggestions: lowered, ...(split ? { split } : {}) };
     }
+    case 'setEntrances':
+      return isEditable(state) && !state.pull && action.entrances.length ? { ...state, entrances: action.entrances } : state;
+    case 'setGroundUse':
+      return isEditable(state) && !state.pull && action.use !== (state.groundUse ?? 'apartments') ? { ...state, groundUse: action.use } : state;
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }
