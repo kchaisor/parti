@@ -1,5 +1,6 @@
 import type { PolygonGeometry, Position } from '../geo';
 import type { Split } from './blocks';
+import type { KeptHome, Layout } from './layout';
 import { insideRing, signedAreaM } from './clip';
 import { segmentDistance } from './measure';
 import { localProjector, type Metres } from './projection';
@@ -47,7 +48,14 @@ export function moverOf({ shift, turnDeg, about }: Motion): (p: Position) => Pos
 const moveSplit = (split: Split, move: (p: Position) => Position): Split =>
   'cut' in split ? { cut: [move(split.cut[0]), move(split.cut[1])], left: moveSplit(split.left, move), right: moveSplit(split.right, move) } : split;
 
-type Carry = { [K in keyof Required<Building>]: (value: NonNullable<Building[K]>, move: (p: Position) => Position) => NonNullable<Building[K]> };
+const moveLayout = ({ cores, corridors, kept, ...rest }: Layout, move: (p: Position) => Position): Layout => ({
+  ...rest,
+  ...(cores ? { cores: cores.map((c) => ({ ...c, at: move(c.at) })) } : {}),
+  ...(corridors ? { corridors: corridors.map(move) } : {}),
+  ...(kept ? { kept: kept.map(([a, b]): KeptHome => [move(a), move(b)]) } : {}),
+});
+
+type Carry = { [K in keyof Required<Building>]: (value: NonNullable<Building[K]>, move: (p: Position) => Position, turnDeg: number) => NonNullable<Building[K]> };
 const same = <T,>(value: T) => value;
 /** How each part of a building moves with it. A new field on a building must be added here: anything holding a map position has to move too. */
 const CARRY: Carry = {
@@ -55,18 +63,21 @@ const CARRY: Carry = {
   mode: same,
   suggestions: same,
   confirmed: same,
-  groundUse: same,
+  uses: same,
   ring: (ring, move) => ring.map(move),
   snap: (snap, move) => ({ ...snap, original: snap.original.map(move) }),
   split: moveSplit,
   entrances: (doors, move) => doors.map(move),
+  // Bearings run clockwise from north, turns the other way.
+  steps: (steps, _move, turnDeg) => (turnDeg ? steps.map((s) => (s.facingDeg === undefined ? s : { ...s, facingDeg: (((s.facingDeg - turnDeg) % 360) + 360) % 360 })) : steps),
+  layout: moveLayout,
 };
 
 export function moveBuilding<B extends Building>(building: B, motion: Motion): B {
   const move = moverOf(motion);
   const moved = Object.entries(CARRY).flatMap(([key, carry]) => {
     const value = building[key as keyof Building];
-    return value === undefined ? [] : [[key, (carry as (v: unknown, m: typeof move) => unknown)(value, move)]];
+    return value === undefined ? [] : [[key, (carry as (v: unknown, m: typeof move, turnDeg: number) => unknown)(value, move, motion.turnDeg)]];
   });
   return { ...building, ...Object.fromEntries(moved) };
 }

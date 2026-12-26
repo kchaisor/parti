@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
 import { EntranceMarkers } from './EntranceMarkers';
+import { LayoutGrips } from './LayoutGrips';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { BuildingsView } from './BuildingsView';
 import { useMisses, useStandards } from './useStandards';
+import { SiteView } from './SiteView';
+import { setSiteData } from './map/siteLayers';
+import { parcelEdges, type ParcelEdge } from './lib/sketch/streetEdge';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
@@ -12,23 +16,31 @@ import { SunCard } from './SunCard';
 import { useSun } from './useSun';
 import { useParcelMap } from './useParcelMap';
 import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
-import type { PolygonGeometry } from './lib/geo';
 
-const NO_NEIGHBOURS: PolygonGeometry[] = [];
+const NO_EDGES: ParcelEdge[] = [];
 
 export function App() {
   const container = useRef<HTMLDivElement>(null);
   const selectionLocked = useRef(false);
-  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, lotsNear } = useParcelMap(container, selectionLocked);
-  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
-  const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, sketch.others, selection?.geometry ?? null, lotsNear, tileStatus);
+  const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, retrySite, lotsNear } = useParcelMap(container, selectionLocked);
+  const geometry = selection?.geometry ?? null;
+  const neighbours = selection?.neighbours;
+  const site = selection?.site.state === 'done' ? selection.site.data : null;
+  const edges = useMemo(() => (geometry && neighbours ? parcelEdges(geometry, neighbours, site) : NO_EDGES), [geometry, neighbours, site]);
+  const [siteShown, setSiteShown] = useState(true);
+  useEffect(() => {
+    if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
+  }, [mapRef, mapReady, geometry, site, siteShown]);
+  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges);
+  const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, sketch.others, geometry, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
-  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, sketch.others, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.others, zones, geometry, edges);
   const current = useMemo(
     () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),
     [sketch.state, sketch.footprint],
   );
-  const misses = useMisses(sketch.others, current, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const misses = useMisses(sketch.others, current, zones, geometry, edges);
+  const outlines = useMemo(() => [...(current ? [current.ring] : []), ...sketch.others.map((o) => o.building.ring)], [current, sketch.others]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -96,6 +108,17 @@ export function App() {
                 </dd>
               </dl>
             )}
+            <SiteView
+              site={selection.site}
+              parcel={selection.geometry}
+              edges={edges}
+              zones={zones}
+              buildings={outlines}
+              notesOpen={!notesCollapsed(sketch.state, notesOpen)}
+              shown={siteShown}
+              onShown={setSiteShown}
+              onRetry={retrySite}
+            />
             {!notesCollapsed(sketch.state, notesOpen) && <CodesNote />}
             <SketchPanel
               state={sketch.state}
@@ -103,9 +126,11 @@ export function App() {
               measure={sketch.measure}
               footprint={sketch.footprint}
               blocks={sketch.blocks}
+              tiers={sketch.tiers}
+              streetDeg={sketch.streetDeg}
               apartments={sketch.apartments}
               standards={standards}
-              site={<BuildingsView state={sketch.state} blocks={sketch.blocks} footprint={sketch.footprint} others={sketch.others} apartments={sketch.apartments} misses={misses} parcel={selection.geometry} dispatch={sketch.dispatch} />}
+              site={<BuildingsView state={sketch.state} blocks={sketch.blocks} tiers={sketch.tiers} footprint={sketch.footprint} others={sketch.others} apartments={sketch.apartments} misses={misses} parcel={selection.geometry} dispatch={sketch.dispatch} />}
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
@@ -130,10 +155,11 @@ export function App() {
 
       {sun && <SunCard sun={sun} />}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <LayoutGrips mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
-        Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©
+        Contains Vicmap Property, Address, Planning, Transport, Vegetation and Elevation data © State of Victoria, licensed CC BY 4.0. Basemap ©
         OpenStreetMap contributors via OpenFreeMap. Parcel accuracy is indicative only.{' '}
         <span className="nav-hint" data-testid="nav-hint" title={NAV_HINT_TITLE}>
           {NAV_HINT_LABEL}

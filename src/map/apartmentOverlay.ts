@@ -2,12 +2,13 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { homeSize, premisesSize } from '../lib/sketch/apartmentRules';
 import type { FloorPlan } from '../lib/sketch/apartments';
-import { blockAt } from '../lib/sketch/blocks';
+import { frontAt } from '../lib/sketch/blocks';
 import { insideRing } from '../lib/sketch/clip';
 import type { Metres } from '../lib/sketch/projection';
-import type { Building } from '../lib/sketch/state';
+import { topOf } from '../lib/sketch/floors';
+import type { Form } from '../lib/sketch/state';
 import { PLAN_COLOURS } from '../theme';
-import { blockView, hiddenBy, shownBlocks } from './blockOverlay';
+import { blockView, hiddenBy, roofPoint, shownTiers } from './blockOverlay';
 
 export const APARTMENTS_TESTID = 'apartment-lines';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -60,6 +61,9 @@ type Segment = [Position, Position];
 const edges = (ring: Position[]): Segment[] => ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
 const between = (a: Position, b: Position, t: number): Position => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
+/** Just inside a room's corner, so it is read as on that room's block. */
+const inward = (p: Position, ring: Position[]): Position => between(p, [ring.reduce((n, q) => n + q[0], 0) / ring.length, ring.reduce((n, q) => n + q[1], 0) / ring.length], 0.002);
+
 /** Treads across the short way of a stair. */
 function treads([a, b, c, d]: Position[], wide: boolean): Segment[] {
   return Array.from({ length: STAIR_TREADS - 1 }, (_, i): Segment => {
@@ -82,26 +86,29 @@ const LOADING_LABEL = { double: 'Double loaded', single: 'Single loaded' } as co
 
 /** A building on the lot. Without floors it only hides what is behind it. */
 export interface PlannedBuilding {
-  form: Pick<Building, 'ring' | 'split' | 'suggestions'>;
+  form: Form;
   floors: FloorPlan[] | null;
   selectedBlock?: string;
+  /** The outline of the picked apartment. */
+  picked?: Position[] | null;
 }
 
-/** Adds the lines and labels of one building, and returns the outline of its picked block. */
+/** Adds the lines and labels of one building, and returns the outline of its picked apartment or block. */
 function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: PlannedBuilding[], top: number, paths: { walls: string; symbols: string }, labels: Label[]): string {
-  const { form: s, floors } = building;
+  const { form: s, floors, picked } = building;
   const view = floors && blockView(map, s);
   if (!view) return '';
-  const blocks = shownBlocks(s, top);
+  const blocks = shownTiers(s, top);
   const rings = blocks.map((b) => b.ring.map(view.project));
   const hidden = hiddenBy(map, buildings.filter((b) => b !== building).map((b) => b.form), top);
   const lone = blocks.length === 1 && buildings.length === 1;
-  const ownerOf = (m: Metres) => rings.findIndex((r) => insideRing(m, r));
+  /** The highest tier over this spot, or -1. */
+  const ownerOf = (m: Metres) => rings.reduce((best, r, i) => (insideRing(m, r) && (best < 0 || blocks[i].storeys > blocks[best].storeys) ? i : best), -1);
 
   for (const storeys of new Set(blocks.map((b) => b.storeys))) {
     const plan = floors.find((f) => storeys >= f.from && storeys <= f.to);
     if (!plan) continue;
-    const roof = view.flat ? 0 : storeys * view.floorHeightM;
+    const roof = view.flat ? 0 : topOf(view.heights, storeys);
     const px = (p: Position) => view.cam.project([...view.project(p), roof]);
     /** On a roof at this height, and not behind a taller block. */
     const seen = (p: Position) => {
@@ -111,8 +118,8 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       const near = [m, [m[0] + 0.05, m[1]], [m[0] - 0.05, m[1]], [m[0], m[1] + 0.05], [m[0], m[1] - 0.05]] as Metres[];
       const on = new Set(near.map(ownerOf).filter((i) => i >= 0));
       if (![...on].some((i) => blocks[i].storeys === storeys) || [...on].some((i) => blocks[i].storeys > storeys)) return false;
-      const front = blockAt(blocks, px(p), view);
-      return front === null || [...on].some((i) => blocks[i].path === front);
+      const front = frontAt(blocks, px(p), view);
+      return front === null || [...on].some((i) => blocks[i] === front);
     };
     const lengthM = ([a, b]: Segment) => {
       const [m, n] = [view.project(a), view.project(b)];
@@ -151,7 +158,7 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       return { width: Math.max(...p.map((q) => q.x)) - Math.min(...p.map((q) => q.x)), height: Math.max(...p.map((q) => q.y)) - Math.min(...p.map((q) => q.y)) };
     };
     plan.wings.forEach((w, i) => {
-      if (w.loading === 'none' || plan.use !== 'apartments') return;
+      if (w.loading === 'none') return;
       const [p, q, r, t] = plan.corridors[i];
       const [from, to] = longer([between(p, t, 0.5), between(q, r, 0.5)], [between(p, q, 0.5), between(r, t, 0.5)]);
       const at = [0.5, 0.3, 0.7, 0.15, 0.85].map((share) => between(from, to, share)).find(seen);
@@ -168,11 +175,15 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${i + 1}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], ...room(p.ring) });
     });
     plan.homes.forEach((h, i) => {
-      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²`], ...room(h.ring) });
+      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²${h.kept ? ', locked' : ''}`], ...room(h.ring) });
     });
   }
-  const chosen = s.split ? blocks.find((b) => b.path === building.selectedBlock) : undefined;
-  const outline = chosen?.ring.map((p) => view.cam.project([...view.project(p), view.flat ? 0 : chosen.storeys * view.floorHeightM])) ?? [];
+  // Tiers are listed from the ground up, so the last is the block's top roof.
+  const chosen = s.split ? blocks.filter((b) => b.path === building.selectedBlock).pop() : undefined;
+  // Part of a home can lie under the floors above, so its lowest corner gives its height.
+  const corners = picked?.flatMap((p) => roofPoint(map, s, inward(p, picked), top) ?? []) ?? [];
+  const [shape, height] = corners.length ? [picked!, Math.min(...corners.map((c) => c.height))] : [chosen?.ring ?? [], chosen && !view.flat ? topOf(view.heights, chosen.storeys) : 0];
+  const outline = shape.map((p) => view.cam.project([...view.project(p), height]));
   return outline.length ? `M${outline.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}Z` : '';
 }
 

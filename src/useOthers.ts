@@ -2,19 +2,27 @@ import { useMemo } from 'react';
 import type { PolygonGeometry } from './lib/geo';
 import { planApartments, type FloorPlan } from './lib/sketch/apartments';
 import { blocksOf, type Block } from './lib/sketch/blocks';
+import { heightsOf } from './lib/sketch/floors';
+import type { Tier } from './lib/sketch/stepBacks';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { openEntrances } from './lib/sketch/entrances';
-import { othersOf, siteOf, type Building, type SketchState } from './lib/sketch/state';
+import { othersOf, siteOf, splitOf, tiersIn, type Building, type Form, type SketchState } from './lib/sketch/state';
 
 /** A block with its footprint on the lot, after any trim. */
 export interface BuiltBlock extends Block {
   footprint: Footprint;
 }
 
-export function builtBlocks({ ring, split, suggestions }: Pick<Building, 'ring' | 'split' | 'suggestions'>, parcel: PolygonGeometry | null): BuiltBlock[] {
-  return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, parcel, suggestions.trim) }));
+/** The same for one tier of the building: the floors between two step-backs. */
+export interface BuiltTier extends Tier {
+  footprint: Footprint;
 }
+
+const standOn = <B extends Block>(parts: B[], s: Form, parcel: PolygonGeometry | null) => parts.map((b) => ({ ...b, footprint: footprintOf(b.ring, parcel, s.suggestions.trim) }));
+
+export const builtBlocks = (s: Form, parcel: PolygonGeometry | null): BuiltBlock[] => standOn(blocksOf(s.ring, splitOf(s)), s, parcel);
+export const builtTiers = (s: Form, parcel: PolygonGeometry | null): BuiltTier[] => standOn(tiersIn(s), s, parcel);
 
 /** Another building on the lot, worked out in full. */
 export interface OtherOnSite {
@@ -22,15 +30,16 @@ export interface OtherOnSite {
   index: number;
   building: Building;
   blocks: BuiltBlock[];
+  tiers: BuiltTier[];
   footprintM2: number;
   /** Its apartments, or null when it has none. */
   floors: FloorPlan[] | null;
 }
 
-function floorsOf(b: Building, blocks: BuiltBlock[], streetDeg: number | null): FloorPlan[] | null {
-  if (findBuildingType(b.buildingType)?.kind !== 'apartments' || blocks.some((k) => k.footprint.kind !== 'ok' || k.footprint.trimmed)) return null;
-  const plan = planApartments(b.ring, blocks, b.suggestions.floorHeightM);
-  return plan.kind === 'ok' ? openEntrances(plan, b.entrances, streetDeg, b.groundUse ?? 'apartments').floors : null;
+function homesOf(b: Building, tiers: BuiltTier[], streetDeg: number | null): FloorPlan[] | null {
+  if (findBuildingType(b.buildingType)?.kind !== 'apartments' || tiers.some((k) => k.footprint.kind !== 'ok' || k.footprint.trimmed)) return null;
+  const plan = planApartments(b.ring, tiers, heightsOf(b), b.layout);
+  return plan.kind === 'ok' ? openEntrances(plan, b.entrances, streetDeg, b.uses).floors : null;
 }
 
 type Worked = Omit<OtherOnSite, 'index'> & { parcel: PolygonGeometry | null; streetDeg: number | null };
@@ -41,8 +50,9 @@ function workOut(building: Building, parcel: PolygonGeometry | null, streetDeg: 
   const kept = worked.get(building);
   if (kept && kept.parcel === parcel && kept.streetDeg === streetDeg) return kept;
   const blocks = builtBlocks(building, parcel);
+  const tiers = builtTiers(building, parcel);
   const footprint = footprintOf(building.ring, parcel, building.suggestions.trim);
-  const made = { building, blocks, footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0, floors: floorsOf(building, blocks, streetDeg), parcel, streetDeg };
+  const made = { building, blocks, tiers, footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0, floors: homesOf(building, tiers, streetDeg), parcel, streetDeg };
   worked.set(building, made);
   return made;
 }

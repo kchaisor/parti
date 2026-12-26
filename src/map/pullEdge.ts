@@ -132,7 +132,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
 
   const editable = () => {
     const s = getState();
-    return s.kind === 'closed' && s.confirmed && !s.splitting && !s.placing ? s : null;
+    return s.kind === 'closed' && s.confirmed && !s.splitting && !s.arranging && !s.placing ? s : null;
   };
   const hitAt = (point: { x: number; y: number }, touch = false): EditHit | null => {
     const s = editable();

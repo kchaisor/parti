@@ -7,7 +7,8 @@ import { castShadow, type ShadowPart } from './lib/sketch/shadow';
 import { sunDate, sunPosition, type SunDay } from './lib/sketch/sun';
 import type { SketchState } from './lib/sketch/state';
 import { addShadowLayers, setShadow } from './map/shadow';
-import type { BuiltBlock, OtherOnSite } from './useOthers';
+import { heightsOf, topOf } from './lib/sketch/floors';
+import type { BuiltTier, OtherOnSite } from './useOthers';
 
 export interface SunView {
   open: boolean;
@@ -31,7 +32,7 @@ export function useSun(
   mapRef: RefObject<MapLibreMap | null>,
   mapReady: boolean,
   state: SketchState,
-  blocks: BuiltBlock[] | null,
+  tiers: BuiltTier[] | null,
   others: OtherOnSite[],
   site: PolygonGeometry | null,
   lotsNear: (bounds: Bounds) => LotsNear,
@@ -42,14 +43,13 @@ export function useSun(
   const [minutes, setMinutes] = useState(12 * 60);
   const [picked, pick] = useState<string | null>(null);
 
-  const floorHeightM = state.kind === 'closed' && state.confirmed ? state.suggestions.floorHeightM : null;
-  const parts: ShadowPart[] = useMemo(
-    () =>
-      [...(floorHeightM === null ? [] : [{ blocks: blocks ?? [], floorHeightM }]), ...others.map((o) => ({ blocks: o.blocks, floorHeightM: o.building.suggestions.floorHeightM }))].flatMap((standing) =>
-        standing.blocks.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, heightM: b.storeys * standing.floorHeightM }] : [])),
-      ),
-    [blocks, floorHeightM, others],
-  );
+  const building = state.kind === 'closed' && state.confirmed ? state : null;
+  const suggestions = building?.suggestions;
+  const uses = building?.uses;
+  const parts: ShadowPart[] = useMemo(() => {
+    const standing = [...(suggestions && tiers ? [{ tiers, heights: heightsOf({ suggestions, uses }) }] : []), ...others.map((o) => ({ tiers: o.tiers, heights: heightsOf(o.building) }))];
+    return standing.flatMap((b) => b.tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, heightM: topOf(b.heights, t.storeys) }] : [])));
+  }, [tiers, suggestions, uses, others]);
   const showing = open && parts.length > 0;
 
   const shadow = useMemo(() => (showing ? castShadow(parts, sunPosition(sunDate(day, minutes), parts[0].rings[0][0])) : null), [showing, parts, day, minutes]);

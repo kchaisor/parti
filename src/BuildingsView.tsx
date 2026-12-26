@@ -4,16 +4,18 @@ import { apartmentStats } from './lib/sketch/apartmentStats';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { Footprint } from './lib/sketch/clip';
 import type { DesignAction } from './lib/sketch/design';
-import { parseNumber } from './lib/sketch/mass';
+import { gfaM2, parseNumber } from './lib/sketch/mass';
 import { buildingName, storeyRange } from './lib/sketch/panelCopy';
 import { copyShift, evenShifts, gapShift, moverOf, nearestGap } from './lib/sketch/placing';
+import { floorsOf } from './lib/sketch/stepBacks';
 import { buildingsOf, othersOf, slotOf, type SketchState } from './lib/sketch/state';
 import type { Apartments } from './useApartments';
-import type { BuiltBlock, OtherOnSite } from './useOthers';
+import type { BuiltBlock, BuiltTier, OtherOnSite } from './useOthers';
 
 interface Props {
   state: SketchState;
   blocks: BuiltBlock[] | null;
+  tiers: BuiltTier[] | null;
   footprint: Footprint | null;
   others: OtherOnSite[];
   apartments: Apartments | null;
@@ -24,7 +26,7 @@ interface Props {
 }
 
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
-const gfaOf = (blocks: BuiltBlock[]) => blocks.reduce((sum, b) => sum + (b.footprint.kind === 'ok' ? b.footprint.areaM2 * b.storeys : 0), 0);
+const gfaOf = (tiers: BuiltTier[]) => tiers.reduce((sum, t) => sum + (t.footprint.kind === 'ok' ? gfaM2(t.footprint.areaM2, floorsOf(t)) : 0), 0);
 
 /** Moves the building once the number is entered, not on every key: 1 on the way to 12 would send it across the lot. */
 function GapField({ to, gapM, onSet }: { to: string; gapM: number; onSet: (m: number) => boolean }) {
@@ -63,7 +65,7 @@ function GapField({ to, gapM, onSet }: { to: string; gapM: number; onSet: (m: nu
 }
 
 /** The buildings on the lot: pick one, copy it, add another, and set the space between them. */
-export function BuildingsView({ state, blocks, footprint, others, apartments, misses, parcel, dispatch }: Props) {
+export function BuildingsView({ state, blocks, tiers, footprint, others, apartments, misses, parcel, dispatch }: Props) {
   const resting = state.kind === 'closed' && !state.pull && !state.drag;
   const ring = resting ? state.ring : null;
   const around = useMemo(() => others.map((o) => o.building.ring), [others]);
@@ -74,9 +76,9 @@ export function BuildingsView({ state, blocks, footprint, others, apartments, mi
 
   const slot = slotOf(state);
   const all = [
-    ...others.map((o) => ({ index: o.index, type: o.building.buildingType, blocks: o.blocks, footprintM2: o.footprintM2, floors: o.floors })),
-    ...(state.kind === 'closed' && slot !== null && blocks
-      ? [{ index: slot, type: state.buildingType, blocks, footprintM2: footprint?.kind === 'ok' ? footprint.areaM2 : 0, floors: apartments?.plan.kind === 'ok' ? apartments.plan.floors : null }]
+    ...others.map((o) => ({ index: o.index, type: o.building.buildingType, blocks: o.blocks, tiers: o.tiers, footprintM2: o.footprintM2, floors: o.floors })),
+    ...(state.kind === 'closed' && slot !== null && blocks && tiers
+      ? [{ index: slot, type: state.buildingType, blocks, tiers, footprintM2: footprint?.kind === 'ok' ? footprint.areaM2 : 0, floors: apartments?.plan.kind === 'ok' ? apartments.plan.floors : null }]
       : []),
   ].sort((a, b) => a.index - b.index);
   const many = all.length > 1 || state.kind !== 'closed';
@@ -123,7 +125,7 @@ export function BuildingsView({ state, blocks, footprint, others, apartments, mi
             </div>
             <div>
               <dt>GFA</dt>
-              <dd data-testid="site-gfa">{m2(all.reduce((sum, b) => sum + gfaOf(b.blocks), 0))}</dd>
+              <dd data-testid="site-gfa">{m2(all.reduce((sum, b) => sum + gfaOf(b.tiers), 0))}</dd>
             </div>
             {homesKnown && (
               <div>

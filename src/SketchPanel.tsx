@@ -1,10 +1,15 @@
-import { useEffect, useState, type Dispatch, type ReactNode } from 'react';
+import type { Dispatch, ReactNode } from 'react';
 import type { Footprint } from './lib/sketch/clip';
-import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
+import { gfaM2, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
 import { isSplit } from './lib/sketch/blocks';
-import type { BuiltBlock } from './useOthers';
+import { heightsOf, topOf } from './lib/sketch/floors';
+import { floorsOf } from './lib/sketch/stepBacks';
+import { FloorsView } from './FloorsView';
+import { NumberField } from './NumberField';
+import { slotOf } from './lib/sketch/state';
+import type { BuiltBlock, BuiltTier } from './useOthers';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import type { StandardsReport } from './useStandards';
@@ -13,7 +18,7 @@ import type { Apartments } from './useApartments';
 import { StandardsView } from './StandardsView';
 import { MEASURE_BASIS_COPY, blockName, dimsView, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
 import type { StreetEdge } from './lib/sketch/streetEdge';
-import type { DrawMode, SketchAction, SketchState } from './lib/sketch/state';
+import type { Closed, DrawMode, SketchAction, SketchState } from './lib/sketch/state';
 
 interface Props {
   state: SketchState;
@@ -21,6 +26,9 @@ interface Props {
   measure: Measure | null;
   footprint: Footprint | null;
   blocks?: BuiltBlock[] | null;
+  tiers?: BuiltTier[] | null;
+  /** The way the street boundary faces, in degrees from north. */
+  streetDeg?: number | null;
   apartments?: Apartments | null;
   standards: StandardsReport | null;
   /** The list of buildings on the lot. */
@@ -50,7 +58,7 @@ const MODE_HELP: Record<DrawMode, string> = {
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
 
-export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, apartments = null, standards, site = null, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, tiers = null, streetDeg = null, apartments = null, standards, site = null, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -158,6 +166,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
 
       {state.kind === 'closed' && (
         <>
+          <FloorsView key={slotOf(state)} state={state} blocks={blocks} tiers={tiers} streetDeg={streetDeg} apartments={apartments} dispatch={dispatch} />
           {apartments && <ApartmentsView {...apartments} dispatch={dispatch} />}
           <div className="outline-head">
             <h3>Outline ({MODE_LABEL[state.mode]})</h3>
@@ -174,7 +183,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
             )}
           </div>
           {measure && <OutlineMeasure state={state} measure={measure} standards={standards} dispatch={dispatch} frame={frame} notesOpen={notesOpen} />}
-          <Suggestions state={state} footprint={footprint} blocks={blocks} dispatch={dispatch} notesOpen={notesOpen} />
+          <Suggestions state={state} footprint={footprint} blocks={blocks} tiers={tiers} dispatch={dispatch} notesOpen={notesOpen} />
         </>
       )}
 
@@ -250,66 +259,16 @@ function OutlineMeasure({
   );
 }
 
-type Closed = Extract<SketchState, { kind: 'closed' }>;
-
-function formatField(value: number, decimals?: number): string {
-  return decimals === undefined ? String(value) : value.toFixed(decimals);
-}
-
-function NumberField({ label, testId, value, valid, step, hint, sourceHint, onValid, decimals }: {
-  label: string;
-  testId: string;
-  value: number;
-  valid: (n: number) => boolean;
-  step: string;
-  hint: string;
-  sourceHint: string;
-  onValid: (n: number) => void;
-  decimals?: number;
-}) {
-  const [draft, setDraft] = useState(() => formatField(value, decimals));
-  useEffect(() => {
-    if (parseNumber(draft) !== value) setDraft(formatField(value, decimals));
-  }, [value]);
-  const n = parseNumber(draft);
-  const ok = valid(n);
-  return (
-    <label className="field">
-      <span>
-        {label}
-        <span className="hint" data-testid={`${testId}-label`}>
-          {' '}
-          · {sourceHint}
-        </span>
-      </span>
-      <input
-        type="number"
-        inputMode="decimal"
-        data-testid={testId}
-        step={step}
-        value={draft}
-        aria-invalid={!ok}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const next = parseNumber(e.target.value);
-          if (valid(next)) onValid(next);
-        }}
-        onBlur={() => {
-          if (valid(parseNumber(draft))) setDraft(formatField(value, decimals));
-        }}
-      />
-      {!ok && <span className="error" role="alert">{hint} Using {value} until fixed.</span>}
-    </label>
-  );
-}
-
-function Suggestions({ state, footprint, blocks, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; blocks: BuiltBlock[] | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
+function Suggestions({ state, footprint, blocks, tiers, dispatch, notesOpen }: { state: Closed; footprint: Footprint | null; blocks: BuiltBlock[] | null; tiers: BuiltTier[] | null; dispatch: Dispatch<SketchAction>; notesOpen: boolean }) {
   const showNotes = !notesCollapsed(state, notesOpen);
   const { storeys: tallest, floorHeightM, trim, edited } = state.suggestions;
   const split = isSplit(state.split) ? (blocks ?? []) : null;
   const chosen = split?.findIndex((b) => b.path === state.selectedBlock) ?? -1;
   const storeys = split?.[chosen]?.storeys ?? tallest;
-  const areaOf = (b: BuiltBlock) => (b.footprint.kind === 'ok' ? b.footprint.areaM2 : 0);
+  const areaOf = (b: BuiltBlock | BuiltTier) => (b.footprint.kind === 'ok' ? b.footprint.areaM2 : 0);
+  const built = tiers?.length ? tiers : null;
+  const top = built ? Math.max(...built.map((t) => t.storeys)) : tallest;
+  const uneven = (built?.length ?? 0) > 1;
   const sourceHint = (isEdited: boolean) => (isEdited ? 'your value' : state.suggestions.drawn ? 'from your sketch' : 'guess, edit me');
   return (
     <div className="suggest" data-testid="suggestions">
@@ -383,11 +342,11 @@ function Suggestions({ state, footprint, blocks, dispatch, notesOpen }: { state:
             </div>
             <div>
               <dt>{split ? 'Tallest' : 'Height'}</dt>
-              <dd data-testid="total-height">{m1(totalHeightM(tallest, floorHeightM))}</dd>
+              <dd data-testid="total-height">{m1(topOf(heightsOf(state), top))}</dd>
             </div>
             <div>
               <dt>GFA</dt>
-              <dd data-testid="gfa">{m2(split ? split.reduce((sum, b) => sum + gfaM2(areaOf(b), b.storeys), 0) : gfaM2(footprint.areaM2, storeys))}</dd>
+              <dd data-testid="gfa">{m2(uneven ? built!.reduce((sum, t) => sum + gfaM2(areaOf(t), floorsOf(t)), 0) : gfaM2(footprint.areaM2, storeys))}</dd>
             </div>
           </dl>
           {showNotes && <p className="muted">GFA is footprint area × storeys, a rough guide with no allowance for walls, cores or voids.</p>}

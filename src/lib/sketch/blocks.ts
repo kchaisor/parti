@@ -1,6 +1,7 @@
 import type { Position } from '../geo';
 import { insideRing, signedAreaM } from './clip';
 import { localProjector, type Metres } from './projection';
+import { topOf, type FloorHeights } from './floors';
 import type { ViewCamera } from './viewCamera';
 
 /**
@@ -203,18 +204,21 @@ export interface BlockView {
   cam: ViewCamera;
   project: (p: Position) => Metres;
   unproject: (m: Metres) => Position;
-  floorHeightM: number;
+  heights: FloorHeights;
   flat: boolean;
 }
 
-const roofOf = (view: BlockView, storeys: number) => (view.flat ? 0 : storeys * view.floorHeightM);
+const roofOf = (view: BlockView, storeys: number) => (view.flat ? 0 : topOf(view.heights, storeys));
 
-/** The block seen at this pixel, roof or wall. */
-export const blockAt = (blocks: Block[], px: Px, view: BlockView): string | null => hitAt(blocks, px, view)?.path ?? null;
+/** The block seen at this pixel, roof or wall. Like the functions below, it takes tiers too, where the building steps back. */
+export const blockAt = (blocks: Block[], px: Px, view: BlockView): string | null => frontAt(blocks, px, view)?.path ?? null;
+
+/** The same, but the very block or tier. */
+export const frontAt = <B extends Block>(blocks: B[], px: Px, view: BlockView): B | null => hitAt(blocks, px, view)?.block ?? null;
 
 /** The same, with how high above the ground the sight line meets it. */
-export function hitAt(blocks: Block[], px: Px, view: BlockView): { path: string; height: number } | null {
-  let best: { path: string; height: number } | null = null;
+export function hitAt<B extends Block>(blocks: B[], px: Px, view: BlockView): { block: B; height: number } | null {
+  let best: { block: B; height: number } | null = null;
   const foot = view.cam.atHeight(px, 0);
   if (!foot) return null;
   for (const b of blocks) {
@@ -236,7 +240,7 @@ export function hitAt(blocks: Block[], px: Px, view: BlockView): { path: string;
       });
     }
     // On one sight line, the higher point is the nearer one.
-    if (height >= 0 && (!best || height > best.height)) best = { path: b.path, height };
+    if (height >= 0 && (!best || height > best.height)) best = { block: b, height };
   }
   return best;
 }
@@ -278,7 +282,8 @@ function snapLine(line: Line, ring: Metres[], roof: number, view: BlockView): Li
 
 /** The cuts a line drawn over the building makes: one for each block it crosses at least half way. */
 export function cutsFromLine(blocks: Block[], from: Px, to: Px, view: BlockView): NewCut[] {
-  return blocks.flatMap((b): NewCut[] => {
+  const roofs = blocks.filter((b) => !blocks.some((o) => o.path === b.path && o.storeys > b.storeys));
+  return roofs.flatMap((b): NewCut[] => {
     const roof = roofOf(view, b.storeys);
     const [p, q] = [view.cam.atHeight(from, roof), view.cam.atHeight(to, roof)];
     if (!p || !q) return [];
@@ -297,9 +302,8 @@ export function cutsFromLine(blocks: Block[], from: Px, to: Px, view: BlockView)
 }
 
 /** Where the cuts show on the roofs, leaving out stretches behind a taller block or anything else that hides that spot. */
-export function visibleCuts(ring: Position[], split: Split, view: BlockView, hides: (px: Px, heightM: number) => boolean = () => false): Px[][] {
+export function visibleCuts(ring: Position[], split: Split, view: BlockView, blocks: Block[] = blocksOf(ring, split), hides: (px: Px, heightM: number) => boolean = () => false): Px[][] {
   const { local, cuts } = localBlocks(ring, split);
-  const blocks = blocksOf(ring, split);
   const rings = blocks.map((b) => b.ring.map(view.project));
   const SAMPLES = 24;
   return cuts.flatMap(({ a, b }) => {
@@ -312,11 +316,11 @@ export function visibleCuts(ring: Position[], split: Split, view: BlockView, hid
     for (let k = 0; k <= SAMPLES; k++) {
       const t = Math.min(0.999, Math.max(0.001, k / SAMPLES));
       const m: Metres = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-      const beside = [1, -1].map((s) => rings.findIndex((r) => insideRing([m[0] - u[1] * s * 0.05, m[1] + u[0] * s * 0.05], r))).filter((i) => i >= 0);
+      const beside = [1, -1].flatMap((s) => rings.flatMap((r, i) => (insideRing([m[0] - u[1] * s * 0.05, m[1] + u[0] * s * 0.05], r) ? [i] : [])));
       const storeys = Math.max(0, ...beside.map((i) => blocks[i].storeys));
       const px = view.cam.project([...m, roofOf(view, storeys)]);
-      const seen = blockAt(blocks, px, view);
-      const shown = storeys > 0 && (seen === null || beside.some((i) => blocks[i].path === seen)) && !hides(px, roofOf(view, storeys));
+      const seen = frontAt(blocks, px, view);
+      const shown = storeys > 0 && (seen === null || beside.some((i) => blocks[i] === seen)) && !hides(px, roofOf(view, storeys));
       if (!shown || storeys !== level) {
         if (run.length > 1) lines.push(run);
         run = [];

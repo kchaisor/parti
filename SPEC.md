@@ -160,22 +160,22 @@ Kelvin (25 Dec 2026): "make the sketches conform to a rigid geometry so if i dra
 Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can have multiple heights in the same floor plan. Like the l shape plan split into 3 blocks can have different heights".
 1. Split, in the toolbar beside the building, turns on a cutting line. Draw across the building where it shows on screen; the cut appears as you draw and is made on lift. It turns to run along or square to the walls when within 12 degrees, and lands on an inner corner when close.
 2. "At corners" extends the walls at every inner corner in one tap: an L becomes three blocks, a U five.
-3. Tap a block, on the building or in the panel, then + and - change its storeys. With no block picked they change all blocks together. All blocks share one floor height.
+3. Tap a block, on the building or in the panel, then + and - change its storeys. With no block picked they change all blocks together. All blocks share the same floor heights (see Different floors).
 4. Footprint and GFA add up per block; the panel shows the tallest height. Trim applies to each block.
 5. Walls can still be pulled. The blocks beside them change shape and keep their heights. A wall pulled past a cut drops that block, and pulling it back restores it.
 6. Join all makes it one block again, at the tallest height. Cuts, heights and joining can all be undone.
 7. How it is stored: the outline, plus a tree of cut lines with storeys at the ends (`split` in the sketch state). `blocksOf` in `src/lib/sketch/blocks.ts` turns that into block outlines.
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
-9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground.
+9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground. Upper floors can step back: see Different floors.
 
-### Several buildings on one lot (draft PR, not merged)
+### Several buildings on one lot (merged to main 26 Dec 2026, PR #24)
 Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buildings on one lot: copy, rotate and space them.
-1. "Copy" puts a copy in the nearest free spot on the lot, 9 m away, or 6 or 3 m when that is all there is room for. "Draw another" starts a new outline beside the ones already there. Each building keeps its own type, storeys, blocks, entrances and ground floor use.
+1. "Copy" puts a copy in the nearest free spot on the lot, 9 m away, or 6 or 3 m when that is all there is room for. "Draw another" starts a new outline beside the ones already there. Each building keeps its own type, storeys, blocks, entrances, floor heights, step-backs, uses and apartment layout. They all move and turn with it: a step-back on one wall stays on that wall.
 2. "Move", in the toolbar beside the building, lets any building be dragged. The round handle turns it, in whole degrees, lining up with a boundary or another building when within 4 degrees. Two buttons turn it by 15 degrees.
 3. A dragged building stops at the boundary and at other buildings, and slides along them. A pulled wall also stops at the next building. One drawn outside the lot or over another building moves freely, so it can be brought back; the panel says when two overlap.
 4. The clear distance to the nearest building shows on the map while moving, and can be typed in the panel. With three or more in a row, "Space evenly" makes the gaps equal and leaves the two end buildings where they are.
 5. Tap a building, on the map or in the list, to work on it. The list shows each one's storeys and footprint, whether it misses a housing standard, and totals for footprint, GFA and apartments.
-6. Site coverage, Fit and the shadow count every building. For 4 to 6 storeys, Clause 57 asks for 9 m between buildings where a main window or balcony looks across, so a smaller gap says "Check by hand". The other codes give no figure, so there the 9 m copy distance is Parti's guess.
+6. Site coverage, Fit, the shadow and the tree and easement warnings count every building. For 4 to 6 storeys, Clause 57 asks for 9 m between buildings where a main window or balcony looks across, so a smaller gap says "Check by hand". The other codes give no figure, so there the 9 m copy distance is Parti's guess.
 7. How it is stored: the sketch state is still the building being worked on. The rest are `others`, and `slot` is its place among them. `buildingsOf` in `src/lib/sketch/state.ts` lists them all.
 8. Limits. One building is edited at a time. Each is checked at its own height, and the shadow is not drawn on the other buildings. Tested with a mouse and a simulated Pencil, not on a real iPad.
 
@@ -197,7 +197,7 @@ Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the
 3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
 4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
 5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
-6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
+6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height. Which boundaries are streets comes from Site conditions, below. With Trim on, an outline over the boundary gets no setback check.
 7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
 
 ### Fit to standard
@@ -230,12 +230,53 @@ Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entr
 
 ### Ground floor use
 Kelvin (25 Dec 2026): "add ability to add other building programs for ground floor like mixuse and townhouses".
-1. Apartments (the default), Mixed use (shops or offices on the ground floor), or Townhouses (two-storey homes on the bottom two floors). One choice for the whole ground floor.
-2. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
-3. The side bar counts them apart from the apartments and says how many are on the street side.
-4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
-5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
-6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
+Now one part of Different floors, below, which replaced the single choice for the whole ground floor.
+1. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
+2. The side bar counts them apart from the apartments and says how many are on the street side.
+3. Townhouses take the whole of the bottom two floors. They need 2 storeys in every block, 3 in the tallest, and no step-back at floor 2. Otherwise Parti says so and keeps apartments.
+4. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
+5. Limits. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
+
+### Arranging the layout (merged to main 26 Dec 2026, PR #21, squash c249925)
+Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving the core and corridor, and setting the apartment mix and sizes.
+1. Arrange, beside the building, puts handles on every stair, lift core and corridor. The apartments rearrange as one is dragged. A core snaps to the nearest place it fits beside a corridor. A corridor snaps to a side of its wing, or anywhere that leaves 5.5 m for homes on both sides.
+2. The side bar switches each wing between homes on both sides and homes on one named side. It also adds a stair where the walk to one is longest, removes stairs, and hands everything back to Parti.
+3. Once a stair is moved, added or removed, all of them stay where they are. Parti never adds one by itself after that. It says when a front door is too far from a stair. The last lift can't be removed.
+4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
+5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
+
+### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
+Third item of the same "Do all 6" list.
+1. While arranging, tap an apartment to pick it. Lock holds it as it is when anything else changes. Merge joins it with the one next door. The handles on its shared walls resize it and its neighbour.
+2. A shared wall stops where either home would lose its door, its windows or its smallest size. Homes changed by hand are locked. Stairs are held too, so nothing else jumps.
+3. A change applies on every floor where that home fits, because homes stack. Where a lobby, shop, office or townhouse is in the way, that floor is laid out around it.
+4. Stairs dragged onto a locked home land beside it. If the building changes so much that a locked home fits nowhere, Parti lays that part out again and says so in the side bar.
+5. Homes can only be merged along one side of a corridor, not across it or round a stair.
+
+## Different floors (merged to main 26 Dec 2026, PR #23, squash d680497)
+Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller ground floor for shops, upper levels that step back, and a different use on each floor or part of a floor".
+1. A Floors box in the side bar shows the building in section, one row a floor. Tap a floor to change it. Every change is one undo.
+2. Height: any floor can have its own floor to floor height. Shops on the ground floor raise it to 4 m, a guess, until it is typed over.
+3. Step back: from any floor up, all sides, the street side or the rear move in, 3 m to start with (a guess). Steps add up. A step the building is too narrow for is left out, and Parti says so.
+4. Use: apartments or offices on any floor, and shops or townhouses at the ground. With the building split, pick a block to change only its part of the floor. House and Townhouses types have heights and step-backs but no uses.
+5. Offices open off the corridor: 5 m of outside wall, 50 to about 150 m² (guesses).
+6. The layout, floor area, shadow, housing standards and Fit all follow. Each setback is checked at the height that stands there. Fit keeps the step-backs and moves the drawn walls.
+7. How it is stored: `ownHeights`, `steps` and `uses` in the sketch state. `topOf` in `src/lib/sketch/floors.ts` gives heights and `tiersOf` in `src/lib/sketch/stepBacks.ts` gives the outline of each run of floors.
+8. Limits. Heights and step-backs apply to every block. A step-back follows the drawn outline, so a wall that rises above a lower block stays put. Every floor is at least as big as the one above: no overhangs. Terraces are not counted as open space. Offices use the stair distances for apartments.
+9. With Arrange: stairs, corridors and locked apartments hold on every floor. A locked apartment gives way where its part of a floor is shops, offices or townhouses. The mix is worked out as if every floor were apartments, so the real share can drift when some are not.
+
+## Site conditions (merged to main 26 Dec 2026, PR #20)
+Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, existing trees, easements and slope on the lot.
+1. Clicking a lot also looks up the roads, road reserves, address points, trees, easements and contours around it. Each loads on its own. One that fails says so, with Retry, and is never shown as "none".
+2. Streets come from the real roads, not from which lots are missing next door. A boundary is on a road when the road reserve starts just past it, and takes the name of the road opposite. Setback checks, Fit, "Along street" and the usual entrance all follow it.
+3. A lane (no name, or named Lane, Alley, Walk or Path) counts as a side or rear boundary, unless it is the only way in or the lot's address is on it. A reserve or railway beside the lot is never a street.
+4. On a corner, "Along street" follows the street in the lot's address. Which street is the front for setbacks is still "Check by hand", because that depends on the way the new building faces.
+5. If the roads fail to load, or none touches the lot (a unit behind others), the old guess from neighbouring lots stands.
+6. Trees are drawn at their mapped canopy size. The panel counts those on the lot and says when the building stands on one. A tree at least 5 m high with a 4 m canopy is "large": removing one can need a permit in the residential zones (Clause 52.37).
+7. Easement lines are dashed. The panel warns when the building sits over one.
+8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
+9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. The building still stands on flat ground, and heights are not measured from the slope. Easements are lines only, with no purpose or width.
+10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
@@ -245,6 +286,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 - Vicmap Address: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Address/FeatureServer/0
 - Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
 - Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
+- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1. Queried on click only.
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
 - Basemap POI icons hidden (Kelvin, 1 Dec). Street and suburb names stay.
 - Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".

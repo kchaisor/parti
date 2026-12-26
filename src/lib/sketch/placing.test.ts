@@ -9,6 +9,9 @@ import { localProjector, type Metres } from './projection';
 import { copyShift, dragShift, dragTurn, evenShifts, gapBetween, gapShift, mainAngleDeg, moveBuilding, moverOf } from './placing';
 import { checkStandards } from './standardChecks';
 import { buildingsOf, slotOf, type Building } from './state';
+import { tiersOf } from './stepBacks';
+import { planApartments } from './apartments';
+import { heightsOf } from './floors';
 import { parcelEdges } from './streetEdge';
 import { ORIGIN, at, parcelRect, ringAt } from './testGeo';
 
@@ -123,8 +126,64 @@ describe('moving everything a building holds', () => {
   });
 });
 
+describe('moving floors and apartment layouts', () => {
+  const plate = box(10, 10, 40, 18);
+  const plain: Building = { buildingType: 'multi-storey-apartment', mode: 'polyline', ring: plate, confirmed: true, suggestions: { ...defaultSuggestions(5), ownHeights: { 2: 3.6 } }, uses: [{ floor: 1, use: 'shops' }] };
+  const areas = (b: Building) => tiersOf(b.ring, { storeys: b.suggestions.storeys }, b.steps).map((t) => [t.from, t.storeys, Math.round(polygonAreaM2(t.ring))]);
+
+  it('keeps a step-back on the same wall when the building turns', () => {
+    // East and north walls, so a turn the wrong way round gives another area.
+    const b: Building = { ...plain, steps: [{ from: 3, depthM: 3, facingDeg: 90 }, { from: 5, depthM: 2, facingDeg: 0 }, { from: 4, depthM: 1 }] };
+    for (const turnDeg of [90, -37, 200]) {
+      const moved = moveBuilding(b, { shift: [3, 4], turnDeg, about: plate[0] });
+      expect(areas(moved)).toEqual(areas(b));
+    }
+    expect(moveBuilding(b, { shift: [0, 0], turnDeg: 90, about: plate[0] }).steps!.map((s) => s.facingDeg)).toEqual([0, 270, undefined]);
+    expect(moveBuilding(b, { shift: [9, 0], turnDeg: 0, about: plate[0] }).steps).toBe(b.steps);
+  });
+
+  it('takes stairs, corridors and locked homes along, so the plan stays the same', () => {
+    const plan = (b: Building) => {
+      const made = planApartments(b.ring, tiersOf(b.ring, { storeys: 5 }, b.steps), heightsOf(b), b.layout);
+      if (made.kind !== 'ok') throw new Error(made.reason);
+      return made;
+    };
+    const first = plan(plain).floors[0];
+    const { rows, homes } = first;
+    const home = homes[1];
+    const row = rows[home.row];
+    const b: Building = { ...plain, layout: { cores: [{ at: at(20, 19), lift: true }, { at: at(42, 19), lift: false }], corridors: [at(30, 20)], kept: [[row.at(home.a0 + 0.3), row.at(home.a1 - 0.3)]], mix: { two: 50 } } };
+    const summary = (x: Building) => plan(x).floors.map((f) => f.homes.map((h) => [h.kind, Math.round(h.areaM2), !!h.kept]));
+    expect(summary(b).flat().some(([, , kept]) => kept)).toBe(true);
+    const moved = moveBuilding(b, { shift: [25, -6], turnDeg: 0, about: plate[0] });
+    expect(summary(moved)).toEqual(summary(b));
+    const turned = moveBuilding(b, { shift: [0, 0], turnDeg: 30, about: plate[0] });
+    const spin = moverOf({ shift: [0, 0], turnDeg: 30, about: plate[0] });
+    expect(turned.layout).toEqual({ cores: b.layout!.cores!.map((c) => ({ ...c, at: spin(c.at) })), corridors: b.layout!.corridors!.map(spin), kept: b.layout!.kept!.map((k) => k.map(spin)), mix: { two: 50 } });
+  });
+});
+
 describe('several buildings in the design', () => {
   const two = run([{ type: 'copyBuilding', shift: [29, 0] }], one);
+
+  it('has one tool on at a time, and never keeps one in a saved building', () => {
+    const on = (d: Design) => (['splitting', 'arranging', 'placing'] as const).filter((k) => closed(d)[k]);
+    let d = one;
+    for (const [type, tool] of [['startArrange', 'arranging'], ['startPlacing', 'placing'], ['startSplit', 'splitting'], ['startPlacing', 'placing'], ['startArrange', 'arranging']] as const) {
+      d = run([{ type }], d);
+      expect(on(d)).toEqual([tool]);
+    }
+    expect(buildingsOf(d.sketch)[0]).not.toHaveProperty('arranging');
+  });
+
+  it('copies floor heights, uses, step-backs and the layout, each building then its own', () => {
+    const rich = run([{ type: 'setOwnHeight', floor: 2, value: 3.6 }, { type: 'setUse', floor: 1, use: 'shops' }, { type: 'setSteps', steps: [{ from: 3, depthM: 2 }] }, { type: 'setMix', mix: { mix: { two: 40 } } }], one);
+    const both = run([{ type: 'copyBuilding', shift: [29, 0] }, { type: 'endPlacing' }, { type: 'setUse', floor: 1, use: 'apartments' }, { type: 'setMix', mix: {} }], rich);
+    const [a, b] = buildingsOf(both.sketch);
+    expect(a).toMatchObject({ uses: [{ floor: 1, use: 'shops' }], layout: { mix: { two: 40 } } });
+    expect(b).toMatchObject({ steps: [{ from: 3, depthM: 2 }], suggestions: { ownHeights: { 2: 3.6 } } });
+    expect(b.uses ?? b.layout).toBeUndefined();
+  });
 
   it('copies the building, picks the copy ready to move, and undoes in one step', () => {
     expect(buildingsOf(two.sketch).map((b) => corner(b.ring))).toEqual([[10, 10], [39, 10]]);
@@ -186,7 +245,7 @@ describe('housing standards with several buildings', () => {
   const edges = parcelEdges(lot, [parcelRect(0, 60, 100, 90), parcelRect(-30, 0, 0, 60), parcelRect(100, 0, 130, 60)]);
   const ring = box(10, 10, 40, 40);
   const check = (others: { ring: Position[]; footprintM2: number }[], storeys = 5) =>
-    checkStandards({ kind: 'apartments', zones: ['RGZ1'], parcel: lot, edges, blocks: [{ ring, storeys, floorHeightM: 3 }], outline: ring, footprintM2: 1600, within: true, others });
+    checkStandards({ kind: 'apartments', zones: ['RGZ1'], parcel: lot, edges, blocks: [{ ring, storeys, heights: 3 }], outline: ring, footprintM2: 1600, within: true, others });
   const find = (id: string, others: { ring: Position[]; footprintM2: number }[], storeys?: number) => {
     const r = check(others, storeys);
     return r.state === 'checked' ? r.checks.find((c) => c.id === id) : undefined;
@@ -207,7 +266,7 @@ describe('housing standards with several buildings', () => {
   it('leaves room for the others when Fit cuts the coverage', () => {
     const wide = box(6, 6, 60, 45);
     const others = [{ ring: box(75, 6, 20, 45), footprintM2: 1800 }];
-    const fit = fitToStandards({ ring: wide, storeys: 5 }, { kind: 'apartments', zones: ['RGZ1'], parcel: lot, edges, floorHeightM: 2.7, trim: false, others });
+    const fit = fitToStandards({ ring: wide, storeys: 5 }, { kind: 'apartments', zones: ['RGZ1'], parcel: lot, edges, heights: 2.7, trim: false, others });
     expect(fit?.kind).toBe('fit');
     if (fit?.kind === 'fit') expect(polygonAreaM2(fit.form.ring) + 1800).toBeLessThanOrEqual(0.7 * 6000 + 1);
   });

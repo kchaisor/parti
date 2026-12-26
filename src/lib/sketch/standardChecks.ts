@@ -1,5 +1,6 @@
 import type { PolygonGeometry, Position } from '../geo';
 import type { BuildingKind } from './buildingTypes';
+import { topOf, usualHeight, type FloorHeights } from './floors';
 import { parcelCentre, pointSegmentDistance, polygonAreaM2, segmentDistance } from './measure';
 import { plateDepthM } from './plateDepth';
 import { localProjector, type Metres } from './projection';
@@ -36,11 +37,13 @@ export interface StandardCheck {
   sourceUrl: string;
 }
 
-/** Part of the building with its own height. A building that isn't split is one block. */
+/** Part of the building with its own outline and height. A plain building is one. Where floors step back, each tier is one, measured from the ground. */
 export interface CheckBlock {
   ring: Position[];
   storeys: number;
-  floorHeightM: number;
+  heights: FloorHeights;
+  /** The lowest floor with this outline. Left out, the ground floor. */
+  from?: number;
 }
 
 /** Another building on the same lot. */
@@ -76,7 +79,7 @@ export function parcelAreaM2(parcel: PolygonGeometry): number {
   return polygons.reduce((sum, [outer, ...holes]) => sum + polygonAreaM2(outer as Position[]) - holes.reduce((h, r) => h + polygonAreaM2(r as Position[]), 0), 0);
 }
 
-export const heightOf = (b: CheckBlock) => b.storeys * b.floorHeightM;
+export const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys);
 
 function heightCheck(blocks: CheckBlock[], limit: HeightLimit): StandardCheck {
   const h = Math.max(...blocks.map(heightOf));
@@ -98,6 +101,7 @@ export type Wall = [Metres, Metres];
 interface Placed {
   walls: Wall[];
   heightM: number;
+  onGround: boolean;
 }
 
 const distanceTo = (walls: Wall[], e: ParcelEdge) => Math.min(...walls.map((w) => segmentDistance(w, [e.a, e.b])));
@@ -141,7 +145,7 @@ function sidesCheck(code: Code, blocks: Placed[], sides: ParcelEdge[]): Standard
   const tooHigh = onBoundary.find((n) => n.block.heightM > maxHeightM + EPS_M);
   if (tooHigh) return { ...base, status: 'over', detail: `A wall on the boundary is ${m1(tooHigh.block.heightM)} high. It can be ${m1(maxHeightM)} there.` };
   for (const edge of new Set(onBoundary.map((n) => n.edge))) {
-    const length = lengthOnBoundary(blocks.flatMap((b) => b.walls), edge);
+    const length = lengthOnBoundary(blocks.filter((b) => b.onGround).flatMap((b) => b.walls), edge);
     const allowed = boundaryWallAllowedM(edge);
     if (length > allowed + EPS_M) return { ...base, status: 'over', detail: `${m1(length)} of wall is on one boundary. It can be ${m1(allowed)}, unless the neighbour's wall there is longer.` };
   }
@@ -188,11 +192,12 @@ export function checkStandards(input: StandardsInput): StandardsResult {
   const rings = blocks.map((b) => b.ring.map(project));
   const placed = rings.map((ring, i): Placed => ({
     heightM: heightOf(blocks[i]),
+    onGround: (blocks[i].from ?? 1) === 1,
     walls: (closed ? ring : ring.slice(0, -1)).map((p, k): Wall => [p, ring[(k + 1) % ring.length]]),
   }));
   if (SIDE_SETBACKS[code.clause].length && placed.every((b) => b.walls.length)) {
-    const streets = edges.filter((e) => e.free);
-    const sides = edges.filter((e) => !e.free);
+    const streets = edges.filter((e) => e.street);
+    const sides = edges.filter((e) => !e.street);
     const setbacks = { id: 'sides' as const, label: 'Setbacks', status: 'check' as const, sourceUrl: clauseUrl(`${code.clause}.02`) };
     if (!input.within) checks.push({ ...setbacks, detail: 'The outline crosses the boundary, so setbacks are not checked.' });
     else if (!streets.length || !sides.length) checks.push({ ...setbacks, detail: "Parti can't tell which boundary is the street here, so setbacks are not checked." });
@@ -220,7 +225,7 @@ export function checkStandards(input: StandardsInput): StandardsResult {
     });
   }
   const roomClause = ROOM_CLAUSE[code.clause];
-  if (closed && roomClause) checks.push(plateCheck(roomClause, input.outline.map(project), Math.min(...blocks.map((b) => b.floorHeightM))));
+  if (closed && roomClause) checks.push(plateCheck(roomClause, input.outline.map(project), Math.min(...blocks.map((b) => usualHeight(b.heights)))));
   return { state: 'checked', code, checks };
 }
 

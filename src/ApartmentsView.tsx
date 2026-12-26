@@ -1,5 +1,6 @@
 import type { Dispatch } from 'react';
-import { CORRIDOR_M, groundUseProblem, homeSize, premisesSize, type GroundUse } from './lib/sketch/apartmentRules';
+import { CORRIDOR_M, homeSize, premisesSize } from './lib/sketch/apartmentRules';
+import { LayoutControls } from './LayoutControls';
 import type { FloorPlan } from './lib/sketch/apartments';
 import type { SketchAction } from './lib/sketch/state';
 import { facesStreet, flipped, withEndsOpen, withOneMore } from './lib/sketch/entrances';
@@ -16,137 +17,88 @@ const sizes = (low: number, high: number) => (Math.round(low) === Math.round(hig
 
 const SWATCHES = { ...HOME_COLOURS, ...PREMISES_COLOURS };
 
-/** Shops or townhouses at the bottom of the building. */
-function PremisesFloor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null }) {
-  const word = plan.use === 'mixed' ? 'shop' : 'townhouse';
-  const n = plan.premises.length;
-  const onStreet = plan.premises.filter((p) => p.facingDeg.some((d) => facesStreet(d, streetDeg))).length;
-  const spare = plan.spare.reduce((sum, s) => sum + s.areaM2, 0);
+const PREMISES = [
+  { use: 'shops', word: 'shop', kinds: ['shop'] },
+  { use: 'offices', word: 'office', kinds: ['office'] },
+  { use: 'townhouses', word: 'townhouse', kinds: ['town2', 'town3'] },
+] as const;
+
+function Table({ of, wall, rows }: { of: string; wall: string; rows: { type: string; areaM2: number; wallM: number }[] }) {
   return (
-    <div className="floor" data-testid="floor-plan">
-      <div className="floor-head">
-        <strong>{floorRange(plan)}</strong>
-        <span>{counted(n, word)}</span>
-      </div>
-      {n === 0 && <p className="error">No {word} fits here.</p>}
-      {n > 0 && <p>Each has its own door to the outside{plan.use === 'townhouses' ? ' and its own stair between its 2 floors' : ''}.</p>}
-      {n > 0 && streetDeg !== null && (
-        <p data-testid="on-street">
-          {onStreet} of {n} on the street side.{onStreet < n ? ' The rest open to the side or back of the lot.' : ''}
-        </p>
-      )}
-      {spare >= 1 && <p>{m2(spare)} left over on each floor.</p>}
-      {n > 0 && (
-        <details>
-          <summary>Each {word}</summary>
-          <table>
-            <thead>
-              <tr>
-                <th>No.</th>
-                <th>Type</th>
-                <th>Area</th>
-                <th>Outside wall</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.premises.map((p, i) => (
-                <tr key={i}>
-                  <td>{i + 1}</td>
-                  <td>{premisesSize(p.kind).short}</td>
-                  <td>{m2(p.areaM2)}</td>
-                  <td>{m1(p.frontageM)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      )}
-    </div>
+    <details>
+      <summary>Each {of}</summary>
+      <table>
+        <thead>
+          <tr>
+            <th>No.</th>
+            <th>Type</th>
+            <th>Area</th>
+            <th>{wall}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td>{i + 1}</td>
+              <td>{r.type}</td>
+              <td>{m2(r.areaM2)}</td>
+              <td>{m1(r.wallM)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   );
 }
 
-function Floor({ plan }: { plan: FloorPlan }) {
+function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null }) {
   const spare = plan.spare.reduce((sum, s) => sum + s.areaM2, 0);
+  const parts = PREMISES.map((p) => ({ ...p, units: plan.premises.filter((u) => (p.kinds as readonly string[]).includes(u.kind)) })).filter((p) => p.units.length);
+  const inside = plan.homes.length > 0 || plan.uses.includes('offices');
+  const counts = [...(plan.homes.length || !parts.length ? [counted(plan.homes.length, 'apartment')] : []), ...parts.map((p) => counted(p.units.length, p.word))];
   return (
     <div className="floor" data-testid="floor-plan">
       <div className="floor-head">
         <strong>{floorRange(plan)}</strong>
         <span>
-          {counted(plan.homes.length, 'apartment')}
-          {plan.from === plan.to ? '' : ' each'}
+          {counts.join(', ')}
+          {plan.from === plan.to || plan.uses.includes('townhouses') ? '' : ' each'}
         </span>
       </div>
-      {plan.wings.map((w, i) => (
-        <p key={i} data-loading={w.loading}>
-          {plan.wings.length > 1 ? `Wing ${i + 1}: ` : ''}
-          <strong>{LOADING[w.loading]}</strong>, {m1(w.depthM)} deep
-        </p>
-      ))}
+      {(inside || !parts.length) &&
+        plan.wings.map((w, i) =>
+          w.loading === 'none' && parts.length ? null : (
+            <p key={i} data-loading={w.loading}>
+              {plan.wings.length > 1 ? `Wing ${i + 1}: ` : ''}
+              <strong>{LOADING[w.loading]}</strong>, {m1(w.depthM)} deep
+            </p>
+          ),
+        )}
       <p>
         {counted(plan.cores.length, 'fire stair')}, {counted(plan.cores.reduce((n, c) => n + c.lifts.length, 0), 'lift')}
       </p>
-      {spare >= 1 && <p>{m2(spare)} left over: too far from a window or too small for a home.</p>}
-      {!plan.escapes && <p className="error">Some front doors are too far from a fire stair. Check the escape paths by hand.</p>}
-      <details>
-        <summary>Each apartment</summary>
-        <table>
-          <thead>
-            <tr>
-              <th>No.</th>
-              <th>Type</th>
-              <th>Area</th>
-              <th>Window wall</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plan.homes.map((h, i) => (
-              <tr key={i}>
-                <td>{i + 1}</td>
-                <td>{homeSize(h.kind).short}</td>
-                <td>{m2(h.areaM2)}</td>
-                <td>{m1(h.windowWallM)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+      {parts
+        .filter((p) => p.use !== 'offices')
+        .map(({ use, word, units }) => {
+          const onStreet = units.filter((p) => p.facingDeg.some((d) => facesStreet(d, streetDeg))).length;
+          return (
+            <p key={use} data-testid="on-street">
+              Each {word} has its own door to the outside{use === 'townhouses' ? ' and its own stair between its 2 floors' : ''}.
+              {streetDeg !== null && ` ${onStreet} of ${units.length} on the street side.`}
+            </p>
+          );
+        })}
+      {spare >= 1 && <p>{m2(spare)} left over{parts.length ? ' on each floor.' : ': too far from a window or too small for a home.'}</p>}
+      {plan.homes.length > 0 && !plan.escapes && <p className="error">Some front doors are too far from a fire stair. Check the escape paths by hand.</p>}
+      {plan.homes.length > 0 && <Table of="apartment" wall="Window wall" rows={plan.homes.map((h) => ({ type: homeSize(h.kind).short, areaM2: h.areaM2, wallM: h.windowWallM }))} />}
+      {parts.map((p) => (
+        <Table key={p.use} of={p.word} wall="Outside wall" rows={p.units.map((u) => ({ type: premisesSize(u.kind).short, areaM2: u.areaM2, wallM: u.frontageM }))} />
+      ))}
     </div>
   );
 }
 
-type Dispatcher = Dispatch<Extract<SketchAction, { type: 'setEntrances' | 'setGroundUse' }>>;
-
-const USES: { use: GroundUse; label: string; about: string }[] = [
-  { use: 'apartments', label: 'Apartments', about: 'Apartments, as on the floors above.' },
-  { use: 'mixed', label: 'Mixed use', about: 'Shops or offices on the ground floor, apartments above. Check that the zone allows them.' },
-  { use: 'townhouses', label: 'Townhouses', about: 'Two-storey townhouses on the bottom 2 floors, apartments above.' },
-];
-
-function Ground({ plan, groundUse, useProblem, shown, floor, tallest, setFloor, dispatch }: Apartments & { dispatch: Dispatcher }) {
-  if (plan.kind !== 'ok') return null;
-  const lowest = plan.ground.lowestStoreys;
-  const problems = USES.map(({ use }) => groundUseProblem(use, lowest, tallest));
-  return (
-    <fieldset className="ground" data-testid="ground-use">
-      <legend>Ground floor</legend>
-      <div className="uses">
-        {USES.map(({ use, label }, i) => (
-          <label key={use}>
-            <input type="radio" name="ground-use" checked={groundUse === use} disabled={!!problems[i] && groundUse !== use} onChange={() => dispatch({ type: 'setGroundUse', use })} />
-            {label}
-          </label>
-        ))}
-      </div>
-      {useProblem ? <p className="error">{useProblem} Apartments are shown for now.</p> : <p className="muted">{USES.find((u) => u.use === groundUse)!.about}</p>}
-      {problems.map((p, i) => p && USES[i].use !== groundUse && <p key={i} className="muted">{p}</p>)}
-      {shown && tallest > 1 && (
-        <button type="button" data-testid="see-ground" onClick={() => setFloor(floor === 1 ? tallest : 1)}>
-          {floor === 1 ? 'Put all floors back' : 'See the ground floor plan'}
-        </button>
-      )}
-    </fieldset>
-  );
-}
+export type Dispatcher = Dispatch<Extract<SketchAction, { type: 'setEntrances' | 'setPlaces' | 'setMix' }>>;
 
 function Entrances({ plan, entrances, picked, shut, dispatch }: Apartments & { dispatch: Dispatcher }) {
   if (plan.kind !== 'ok') return null;
@@ -224,17 +176,13 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
           <dt>Apartments</dt>
           <dd data-testid="homes">{stats.homes}</dd>
         </div>
-        {plan.floors[0].use === 'townhouses' && (
-          <div>
-            <dt>Townhouses</dt>
-            <dd data-testid="townhouses">{stats.townhouses}</dd>
-          </div>
-        )}
-        {plan.floors[0].use === 'mixed' && (
-          <div>
-            <dt>Shops</dt>
-            <dd data-testid="shops">{stats.shops}</dd>
-          </div>
+        {PREMISES.map(({ use, word }) =>
+          stats[use] ? (
+            <div key={use}>
+              <dt>{`${word[0].toUpperCase()}${word.slice(1)}s`}</dt>
+              <dd data-testid={use}>{stats[use]}</dd>
+            </div>
+          ) : null,
         )}
         <div>
           <dt>Net area</dt>
@@ -280,13 +228,13 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
           </button>
         </div>
       )}
-      <Ground {...props} />
       <Entrances {...props} />
-      {[...plan.floors].reverse().map((f) =>
-        f.use === 'apartments' ? <Floor key={f.from} plan={f} /> : <PremisesFloor key={f.from} plan={f} streetDeg={props.streetDeg} />,
-      )}
+      <LayoutControls {...props} homes={stats.homes} />
+      {[...plan.floors].reverse().map((f) => (
+        <Floor key={f.from} plan={f} streetDeg={props.streetDeg} />
+      ))}
       <p className="muted">
-        A test fit, not a design. Room widths are Victoria&apos;s. Stair distances are from the National Construction Code, before any sprinkler allowance. Apartment, townhouse, shop, corridor, lift and stair sizes are Parti&apos;s guesses. Parking and balconies are not drawn.
+        A test fit, not a design. Room widths are Victoria&apos;s. Stair distances are from the National Construction Code, before any sprinkler allowance. Apartment, townhouse, shop, office, corridor, lift and stair sizes are Parti&apos;s guesses. Parking and balconies are not drawn. Check that the zone allows each use.
       </p>
     </div>
   );

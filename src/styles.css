@@ -293,7 +293,47 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .entrance path { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .entrance[data-behind='true'] svg { opacity: 0.5; }
 .entrance span { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: var(--ink); color: #fff; font: 600 12px/1.3 system-ui, sans-serif; white-space: nowrap; }
-.sketch .ground { margin: 0; padding: 6px 0; border: 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; }
-.sketch .ground legend { float: left; width: 100%; padding: 0; font-weight: 600; }
-.sketch .ground .uses { clear: both; display: flex; flex-wrap: wrap; column-gap: 12px; }
-.sketch .ground label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+/* What is already on the lot. */
+.site { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 2px; }
+.site p { margin: 2px 0; }
+.site .warn { color: var(--error); }
+.site a { color: var(--accent); }
+.site .show { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+/* The building in section: one row a floor, narrower where it steps back. */
+.sketch .floors { margin: 12px 0; padding: 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; line-height: 18px; }
+.sketch .floors h3 { margin: 0 0 6px; }
+.sketch .floors p { margin: 4px 0; }
+.sketch .stack { display: grid; gap: 2px; max-height: 300px; margin: 0; padding: 0; overflow-y: auto; list-style: none; border-bottom: 2px solid var(--ink); }
+.panel .sketch .stack button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 0 8px; text-align: left; font-variant-numeric: tabular-nums; }
+.panel .sketch .stack button[aria-pressed='true'] { border-color: var(--accent); background: #E8F1FC; }
+.sketch .stack .swatches { display: flex; gap: 2px; }
+.sketch .stack .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sketch .floor-edit { margin-top: 8px; }
+.sketch .floor-edit fieldset { margin: 6px 0; }
+.sketch .floor-edit legend { padding: 0; font-weight: 600; }
+.sketch .floor-edit .choices { display: flex; flex-wrap: wrap; column-gap: 14px; }
+.sketch .floor-edit .choices label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.panel .sketch .floor-edit > button { min-height: 44px; }
+.sketch .layout { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; }
+.sketch .layout .choice { display: flex; flex-wrap: wrap; margin: 2px 0 6px; }
+.panel .sketch .layout .choice button { flex: 1 1 0; min-height: 44px; margin: 0; padding: 4px 6px; border-radius: 0; }
+.panel .sketch .layout .choice button + button { border-left: 0; }
+.panel .sketch .layout .choice button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+.sketch .layout ul { list-style: none; margin: 0; padding: 0; }
+.sketch .layout li { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.sketch .layout li span { flex: 1 1 auto; }
+.panel .sketch .layout li button { flex: none; min-height: 44px; margin: 2px 0; }
+.sketch .layout table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sketch .layout th { font-weight: 400; text-align: left; color: var(--muted); }
+.sketch .layout td, .sketch .layout th { padding: 2px 4px 2px 0; }
+.sketch .layout input[type='number'] { width: 64px; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 16px; -moz-appearance: textfield; appearance: textfield; }
+.sketch .layout input[aria-invalid='true'] { border-color: var(--error); }
+/* The handles on stairs, lifts and corridors. */
+.grip { position: absolute; left: 0; top: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.grip[data-dragging='true'] { cursor: grabbing; z-index: 1; }
+.grip svg { display: block; width: 32px; height: 32px; margin: 6px; transform: rotate(var(--turn, 0deg)); }
+.grip circle { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+.grip path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.grip[data-kind='core'] circle { fill: var(--ink); stroke: #fff; }
+.grip[data-kind='core'] path { stroke: #fff; }
+.grip[data-behind='true'] { opacity: 0.5; }
