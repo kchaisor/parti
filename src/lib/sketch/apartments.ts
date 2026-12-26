@@ -210,7 +210,7 @@ export interface Slice {
   shutIn: boolean;
   startWall: number;
   endWall: number;
-  /** Homes can't run across the start of this slice. */
+  /** Homes can't run across the start of this slice: a gap, or the next block. */
   breaks: boolean;
 }
 /** Slices i to j - 1, held as one home. */
@@ -350,7 +350,7 @@ function slicesOf(strip: Strip, corridor: Corridor, cores: Core[], { maxDepthM }
           shutIn: blocked && behind > EPS,
           startWall: k === 0 && i === 0 ? bay.startWall : 0,
           endWall: k === cuts.length - 2 && i === n - 1 ? bay.endWall : 0,
-          breaks: !prev || Math.abs(prev.a1 - at(i)) > EPS || prevBay?.storeys !== bay.storeys,
+          breaks: !prev || Math.abs(prev.a1 - at(i)) > EPS || prevBay?.block !== bay.block,
         });
       }
     }

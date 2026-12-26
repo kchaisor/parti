@@ -4,6 +4,7 @@ import { DEFAULT_STOREYS, defaultSuggestions, validFloorHeight, validStoreys, ty
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp, type PushPullResult } from './pushPull';
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
+import { insideRing } from './clip';
 import { useAt, withUse, type UseRule } from './floors';
 import { tiersOf, validStep, type StepBack } from './stepBacks';
 import type { FloorUse } from './apartmentRules';
@@ -119,6 +120,8 @@ export type SketchAction =
   | { type: 'startSplit' }
   | { type: 'endSplit' }
   | { type: 'addCuts'; cuts: NewCut[] }
+  /** Replaces every cut with Parti's own. Heights and uses stay where they were. */
+  | { type: 'autoSplit'; split: Split }
   | { type: 'selectBlock'; path: string | null }
   | { type: 'joinBlocks' }
   /** For every floor, or for one. null gives a floor back the usual height. */
@@ -235,6 +238,24 @@ function withSplit(s: Closed, split: Split, edited = true): Closed {
   const storeys = maxStoreys(blocksOf(s.ring, split));
   const suggestions = { ...s.suggestions, storeys, edited: { ...s.suggestions.edited, storeys: edited || s.suggestions.edited.storeys } };
   return { ...s, split, suggestions };
+}
+
+/** Cuts the building another way. Each new block takes the storeys and uses of the old one it mostly stands on. */
+function recut(s: Closed, cuts: Split): Closed {
+  const { selectedBlock: _block, uses, ...rest } = s;
+  const before = blocksOf(s.ring, splitOf(s));
+  const { project } = localProjector(s.ring[0]);
+  const old = before.map((b) => ({ ...b, ring: b.ring.map(project) }));
+  const from = blocksOf(s.ring, cuts).map((b) => {
+    const ring = b.ring.map(project);
+    const middle: Metres = [0, 1].map((k) => (Math.min(...ring.map((p) => p[k])) + Math.max(...ring.map((p) => p[k]))) / 2) as Metres;
+    return { path: b.path, old: old.find((o) => insideRing(middle, o.ring)) ?? old[0] };
+  });
+  const split = from.reduce<Split>((all, b) => mapStoreys(all, () => b.old.storeys, b.path), cuts);
+  const whole = uses?.filter((u) => !u.block);
+  const floors = [...new Set(uses?.map((u) => u.floor))];
+  const kept = floors.reduce((all, floor) => from.reduce((n, b) => withUse(n, floor, useAt(uses, floor, b.old.path), b.path), all), whole ?? []);
+  return withSplit({ ...rest, ...(kept.length ? { uses: kept } : {}) }, split, false);
 }
 
 function withoutSplitting(s: Closed): Closed {
@@ -419,6 +440,11 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const split = action.cuts.reduce<Split>(addCut, splitOf(state));
       const { selectedBlock: _block, ...rest } = state;
       return { ...rest, split };
+    }
+    case 'autoSplit': {
+      if (!isEditable(state)) return state;
+      const next = recut(state, action.split);
+      return JSON.stringify(next.split) === JSON.stringify(state.split) ? state : next;
     }
     case 'selectBlock': {
       if (!isResting(state) || !isSplit(state.split)) return state;

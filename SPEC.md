@@ -168,6 +168,17 @@ Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
 9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground. Upper floors can step back: see Different floors.
 
+### Auto split (draft PR, not merged)
+Kelvin (26 Dec 2026): "can the blocks auto split to the most optimized sizes instead of me doing it manually?"
+1. A new apartment building is split into blocks by itself, just after it rises. Undo or Join all makes it one block again. "Auto", in the Split tool, does it again after a change, in place of the cuts there now.
+2. "Most optimized" is read as: the cuts that keep the most floor in homes when each block stands on its own, with a lift and no more stairs than its height calls for (one, or two once its top floor is more than 25 m up). Any block can then go up or down on its own.
+3. It cuts at inner corners first, then along each straight run, in steps of half a metre. With one stair, blocks mostly come out 10 to 30 m long, up to 40 m where they are shallow.
+4. A building that one stair already serves stays whole, as does one where no cut helps. Auto then says so.
+5. Apartments no longer run across a cut, whether Parti or the person made it, so every block holds whole apartments. Saved designs with cuts are laid out again this way, so their figures can change a little.
+6. Heights and uses stay where they were when Auto changes the cuts.
+7. How it works: `src/lib/sketch/autoSplit.ts` lays out plain rectangles with the same planner the apartments use and picks the best set of cuts. No AI, no network.
+8. Limits. Apartment buildings with near-square walls only. It sizes blocks at the tallest height, and does not run again by itself after a pull or a storey change. Each block is judged as if it had windows on all sides, but at equal heights the walls between blocks have none. Splitting can cost some apartment area: up to 3% of the floor on the shapes tried. Not tried on a real iPad.
+
 ### Several buildings on one lot (merged to main 26 Dec 2026, PR #24)
 Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buildings on one lot: copy, rotate and space them.
 1. "Copy" puts a copy in the nearest free spot on the lot, 9 m away, or 6 or 3 m when that is all there is room for. "Draw another" starts a new outline beside the ones already there. Each building keeps its own type, storeys, blocks, entrances, floor heights, step-backs, uses and apartment layout. They all move and turn with it: a step-back on one wall stays on that wall.

@@ -1,7 +1,7 @@
 import type { ExpressionSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import { MASS_LAYER } from './mass';
 
-const RISE_MS = 320;
+export const RISE_MS = 320;
 
 const running = new WeakMap<object, number>();
 
