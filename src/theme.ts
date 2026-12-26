@@ -1,5 +1,4 @@
 export const PARCEL_COLOURS = {
-  line: '#5b6b7a',
   hoverFill: '#e8590c',
   selectedFill: '#1c7ed6',
   selectedLine: '#0a3a6b',
@@ -164,4 +163,21 @@ export const SHADOW_COLOURS = {
 export const SHADOW_STYLE = {
   opacity: 0.38,
   lotLineWidth: 3,
+};
+
+/** The map before a lot is picked, and the one it fades to around the lot. */
+export type MapTheme = 'dark' | 'light';
+export const THEME_FADE_MS = 2400;
+export const BASEMAP_COLOURS = {
+  dark: { ground: '#15191E', area: '#191E24', green: '#18231E', water: '#0D2433', building: '#20262D', casing: '#101418', path: '#303944', minor: '#2B333D', major: '#3D4854', rail: '#333C46', boundary: '#4A5663', label: '#A3B0BD', waterLabel: '#6C93AD', halo: '#15191E' },
+  light: { ground: '#F4F5F6', area: '#EFF1F2', green: '#E9EFEA', water: '#DCE6EC', building: '#E6E9EC', casing: '#DDE1E5', path: '#DDE1E5', minor: '#FFFFFF', major: '#FFFFFF', rail: '#D3D8DD', boundary: '#C2C9D0', label: '#66727F', waterLabel: '#6F8DA0', halo: '#FFFFFF' },
+} as const satisfies Record<MapTheme, Record<string, string>>;
+export const PARCEL_LINE_COLOURS: Record<MapTheme, string> = { dark: '#4F5E6D', light: '#B4BDC6' };
+
+export const SURROUNDINGS_STYLE = {
+  colour: '#FFFFFF',
+  /** Buildings with no height on record. */
+  unknownColour: '#CFD6DD',
+  /** See-through enough to find the lot behind a tall neighbour. */
+  opacity: 0.5,
 };

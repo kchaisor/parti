@@ -5,17 +5,21 @@ import { ParcelStore, type LotsNear } from './lib/parcelStore';
 import { fetchParcelTile } from './lib/net/parcels';
 import { lookupPlanning, type PlanningCodes } from './lib/net/planning';
 import { lookupSite } from './lib/net/site';
+import { localProjector } from './lib/sketch/projection';
 import type { SiteLookup } from './lib/site';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
-import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers } from './map/layers';
+import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers, setParcelTheme } from './map/layers';
 import { addSiteLayers } from './map/siteLayers';
 import { attachParcelHover } from './map/hover';
 import { attachRhinoNav } from './map/rhinoNav';
-import { withoutExtrusions, withoutPoi } from './map/basemap';
+import { setBasemapTheme, themedStyle } from './map/basemap';
+import { THEME_FADE_MS, type MapTheme } from './theme';
 
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const MELBOURNE: [number, number] = [144.9786, -37.7977];
 const SELECT_PITCH = 60;
+/** How much ground to keep in view around a picked lot, so its neighbours show. */
+const SELECT_MARGIN_M = 30;
 const NEIGHBOUR_MARGIN_DEG = 0.0001;
 
 export type Lookup =
@@ -65,7 +69,6 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     if (!container.current) return;
     const map = new MapLibreMap({
       container: container.current,
-      style: BASEMAP_STYLE,
       center: MELBOURNE,
       zoom: 15,
       pitch: 0,
@@ -75,6 +78,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
         customAttribution: 'Contains Vicmap data © State of Victoria (CC BY 4.0)',
       },
     });
+    map.setStyle(BASEMAP_STYLE, { transformStyle: (_, style) => themedStyle(style, 'dark') });
     mapRef.current = map;
     const detachNav = attachRhinoNav(map);
     let detachHover: (() => void) | null = null;
@@ -192,6 +196,11 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       setSelection(null);
     };
 
+    const fadeTo = (theme: MapTheme, fadeMs: number) => {
+      setBasemapTheme(map, theme, fadeMs);
+      setParcelTheme(map, theme, fadeMs);
+    };
+
     const select = ({ pfi, geometry, at }: LotToOpen, atOnce = false) => {
       deselect();
       selectedPfi = pfi;
@@ -199,11 +208,12 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       selectedNeighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
       lastClick = at;
       map.setFeatureState({ source: PARCEL_SOURCE, id: pfi }, { selected: true });
+      fadeTo('light', atOnce ? 0 : THEME_FADE_MS);
       const [w, s, e, n] = geometryBounds(selectedGeometry);
       map.fitBounds(
         [
-          [w, s],
-          [e, n],
+          localProjector([w, s]).unproject([-SELECT_MARGIN_M, -SELECT_MARGIN_M]),
+          localProjector([e, n]).unproject([SELECT_MARGIN_M, SELECT_MARGIN_M]),
         ],
         {
           pitch: SELECT_PITCH,
@@ -220,8 +230,6 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     openRef.current = select;
 
     map.on('load', () => {
-      const kept = new Set(withoutPoi(withoutExtrusions(map.getStyle().layers)).map((l) => l.id));
-      for (const layer of map.getStyle().layers) if (!kept.has(layer.id)) map.removeLayer(layer.id);
       addParcelLayers(map);
       addSiteLayers(map);
       detachHover = attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
@@ -248,6 +256,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
 
     clearRef.current = () => {
       deselect();
+      fadeTo('dark', THEME_FADE_MS);
       map.easeTo({ pitch: 0, duration: 1200 });
     };
     retryRef.current = () => {

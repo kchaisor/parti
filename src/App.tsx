@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
 import { EntranceMarkers } from './EntranceMarkers';
 import { LayoutGrips } from './LayoutGrips';
@@ -18,6 +18,9 @@ import { SavedLotsView } from './SavedLotsView';
 import { useSavedDesigns } from './useSavedDesigns';
 import { SunCard } from './SunCard';
 import { useSun } from './useSun';
+import { SurroundingsCard } from './SurroundingsCard';
+import { useSurroundings } from './useSurroundings';
+import { THEME_FADE_MS } from './theme';
 import { useParcelMap } from './useParcelMap';
 import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 import type { AddressHit } from './lib/net/address';
@@ -37,6 +40,7 @@ export function App() {
     if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
   }, [mapRef, mapReady, geometry, site, siteShown]);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges);
+  const surroundings = useSurroundings(mapRef, mapReady, geometry);
   const [searched, setSearched] = useState<AddressHit | null>(null);
   const designs = useSavedDesigns(mapReady, selection, openLot, sketch.state, sketch.settled, sketch.dispatch, searched);
   const [comparing, setComparing] = useState(false);
@@ -70,7 +74,7 @@ export function App() {
   }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen, designs.options, designs.notice]);
 
   return (
-    <div className="app">
+    <div className="app" data-theme={selection ? 'light' : 'dark'} style={{ '--fade': `${THEME_FADE_MS}ms` } as CSSProperties}>
       <div ref={container} className="map" />
       <header className="topbar">
         <h1>Parti</h1>
@@ -171,7 +175,12 @@ export function App() {
           onClose={() => setComparing(false)}
         />
       )}
-      {sun && <SunCard sun={sun} />}
+      {selection && (
+        <div className="cards">
+          <SurroundingsCard surroundings={surroundings} incomplete={mapError !== null} />
+          {sun && <SunCard sun={sun} />}
+        </div>
+      )}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <LayoutGrips mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
