@@ -130,9 +130,26 @@ function joinParts<F extends { properties: object }>(parts: MassPart[], collect:
 export const massParts = (parts: MassPart[], heights: FloorHeights) => joinParts(parts, (p) => massCollection(p.rings, p.storeys, heights, p.from));
 export const massPlanParts = (parts: MassPart[], heights: FloorHeights) => joinParts(parts, (p) => massPlanCollection(p.rings, p.storeys, heights));
 
-export function setMassData(map: MapLibreMap, parts: MassPart[], heights: FloorHeights): void {
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(massParts(parts, heights));
-  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(massPlanParts(parts, heights));
+export interface MassBuilding {
+  parts: MassPart[];
+  heights: FloorHeights;
+  /** Drawn as its apartments when it has them. */
+  homes?: FloorPlan[] | null;
+  /** Stays at full height while a new building rises. */
+  still?: boolean;
+}
+
+/** Everything standing on the lot. Buildings made of apartments are cut off above `top` floors. */
+export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = Infinity): void {
+  const collect = (plain: (parts: MassPart[], heights: FloorHeights) => { features: { properties: object }[] }) => ({
+    type: 'FeatureCollection',
+    features: buildings.flatMap(({ parts, heights, homes, still }) => {
+      const { features } = homes ? apartmentCollection(homes, heights, top) : plain(parts, heights);
+      return still ? features.map((f) => ({ ...f, properties: { ...f.properties, still: true } })) : features;
+    }),
+  }) as Parameters<GeoJSONSource['setData']>[0];
+  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massParts));
+  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massPlanParts));
 }
 
 interface RoomFeature {
@@ -158,10 +175,4 @@ export function apartmentCollection(floors: FloorPlan[], heights: FloorHeights, 
     }
   }
   return { type: 'FeatureCollection', features };
-}
-
-export function setApartmentData(map: MapLibreMap, floors: FloorPlan[], heights: FloorHeights, top: number): void {
-  const data = apartmentCollection(floors, heights, top);
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(data);
-  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(data);
 }

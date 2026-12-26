@@ -214,7 +214,10 @@ const roofOf = (view: BlockView, storeys: number) => (view.flat ? 0 : topOf(view
 export const blockAt = (blocks: Block[], px: Px, view: BlockView): string | null => frontAt(blocks, px, view)?.path ?? null;
 
 /** The same, but the very block or tier. */
-export function frontAt<B extends Block>(blocks: B[], px: Px, view: BlockView): B | null {
+export const frontAt = <B extends Block>(blocks: B[], px: Px, view: BlockView): B | null => hitAt(blocks, px, view)?.block ?? null;
+
+/** The same, with how high above the ground the sight line meets it. */
+export function hitAt<B extends Block>(blocks: B[], px: Px, view: BlockView): { block: B; height: number } | null {
   let best: { block: B; height: number } | null = null;
   const foot = view.cam.atHeight(px, 0);
   if (!foot) return null;
@@ -239,7 +242,7 @@ export function frontAt<B extends Block>(blocks: B[], px: Px, view: BlockView): 
     // On one sight line, the higher point is the nearer one.
     if (height >= 0 && (!best || height > best.height)) best = { block: b, height };
   }
-  return best?.block ?? null;
+  return best;
 }
 
 const SNAP_ANGLE = Math.sin((12 * Math.PI) / 180);
@@ -298,8 +301,8 @@ export function cutsFromLine(blocks: Block[], from: Px, to: Px, view: BlockView)
   });
 }
 
-/** Where the cuts show on the roofs, leaving out stretches hidden behind a taller block. */
-export function visibleCuts(ring: Position[], split: Split, view: BlockView, blocks: Block[] = blocksOf(ring, split)): Px[][] {
+/** Where the cuts show on the roofs, leaving out stretches behind a taller block or anything else that hides that spot. */
+export function visibleCuts(ring: Position[], split: Split, view: BlockView, blocks: Block[] = blocksOf(ring, split), hides: (px: Px, heightM: number) => boolean = () => false): Px[][] {
   const { local, cuts } = localBlocks(ring, split);
   const rings = blocks.map((b) => b.ring.map(view.project));
   const SAMPLES = 24;
@@ -317,7 +320,7 @@ export function visibleCuts(ring: Position[], split: Split, view: BlockView, blo
       const storeys = Math.max(0, ...beside.map((i) => blocks[i].storeys));
       const px = view.cam.project([...m, roofOf(view, storeys)]);
       const seen = frontAt(blocks, px, view);
-      const shown = storeys > 0 && (seen === null || beside.some((i) => blocks[i] === seen));
+      const shown = storeys > 0 && (seen === null || beside.some((i) => blocks[i] === seen)) && !hides(px, roofOf(view, storeys));
       if (!shown || storeys !== level) {
         if (run.length > 1) lines.push(run);
         run = [];

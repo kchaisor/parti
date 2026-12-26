@@ -181,7 +181,7 @@ function towardCentroid(screen: Px[], from: Px): Px {
 }
 
 export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
-  const editable = state.kind === 'closed' && state.confirmed ? state : null;
+  const editable = state.kind === 'closed' && state.confirmed && !state.placing ? state : null;
   const screen = editable ? editable.ring.map((p) => map.project(p)) : null;
   const n = screen?.length ?? 0;
   const edge = editable?.selectedEdge;

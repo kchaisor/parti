@@ -6,7 +6,8 @@ import { blockName, storeyRange } from './lib/sketch/panelCopy';
 import { besideHome, locked, merged, unlocked } from './lib/sketch/places';
 import type { Apartments } from './useApartments';
 import { homeSize } from './lib/sketch/apartmentRules';
-import type { SketchState } from './lib/sketch/state';
+import { othersOf, type SketchState } from './lib/sketch/state';
+import type { PolygonGeometry } from './lib/geo';
 
 const GAP_PX = 36;
 const EDGE_PX = 12;
@@ -15,6 +16,7 @@ interface Props {
   mapRef: RefObject<MapLibreMap | null>;
   state: SketchState;
   blocks: Block[] | null;
+  parcel: PolygonGeometry | null;
   /** The apartments are drawn, so there is a layout to arrange. */
   canArrange: boolean;
   apartments: Apartments | null;
@@ -52,9 +54,9 @@ function HomeTools({ apartments: { plan, layout, pickedHome }, dispatch }: { apa
 }
 
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, blocks, canArrange, apartments, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apartments, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const building = state.kind === 'closed' && !state.pull ? state : null;
+  const building = state.kind === 'closed' && !state.pull && !state.drag ? state : null;
   const ring = building?.ring;
 
   useLayoutEffect(() => {
@@ -77,7 +79,7 @@ export function BuildingToolbar({ mapRef, state, blocks, canArrange, apartments,
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring, building?.splitting, building?.arranging, apartments?.pickedHome]);
+  }, [mapRef, ring, building?.splitting, building?.placing, building?.arranging, apartments?.pickedHome]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
@@ -116,6 +118,18 @@ export function BuildingToolbar({ mapRef, state, blocks, canArrange, apartments,
                 Done
               </button>
             </>
+          ) : building.placing ? (
+            <>
+              <span className="tool-note">Drag {othersOf(state).length ? 'a' : 'the'} building to move it, or the round handle to turn it</span>
+              {([15, -15] as const).map((byDeg) => (
+                <button key={byDeg} type="button" data-testid={byDeg > 0 ? 'turn-left' : 'turn-right'} aria-label={byDeg > 0 ? 'Turn 15 degrees left' : 'Turn 15 degrees right'} onClick={() => dispatch({ type: 'turnBuilding', byDeg, parcel })}>
+                  {byDeg > 0 ? '↺' : '↻'} 15°
+                </button>
+              ))}
+              <button type="button" className="ruled" data-testid="place-done" onClick={() => dispatch({ type: 'endPlacing' })}>
+                Done
+              </button>
+            </>
           ) : building.arranging && canArrange ? (
             <>
               {apartments?.pickedHome ? <HomeTools apartments={apartments} dispatch={dispatch} /> : <span className="tool-note">Drag a stair, lift or corridor. Tap an apartment to change it.</span>}
@@ -135,7 +149,10 @@ export function BuildingToolbar({ mapRef, state, blocks, canArrange, apartments,
               <button type="button" aria-label="Remove a storey" data-testid="storey-down" disabled={active.every((b) => b.storeys <= 1)} onClick={() => dispatch({ type: 'stepStoreys', by: -1 })}>
                 −
               </button>
-              <button type="button" className="ruled" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
+              <button type="button" className="ruled" data-testid="move" onClick={() => dispatch({ type: 'startPlacing' })}>
+                Move
+              </button>
+              <button type="button" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
                 Split
               </button>
               {canArrange && (

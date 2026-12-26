@@ -1,7 +1,7 @@
 import type { FilterSpecification, GeoJSONSource, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry, Position } from '../lib/geo';
 import { EDGE_LABEL_TEXT_PX, edgeLabels, placeEdgeLabels, visibleEdgeLabels, type ScreenProjector, type ScreenUnprojector } from '../lib/sketch/edgeLabels';
-import type { SketchState } from '../lib/sketch/state';
+import { othersOf, type SketchState } from '../lib/sketch/state';
 import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { MASS_LAYER } from './mass';
@@ -61,7 +61,7 @@ export function basemapTextFont(layers: readonly StyleLayerLike[]): string[] | n
 }
 
 export function sketchCollection(state: SketchState, cursor: Position | null, project?: ScreenProjector, unproject?: ScreenUnprojector, snap: SnapView | null = null, parcel: PolygonGeometry | null = null): SketchCollection {
-  const features: SketchFeature[] = [];
+  const features = othersOf(state).map(({ ring }): SketchFeature => ({ type: 'Feature', properties: { role: 'line', confirmed: true }, geometry: { type: 'LineString', coordinates: [...ring, ring[0]] } }));
   if (state.kind === 'closed') {
     if (!state.confirmed) features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...state.ring, state.ring[0]]] } });
     const outline: SketchFeature['geometry'] = { type: 'LineString', coordinates: [...state.ring, state.ring[0]] };

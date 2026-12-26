@@ -136,7 +136,7 @@ Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and th
 3. A loop drawn as a curve stays a curve, as short straight walls (about 10 to 24), and is never squared.
 4. Undo and Redo sit at the bottom of the map (Ctrl or Cmd + Z, with Shift to redo). They cover drawing, Redraw, pulls, storeys, floor height, trim and snap. A run of storey changes is one step. History is dropped on a new parcel and on reload.
 5. A small toolbar beside the building has storeys up and down, and Redraw. It hides during a pull.
-6. Limits. One building per lot. A small notch or a chamfer about the size of a hand-rounded corner is read as a plain corner. Editing a curve moves one short wall at a time.
+6. Limits. A small notch or a chamfer about the size of a hand-rounded corner is read as a plain corner. Editing a curve moves one short wall at a time.
 
 ### 3D sketch (merged to main 25 Dec 2026, PR #14, squash 64b4722; replaces Draft B2, the 3D box sketch)
 Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not just a plan sketch".
@@ -168,16 +168,27 @@ Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
 9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground. Upper floors can step back: see Different floors.
 
+### Several buildings on one lot (merged to main 26 Dec 2026, PR #24)
+Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buildings on one lot: copy, rotate and space them.
+1. "Copy" puts a copy in the nearest free spot on the lot, 9 m away, or 6 or 3 m when that is all there is room for. "Draw another" starts a new outline beside the ones already there. Each building keeps its own type, storeys, blocks, entrances, floor heights, step-backs, uses and apartment layout. They all move and turn with it: a step-back on one wall stays on that wall.
+2. "Move", in the toolbar beside the building, lets any building be dragged. The round handle turns it, in whole degrees, lining up with a boundary or another building when within 4 degrees. Two buttons turn it by 15 degrees.
+3. A dragged building stops at the boundary and at other buildings, and slides along them. A pulled wall also stops at the next building. One drawn outside the lot or over another building moves freely, so it can be brought back; the panel says when two overlap.
+4. The clear distance to the nearest building shows on the map while moving, and can be typed in the panel. With three or more in a row, "Space evenly" makes the gaps equal and leaves the two end buildings where they are.
+5. Tap a building, on the map or in the list, to work on it. The list shows each one's storeys and footprint, whether it misses a housing standard, and totals for footprint, GFA and apartments.
+6. Site coverage, Fit, the shadow and the tree and easement warnings count every building. For 4 to 6 storeys, Clause 57 asks for 9 m between buildings where a main window or balcony looks across, so a smaller gap says "Check by hand". The other codes give no figure, so there the 9 m copy distance is Parti's guess.
+7. How it is stored: the sketch state is still the building being worked on. The rest are `others`, and `slot` is its place among them. `buildingsOf` in `src/lib/sketch/state.ts` lists them all.
+8. Limits. One building is edited at a time. Each is checked at its own height, and the shadow is not drawn on the other buildings. Tested with a mouse and a simulated Pencil, not on a real iPad.
+
 ### Sun and shadow (merged to main 26 Dec 2026, PR #17)
 Kelvin (25 Dec 2026) picked this first from the design tools list (https://claude.ai/artifact/J2oTuRKcBEeeS2WLz5r4TW).
 1. "Sun and shadow", at the top right once there is a building, opens a card with 22 September or 21 June and a time slider from 7 am to 6 pm. The building's shadow is drawn on the ground and follows the slider, pulls, splits and storey changes.
 2. The card lists the lots the shadow falls on between 9 am and 3 pm, longest first: which side of the site, for how long, and the largest share of the lot shaded at once. Tapping a row outlines that lot.
 3. How it works: the sun's position is calculated, and the shadow is exact geometry for each block's height. The list samples every quarter hour. Lots come from parcels already loaded, with no network call. Lots stacked on the same land are counted once. If the shadow reaches ground whose lots have not loaded, the card says so.
 4. Both days are outside daylight saving, so times are Victorian standard time.
-5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Flat ground. This building only, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
+5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Flat ground. Only the buildings drawn in Parti, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
 
 ### Next iPad slices (proposed, not built)
-2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, several masses on a lot. 5. Draft C.
+2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs. 5. Draft C.
 
 ## Housing standards (merged to main 25 Dec 2026, PR #16, squash be91737)
 Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the best plan/volume size at least the minimum requirements ... we would use this as a standard in the app". Research, with sources: https://claude.ai/artifact/G3cfrtewnGuiF5vbN1RX7e
@@ -186,7 +197,7 @@ Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the
 3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
 4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
 5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
-6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. Which boundaries are streets comes from Site conditions, below. With Trim on, an outline over the boundary gets no setback check.
+6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height. Which boundaries are streets comes from Site conditions, below. With Trim on, an outline over the boundary gets no setback check.
 7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
 
 ### Fit to standard

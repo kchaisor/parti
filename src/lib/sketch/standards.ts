@@ -110,6 +110,9 @@ export const BOUNDARY_WALL = { withinM: 0.2, maxHeightM: 3.6, freeLengthM: 10, e
 export const STREET_MATCH_NEIGHBOUR_MAX_M = 6;
 export const MID_RISE_STREET = { frontM: 4.5, sideStreetM: 3 };
 
+/** Clause 57 only: between buildings on the lot where a main window or balcony looks across. */
+export const MID_RISE_BUILDING_GAP_M = 9;
+
 /** Smallest living rooms: studio or 1 bedroom, then 2 or more. Same in Clauses 55, 57 and 58. */
 export const LIVING_WIDTH = { oneBedM: 3.3, twoBedM: 3.6 };
 /** How deep a room with windows on one side can be. */

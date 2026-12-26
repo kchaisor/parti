@@ -4,12 +4,12 @@ import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { Footprint } from './lib/sketch/clip';
 import { fitToStandards, type FitPlan } from './lib/sketch/fitStandards';
 import { defaultSuggestions } from './lib/sketch/mass';
-import type { Measure } from './lib/sketch/measure';
-import { checkStandards, type StandardsResult } from './lib/sketch/standardChecks';
+import { measureSketch, type Measure } from './lib/sketch/measure';
+import { checkStandards, type CheckBlock, type OtherBuilding, type StandardsResult } from './lib/sketch/standardChecks';
 import type { SketchState } from './lib/sketch/state';
 import type { ParcelEdge } from './lib/sketch/streetEdge';
-import { heightsOf } from './lib/sketch/floors';
-import type { BuiltTier } from './useSketch';
+import { heightsOf, type FloorHeights } from './lib/sketch/floors';
+import type { BuiltTier, OtherOnSite } from './useOthers';
 
 export interface StandardsReport {
   result: StandardsResult;
@@ -17,16 +17,22 @@ export interface StandardsReport {
   fit: FitPlan | null;
 }
 
+const asOther = (o: OtherOnSite): OtherBuilding => ({ ring: o.building.ring, footprintM2: o.footprintM2 });
+
+const asBlocks = (tiers: BuiltTier[], heights: FloorHeights): CheckBlock[] => tiers.map((t) => ({ ring: t.ring, storeys: t.storeys, from: t.from, heights }));
+
 /** Checks the drawn building against the housing standards, live. Uses only what is already loaded. */
 export function useStandards(
   state: SketchState,
   measure: Measure | null,
   footprint: Footprint | null,
   tiers: BuiltTier[] | null,
+  others: OtherOnSite[],
   zones: string[] | null,
   parcel: PolygonGeometry | null,
   edges: ParcelEdge[],
 ): StandardsReport | null {
+  const around = useMemo(() => others.map(asOther), [others]);
   const result = useMemo(() => {
     if (!parcel || !measure || (state.kind !== 'closed' && state.kind !== 'drawing')) return null;
     const type = findBuildingType(state.buildingType);
@@ -40,21 +46,53 @@ export function useStandards(
       zones,
       parcel,
       edges,
-      blocks: closed && tiers ? tiers.map((t) => ({ ring: t.ring, storeys: t.storeys, from: t.from, heights: heightsOf(state) })) : [{ ring: outline, storeys, heights: floorHeightM }],
+      blocks: closed && tiers ? asBlocks(tiers, heightsOf(state)) : [{ ring: outline, storeys, heights: floorHeightM }],
       outline,
       footprintM2: closed && footprint?.kind === 'ok' ? footprint.areaM2 : null,
       within: measure.within,
+      others: around,
     });
-  }, [state, measure, footprint, tiers, zones, parcel, edges]);
+  }, [state, measure, footprint, tiers, zones, parcel, edges, around]);
 
-  const building = state.kind === 'closed' && state.confirmed && !state.pull ? state : null;
+  const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag ? state : null;
   const { ring, split, suggestions, buildingType, uses, steps } = building ?? {};
   const fit = useMemo(() => {
     const type = buildingType && findBuildingType(buildingType);
     if (!ring || !suggestions || !type || !parcel) return null;
     const { storeys, trim } = suggestions;
-    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, trim });
-  }, [ring, split, suggestions, uses, steps, buildingType, zones, parcel, edges]);
+    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, trim, others: around });
+  }, [ring, split, suggestions, uses, steps, buildingType, zones, parcel, edges, around]);
 
   return useMemo(() => (result ? { result, fit } : null), [result, fit]);
+}
+
+/** Which of the other buildings miss a figure, by their place on the lot, so a problem out of view is not missed. */
+export function useMisses(
+  others: OtherOnSite[],
+  /** The building being worked on, once it is drawn. */
+  current: OtherBuilding | null,
+  zones: string[] | null,
+  parcel: PolygonGeometry | null,
+  edges: ParcelEdge[],
+): ReadonlySet<number> {
+  return useMemo(() => {
+    const missing = others.filter((o) => {
+      const kind = findBuildingType(o.building.buildingType)?.kind;
+      if (!parcel || !kind) return false;
+      const { ring } = o.building;
+      const result = checkStandards({
+        kind,
+        zones,
+        parcel,
+        edges,
+        blocks: asBlocks(o.tiers, heightsOf(o.building)),
+        outline: ring,
+        footprintM2: o.footprintM2,
+        within: !!measureSketch(ring, true, parcel)?.within,
+        others: [...others.filter((p) => p !== o).map(asOther), ...(current ? [current] : [])],
+      });
+      return result.state !== 'no-zone' && result.checks.some((c) => c.status === 'over');
+    });
+    return new Set(missing.map((o) => o.index));
+  }, [others, current, zones, parcel, edges]);
 }

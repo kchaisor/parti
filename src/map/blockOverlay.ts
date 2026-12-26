@@ -1,7 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { blockAt, cutsFromLine, frontAt, visibleCuts, type BlockView, type NewCut } from '../lib/sketch/blocks';
+import { blockAt, cutsFromLine, frontAt, hitAt, visibleCuts, type BlockView, type NewCut } from '../lib/sketch/blocks';
 import { heightsOf, topOf } from '../lib/sketch/floors';
-import { tiersIn, type Closed, type SketchState } from '../lib/sketch/state';
+import { buildingsOf, othersOf, tiersIn, type Building, type Closed, type Form, type SketchState } from '../lib/sketch/state';
 import type { Tier } from '../lib/sketch/stepBacks';
 import type { Position } from '../lib/geo';
 import { insideRing } from '../lib/sketch/clip';
@@ -19,18 +19,44 @@ interface Px {
 
 const overlays = new WeakMap<MapLibreMap, { svg: SVGSVGElement; cuts: SVGPathElement; preview: SVGPathElement; drawn: SVGPathElement }>();
 
-export function blockView(map: MapLibreMap, s: Closed): BlockView | null {
+export function blockView(map: MapLibreMap, s: Form): BlockView | null {
   const view = mapCamera(map);
   return view && { cam: view.cam, ...view.local, heights: heightsOf(s), flat: isPlanPitch(map.getPitch()) };
 }
 
 /** The building as shown, cut off above `top` floors. */
-export const shownTiers = (s: Closed, top = Infinity): Tier[] => tiersIn(s).flatMap((t) => (t.from <= top ? [{ ...t, storeys: Math.min(t.storeys, top) }] : []));
+export const shownTiers = (s: Form, top = Infinity): Tier[] => tiersIn(s).flatMap((t) => (t.from <= top ? [{ ...t, storeys: Math.min(t.storeys, top) }] : []));
 
 /** The block at this pixel, or null off the building. */
 export function pickBlock(map: MapLibreMap, s: Closed, at: Px, top?: number): string | null {
   const view = blockView(map, s);
   return view && blockAt(shownTiers(s, top), at, view);
+}
+
+/** How high above the ground each building is met at a pixel, or -1 where it isn't. */
+function heightsAt(map: MapLibreMap, buildings: Form[], top?: number): (px: Px) => number[] {
+  const shown = buildings.flatMap((b) => {
+    const view = blockView(map, b);
+    return view ? [{ view, blocks: shownTiers(b, top) }] : [];
+  });
+  return (px) => shown.map(({ view, blocks }) => hitAt(blocks, px, view)?.height ?? -1);
+}
+
+/** The building seen at this pixel, by its place in buildingsOf, or null on open ground. */
+export function pickBuilding(map: MapLibreMap, s: SketchState, at: Px, top?: number): number | null {
+  // On one sight line, the higher point is the nearer one.
+  const heights = heightsAt(map, buildingsOf(s), top)(at);
+  const nearest = Math.max(-1, ...heights);
+  return nearest < 0 ? null : heights.indexOf(nearest);
+}
+
+const NEARER_M = 0.05;
+
+/** Tells whether one of these buildings stands in front of a spot at this height, drawn at this pixel. */
+export function hiddenBy(map: MapLibreMap, buildings: Form[], top?: number): (px: Px, heightM: number) => boolean {
+  if (!buildings.length) return () => false;
+  const heights = heightsAt(map, buildings, top);
+  return (px, heightM) => heights(px).some((h) => h > heightM + NEARER_M);
 }
 
 /** The cuts a line drawn between two pixels would make. */
@@ -75,7 +101,7 @@ export function syncBlockCuts(map: MapLibreMap, s: SketchState, hidden = false):
     overlays.get(map)?.cuts.setAttribute('d', '');
     return;
   }
-  overlayFor(map).cuts.setAttribute('d', pathOf(visibleCuts(s.ring, s.split, view, tiersIn(s))));
+  overlayFor(map).cuts.setAttribute('d', pathOf(visibleCuts(s.ring, s.split, view, tiersIn(s), hiddenBy(map, othersOf(s)))));
 }
 
 /** While a cut is being drawn: the drawn line, and the cuts it would make. */
@@ -101,18 +127,18 @@ export function removeBlockOverlay(map: MapLibreMap): void {
   overlays.delete(map);
 }
 
-/** Whether the building stands in front of this spot on the ground outside it. */
-export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBlock(map, s, at, top) !== null;
+/** Whether a building stands in front of this spot on the ground outside it. */
+export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBuilding(map, s, at, top) !== null;
 
 export interface RoofPoint {
   px: Px;
   height: number;
-  /** A taller block stands in front. */
+  /** A taller block or another building stands in front. */
   behind: boolean;
 }
 
 /** Where a point on the plan is drawn, on top of the highest floor over it. */
-export function roofPoint(map: MapLibreMap, s: Closed, at: Position, top?: number): RoofPoint | null {
+export function roofPoint(map: MapLibreMap, s: Form & { others?: Building[] }, at: Position, top?: number): RoofPoint | null {
   const view = blockView(map, s);
   if (!view) return null;
   const tiers = shownTiers(s, top);
@@ -121,7 +147,7 @@ export function roofPoint(map: MapLibreMap, s: Closed, at: Position, top?: numbe
   const height = view.flat ? 0 : topOf(view.heights, own.storeys);
   const px = view.cam.project([...p, height]);
   const front = frontAt(tiers, px, view);
-  return { px, height, behind: front !== null && front !== own };
+  return { px, height, behind: (front !== null && front !== own) || hiddenBy(map, s.others ?? [], top)(px, height) };
 }
 
 /** The point on the plan drawn at this pixel, at this height. */

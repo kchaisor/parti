@@ -4,7 +4,8 @@ import { EntranceMarkers } from './EntranceMarkers';
 import { LayoutGrips } from './LayoutGrips';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
-import { useStandards } from './useStandards';
+import { BuildingsView } from './BuildingsView';
+import { useMisses, useStandards } from './useStandards';
 import { SiteView } from './SiteView';
 import { setSiteData } from './map/siteLayers';
 import { parcelEdges, type ParcelEdge } from './lib/sketch/streetEdge';
@@ -31,9 +32,15 @@ export function App() {
     if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
   }, [mapRef, mapReady, geometry, site, siteShown]);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges);
-  const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, geometry, lotsNear, tileStatus);
+  const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, sketch.others, geometry, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
-  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, zones, geometry, edges);
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.others, zones, geometry, edges);
+  const current = useMemo(
+    () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),
+    [sketch.state, sketch.footprint],
+  );
+  const misses = useMisses(sketch.others, current, zones, geometry, edges);
+  const outlines = useMemo(() => [...(current ? [current.ring] : []), ...sketch.others.map((o) => o.building.ring)], [current, sketch.others]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -106,7 +113,7 @@ export function App() {
               parcel={selection.geometry}
               edges={edges}
               zones={zones}
-              building={sketch.state.kind === 'closed' ? sketch.state.ring : null}
+              buildings={outlines}
               notesOpen={!notesCollapsed(sketch.state, notesOpen)}
               shown={siteShown}
               onShown={setSiteShown}
@@ -123,6 +130,7 @@ export function App() {
               streetDeg={sketch.streetDeg}
               apartments={sketch.apartments}
               standards={standards}
+              site={<BuildingsView state={sketch.state} blocks={sketch.blocks} tiers={sketch.tiers} footprint={sketch.footprint} others={sketch.others} apartments={sketch.apartments} misses={misses} parcel={selection.geometry} dispatch={sketch.dispatch} />}
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
@@ -148,7 +156,7 @@ export function App() {
       {sun && <SunCard sun={sun} />}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <LayoutGrips mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} apartments={sketch.apartments} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address, Planning, Transport, Vegetation and Elevation data © State of Victoria, licensed CC BY 4.0. Basemap ©

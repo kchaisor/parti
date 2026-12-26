@@ -10,8 +10,8 @@ interface Props {
   parcel: PolygonGeometry;
   edges: ParcelEdge[];
   zones: string[] | null;
-  /** The building's outline once it is drawn. */
-  building: Position[] | null;
+  /** The outline of each building on the lot, once drawn. */
+  buildings: Position[][];
   notesOpen: boolean;
   shown: boolean;
   onShown: (on: boolean) => void;
@@ -29,7 +29,7 @@ function slopeText(slope: Slope): string {
 }
 
 /** What is already on the lot: the roads beside it, trees, easements and slope. */
-export function SiteView({ site, parcel, edges, zones, building, notesOpen, shown, onShown, onRetry }: Props) {
+export function SiteView({ site, parcel, edges, zones, buildings, notesOpen, shown, onShown, onRetry }: Props) {
   const data = site.state === 'done' ? site.data : null;
   const facts = useMemo(
     () =>
@@ -46,10 +46,10 @@ export function SiteView({ site, parcel, edges, zones, building, notesOpen, show
   const roadsFailed = data.roads.state === 'failed' || data.reserves.state === 'failed';
   const large = facts.trees.filter(isCanopyTree).length;
   const failure = [data.roads, data.reserves, data.addresses, data.trees, data.easements, data.contours].find((l) => l.state === 'failed');
-  const under = building ? treesUnder(building, facts.trees) : [];
+  const under = facts.trees.filter((t) => buildings.some((ring) => treesUnder(ring, [t]).length));
   const largeUnder = under.filter(isCanopyTree).length;
   const permitZone = !!zones?.some((z) => isResidential(baseZone(z)));
-  const onEasement = !!building && buildingOnEasement(building, facts.easements);
+  const onEasement = buildings.some((ring) => buildingOnEasement(ring, facts.easements));
   const steep = facts.slope.kind === 'falls' && facts.slope.slopeDeg > SLOPING_DEG;
   const years = [...new Set(facts.trees.flatMap((t) => t.year ?? []))].sort();
 
@@ -71,10 +71,10 @@ export function SiteView({ site, parcel, edges, zones, building, notesOpen, show
         <dt>Slope</dt>
         <dd data-testid="site-slope">{data.contours.state === 'failed' ? FAILED : slopeText(facts.slope)}</dd>
       </dl>
-      {onEasement && <p className="warn" data-testid="site-on-easement">The building sits over a mapped easement. Building there usually needs consent.</p>}
+      {onEasement && <p className="warn" data-testid="site-on-easement">{buildings.length > 1 ? 'A' : 'The'} building sits over a mapped easement. Building there usually needs consent.</p>}
       {under.length > 0 && (
         <p className="warn" data-testid="site-under">
-          The building stands on {under.length} mapped {under.length === 1 ? 'tree' : 'trees'}.
+          {buildings.length > 1 ? 'The buildings stand' : 'The building stands'} on {under.length} mapped {under.length === 1 ? 'tree' : 'trees'}.
           {largeUnder > 0 && permitZone && (
             <>
               {' '}

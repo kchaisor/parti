@@ -11,7 +11,7 @@ import type { Closed, SketchAction } from './lib/sketch/state';
 import { MAX_STEP_M, MIN_STEP_M, levelsOf, validStep, type StepBack } from './lib/sketch/stepBacks';
 import { HOME_COLOURS, PREMISES_COLOURS } from './theme';
 import type { Apartments } from './useApartments';
-import type { BuiltBlock, BuiltTier } from './useSketch';
+import type { BuiltBlock, BuiltTier } from './useOthers';
 
 /** Guess. */
 const DEFAULT_STEP_M = 3;

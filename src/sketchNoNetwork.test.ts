@@ -31,6 +31,9 @@ const sketchFiles = [
   join(SRC, 'SunCard.tsx'),
   join(SRC, 'StandardsView.tsx'),
   join(SRC, 'useStandards.ts'),
+  join(SRC, 'useOthers.ts'),
+  join(SRC, 'BuildingsView.tsx'),
+  join(SRC, 'map', 'placeOverlay.ts'),
   join(SRC, 'SiteView.tsx'),
   join(SRC, 'map', 'siteLayers.ts'),
 ];

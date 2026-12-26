@@ -27,7 +27,7 @@ interface Drag {
 export function EntranceMarkers({ mapRef, state, apartments, dispatch }: Props) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const building = state.kind === 'closed' && !state.pull && !state.splitting && !state.arranging ? state : null;
+  const building = state.kind === 'closed' && !state.pull && !state.splitting && !state.arranging && !state.placing ? state : null;
   const plan = building && apartments?.shown && apartments.plan.kind === 'ok' ? apartments.plan : null;
   const entrances = plan && apartments ? apartments.entrances : [];
   const at = entrances.map((e, i) => (drag?.index === i && drag.to) || e);
