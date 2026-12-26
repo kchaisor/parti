@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parcelRect } from './sketch/testGeo';
-import { aroundLot, buildingKey, type MappedBuilding } from './surroundings';
+import { lotAreaM2, sharedM2 } from './sketch/shadow';
+import { aroundLot, buildingKey, separateBuildings, type MappedBuilding } from './surroundings';
 
 /** A 20 by 40 m lot. */
 const LOT = parcelRect(0, 0, 20, 40);
@@ -23,9 +24,16 @@ describe('aroundLot', () => {
     expect(place(house(19, 0, 30, 20))?.properties.away).toBe(0);
   });
 
-  it('leaves out what stands on the lot, including a building that covers much of it', () => {
+  it('leaves out what stands on the lot, even when its outline strays over the boundary', () => {
     expect(place(house(5, 5, 15, 15))).toBeNull();
-    expect(place(house(-100, 0, 100, 40))).toBeNull();
+    expect(place(house(-1, 5, 15, 15))).toBeNull();
+  });
+
+  it('cuts only the lot out of a row that runs across it', () => {
+    const row = place(house(-100, 10, 100, 30))!;
+    expect(row.properties.away).toBe(0);
+    expect(lotAreaM2(row.geometry)).toBeCloseTo(180 * 20, -1);
+    expect(sharedM2(row.geometry, LOT)).toBeLessThan(0.1);
   });
 
   it('leaves out what is past the largest radius', () => {
@@ -40,9 +48,11 @@ describe('aroundLot', () => {
     expect(p({})).toMatchObject({ height: 5, known: false });
   });
 
-  it('reads buildings of several parts', () => {
+  it('takes apart buildings the tiles gathered into one shape', () => {
     const parts = [parcelRect(100, 0, 110, 10), parcelRect(26, 0, 40, 10)].map((g) => g.coordinates as number[][][]);
-    expect(place({ geometry: { type: 'MultiPolygon', coordinates: parts }, properties: {} })?.properties.away).toBeCloseTo(6, 1);
+    const apart = separateBuildings({ geometry: { type: 'MultiPolygon', coordinates: parts }, properties: { render_height: 9 } }).map(place);
+    expect(apart.map((b) => Math.round(b!.properties.away))).toEqual([80, 6]);
+    expect(apart.every((b) => b!.properties.height === 9)).toBe(true);
   });
 });
 

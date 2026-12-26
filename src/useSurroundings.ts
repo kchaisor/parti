@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
-import { MAX_RADIUS_M, USUAL_RADIUS_M, aroundLot, buildingKey, type MappedBuilding, type NearBuilding } from './lib/surroundings';
+import { MAX_RADIUS_M, USUAL_RADIUS_M, aroundLot, buildingKey, separateBuildings, type NearBuilding } from './lib/surroundings';
 import { buildingSource } from './map/basemap';
 import { addSurroundingsLayer, fadeSurroundings, setSurroundings } from './map/surroundings';
 import { THEME_FADE_MS } from './theme';
@@ -55,9 +55,10 @@ export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady:
       const before = seen.size;
       for (const f of map.querySourceFeatures(source, { sourceLayer: 'building', filter: ['!', ['has', 'hide_3d']] })) {
         if (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon') continue;
-        const building: MappedBuilding = { geometry: f.geometry, properties: f.properties };
-        const key = buildingKey(building);
-        if (!seen.has(key)) seen.set(key, place(building));
+        for (const building of separateBuildings({ geometry: f.geometry, properties: f.properties })) {
+          const key = buildingKey(building);
+          if (!seen.has(key)) seen.set(key, place(building));
+        }
       }
       if (seen.size !== before || !before) setFound({ lot, buildings: [...seen.values()].filter((b) => b !== null) });
     };

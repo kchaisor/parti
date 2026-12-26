@@ -1,12 +1,16 @@
 import { geometryBounds, type Bounds, type PolygonGeometry, type Position } from './geo';
 import { localProjector, type Metres } from './sketch/projection';
-import { lotAreaM2, sharedM2 } from './sketch/shadow';
+import { lotAreaM2, outsideOf, sharedM2 } from './sketch/shadow';
 
 export const MAX_RADIUS_M = 500;
 export const RADIUS_STEP_M = 10;
 export const USUAL_RADIUS_M = 150;
 /** What the basemap gives a building when OpenStreetMap has no height or storeys for it. */
 export const STAND_IN_HEIGHT_M = 5;
+
+/** Less of a building than this past the lot's edge is taken as a mapping error, not as a neighbour. */
+const LEAST_LEFT_M2 = 20;
+const LEAST_LEFT_SHARE = 0.15;
 
 /** A building as the basemap tiles hold it. */
 export interface MappedBuilding {
@@ -37,8 +41,8 @@ const fromTo = (points: Metres[][], rings: Metres[][]) => {
 const gapBetween = (a: Bounds, b: Bounds): Metres => [Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3])];
 
 /**
- * Places buildings around one lot. The answer is null for one that is out of reach, or that stands on the lot itself:
- * half of it or more, or enough to cover a quarter of the lot. Those make way for the design.
+ * Places buildings around one lot. The answer is null for one that is out of reach or stands on the lot itself, which
+ * makes way for the design. The tiles join buildings that touch, so a row that runs across the lot loses only that part.
  */
 export function aroundLot(lot: PolygonGeometry): (building: MappedBuilding) => NearBuilding | null {
   const bounds = geometryBounds(lot);
@@ -46,23 +50,29 @@ export function aroundLot(lot: PolygonGeometry): (building: MappedBuilding) => N
   const { project } = localProjector(middle);
   const inMetres = (g: PolygonGeometry) => ringsOf(g).map((ring) => ring.map((c) => project([c[0], c[1]])));
   const lotRings = inMetres(lot);
-  const lotM2 = lotAreaM2(lot);
   return ({ geometry, properties: p }) => {
     const [dx, dy] = gapBetween(bounds, geometryBounds(geometry));
     const [x, y] = project([middle[0] + dx, middle[1] + dy]);
     if (Math.hypot(x, y) > MAX_RADIUS_M) return null;
     const shared = dx || dy ? 0 : sharedM2(lot, geometry);
-    if (shared > 0 && shared >= Math.min(lotAreaM2(geometry) / 2, lotM2 / 4)) return null;
+    const wholeM2 = shared > 0 ? lotAreaM2(geometry) : 0;
+    if (shared > 0 && wholeM2 - shared < Math.max(LEAST_LEFT_M2, wholeM2 * LEAST_LEFT_SHARE)) return null;
     const rings = inMetres(geometry);
     const away = shared > 0 ? 0 : Math.min(fromTo(rings, lotRings), fromTo(lotRings, rings));
     if (away > MAX_RADIUS_M) return null;
     const mapped = typeof p.render_height === 'number' ? p.render_height : STAND_IN_HEIGHT_M;
     return {
       type: 'Feature',
-      geometry,
+      geometry: shared > 0 ? { type: 'MultiPolygon', coordinates: outsideOf(geometry, lot).map((ring) => [[...ring, ring[0]]]) } : geometry,
       properties: { base: typeof p.render_min_height === 'number' ? p.render_min_height : 0, height: mapped, known: mapped !== STAND_IN_HEIGHT_M, away },
     };
   };
+}
+
+/** The tiles also gather buildings of one height into a single shape, however far apart they stand. */
+export function separateBuildings({ geometry, properties }: MappedBuilding): MappedBuilding[] {
+  if (geometry.type === 'Polygon') return [{ geometry, properties }];
+  return (geometry.coordinates as number[][][][]).map((coordinates) => ({ geometry: { type: 'Polygon', coordinates }, properties }));
 }
 
 /** The same building comes back each time the tiles are read. */
