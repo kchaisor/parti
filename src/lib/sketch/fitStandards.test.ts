@@ -15,7 +15,7 @@ const parcel = parcelRect(0, 0, 20, 40);
 const box = (x0: number, y0: number, x1: number, y1: number): Metres[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const lotOf = (kind: FitLot['kind'], zone: string, over: Partial<FitLot> = {}, neighbours: PolygonGeometry[] = [...sides, rear]): FitLot => {
   const p = over.parcel ?? parcel;
-  return { kind, zones: [zone], parcel: p, edges: parcelEdges(p, neighbours), floorHeightM: 3, trim: false, ...over };
+  return { kind, zones: [zone], parcel: p, edges: parcelEdges(p, neighbours), heights: 3, trim: false, ...over };
 };
 const form = (ring: Metres[], storeys: number): FittedForm => ({ ring: ringAt(ring), storeys });
 const metres = (f: FittedForm) => f.ring.map(localProjector(ORIGIN).project);

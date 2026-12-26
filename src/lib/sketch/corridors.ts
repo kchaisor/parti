@@ -19,6 +19,8 @@ export interface Corridor {
   c0: number;
   c1: number;
   wing: Rect;
+  /** The person placed it. */
+  chosen: boolean;
 }
 
 export const EPS = 1e-6;
@@ -91,14 +93,38 @@ function wingsOf(plate: FloorPlate, level: number, guide: Corridor[]): Wing[] {
   }
 }
 
+/** The nearest line a corridor can take: along either side, or with a full row of homes on both. */
+export function snapCorridor(lo: number, hi: number, c: number): number {
+  const spots = [lo, hi - CORRIDOR_M];
+  if (hi - lo >= DOUBLE_LOADED_M - EPS) spots.push(Math.max(lo + MIN_HOME_DEPTH_M, Math.min(hi - CORRIDOR_M - MIN_HOME_DEPTH_M, c)));
+  return spots.reduce((best, s) => (Math.abs(s - c) < Math.abs(best - c) ? s : best));
+}
+
+/** The wing a point on a corridor speaks for: the one it is nearest the middle of. */
+function wingAt(wings: Wing[], p: Metres): number {
+  let best = -1;
+  let off = Infinity;
+  wings.forEach(({ rect, axis }, i) => {
+    if (p[0] < rect.x0 - 0.1 || p[0] > rect.x1 + 0.1 || p[1] < rect.y0 - 0.1 || p[1] > rect.y1 + 0.1) return;
+    const [a0, a1] = alongOf(axis, rect);
+    const d = Math.abs(p[axis] - (a0 + a1) / 2) / (a1 - a0);
+    if (d < off) [best, off] = [i, d];
+  });
+  return best;
+}
+
 /** Where the corridor sits across a wing: down the middle, or along one side when only one row of homes fits. */
-function placeAcross(plate: FloorPlate, { rect, axis }: Wing, others: Wing[], pinned: Corridor[]): [number, number] {
+function placeAcross(plate: FloorPlate, { rect, axis }: Wing, others: Wing[], pinned: Corridor[], wanted: Metres | undefined): [number, number] {
   const [lo, hi] = acrossOf(axis, rect);
   const [from, to] = alongOf(axis, rect);
   const above = pinned.find(
     (k) => k.axis === axis && k.c0 >= lo - EPS && k.c1 <= hi + EPS && Math.min(k.a1, to) - Math.max(k.a0, from) > 1 && Math.max(k.c0 - lo, hi - k.c1) >= MIN_HOME_DEPTH_M - EPS,
   );
   if (above) return [above.c0, above.c1];
+  if (wanted) {
+    const c0 = snapCorridor(lo, hi, wanted[1 - axis] - CORRIDOR_M / 2);
+    return [c0, c0 + CORRIDOR_M];
+  }
   if (hi - lo >= DOUBLE_LOADED_M - EPS) return [(lo + hi - CORRIDOR_M) / 2, (lo + hi + CORRIDOR_M) / 2];
   // The corridor takes the side with least to look at: against more building, or else the side away from the sun.
   const { xs, ys, storeys } = plate;
@@ -116,14 +142,16 @@ function placeAcross(plate: FloorPlate, { rect, axis }: Wing, others: Wing[], pi
 
 /**
  * The corridors of one floor. `guide` settles which way a squarish wing runs, and `pinned` holds the corridors of the
- * floors above, which this one lines up with so the stairs and lifts run straight down.
+ * floors above, which this one lines up with so the stairs and lifts run straight down. `wanted` are points on corridors
+ * the person has placed.
  */
-export function corridorsOf(plate: FloorPlate, level: number, guide: Corridor[] = [], pinned: Corridor[] = []): Corridor[] {
+export function corridorsOf(plate: FloorPlate, level: number, guide: Corridor[] = [], pinned: Corridor[] = [], wanted: Metres[] = []): Corridor[] {
   const wings = wingsOf(plate, level, guide);
-  const all = wings.map((w): Corridor => {
-    const [c0, c1] = placeAcross(plate, w, wings.filter((o) => o !== w), pinned);
+  const spoken = wanted.map((p) => wingAt(wings, p));
+  const all = wings.map((w, i): Corridor => {
+    const [c0, c1] = placeAcross(plate, w, wings.filter((o) => o !== w), pinned, wanted[spoken.lastIndexOf(i)]);
     const [a0, a1] = alongOf(w.axis, w.rect);
-    return { axis: w.axis, a0, a1, c0, c1, wing: w.rect };
+    return { axis: w.axis, a0, a1, c0, c1, wing: w.rect, chosen: spoken.includes(i) };
   });
   // A corridor that ends inside another wing stops where the two meet. The earlier one takes the crossing.
   return all.map((k, i) => {

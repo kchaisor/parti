@@ -71,6 +71,7 @@ export const HOME_COLOURS = {
 } as const;
 export const PREMISES_COLOURS = {
   shop: ['#BFA0A8', '#B3939C'],
+  office: ['#A9B4DC', '#9AA6D2'],
   town2: ['#CDAE86', '#C1A178'],
   town3: ['#B99872', '#AD8C66'],
 } as const;

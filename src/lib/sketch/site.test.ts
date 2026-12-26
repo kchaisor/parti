@@ -94,7 +94,7 @@ describe('street boundaries from real roads', () => {
     const between = [parcelRect(-15, 0, 0, 40), parcelRect(15, 0, 30, 40)];
     const ring = ringAt([[4.5, 6], [10.5, 6], [10.5, 38], [4.5, 38]]);
     const run = (s: SiteData | null) => {
-      const r = checkStandards({ kind: 'apartments', zones: ['HCTZ1'], parcel: lot, edges: parcelEdges(lot, between, s), blocks: [{ ring, storeys: 4, floorHeightM: 3 }], outline: ring, footprintM2: 192, within: true });
+      const r = checkStandards({ kind: 'apartments', zones: ['HCTZ1'], parcel: lot, edges: parcelEdges(lot, between, s), blocks: [{ ring, storeys: 4, heights: 3 }], outline: ring, footprintM2: 192, within: true });
       return r.state === 'checked' ? Object.fromEntries(r.checks.map((c) => [c.id, c.status])) : {};
     };
     expect(run(null)).toMatchObject({ street: 'over', sides: 'meets' });

@@ -9,6 +9,8 @@ export interface Design {
   future: SketchState[];
   /** The action behind the newest history step, so typing or stepping one number is one undo. */
   lastEdit: SketchAction['type'] | null;
+  /** The floor it changed, when it was about one floor. */
+  lastFloor?: number;
 }
 
 export type DesignAction = SketchAction | { type: 'undo' } | { type: 'redo' };
@@ -16,7 +18,9 @@ export type DesignAction = SketchAction | { type: 'undo' } | { type: 'redo' };
 export const initialDesign: Design = { sketch: initialSketch, settled: initialSketch, past: [], future: [], lastEdit: null };
 
 export const MAX_UNDO_STEPS = 100;
-const MERGED_EDITS: ReadonlySet<SketchAction['type']> = new Set(['setStoreys', 'stepStoreys', 'setFloorHeight']);
+const MERGED_EDITS: ReadonlySet<SketchAction['type']> = new Set(['setStoreys', 'stepStoreys', 'setFloorHeight', 'setOwnHeight', 'setMix']);
+
+const floorOf = (a: SketchAction) => (a.type === 'setOwnHeight' ? a.floor : undefined);
 
 const isBusy = (s: SketchState) => s.kind === 'drawing' || (s.kind === 'closed' && !!s.pull);
 
@@ -26,14 +30,14 @@ export const canUndo = (d: Design) => (inkOf(d.sketch)?.strokes.length ?? 0) > 0
 export const canRedo = (d: Design) => (inkOf(d.sketch)?.undone.length ?? 0) > 0 || (d.future.length > 0 && (!isBusy(d.sketch) || !!inkOf(d.sketch)));
 
 function sameDesign(a: SketchState, b: SketchState): boolean {
-  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.entrances === b.entrances && a.groundUse === b.groundUse && a.buildingType === b.buildingType;
+  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.entrances === b.entrances && a.uses === b.uses && a.steps === b.steps && a.layout === b.layout && a.buildingType === b.buildingType;
   return a.kind === b.kind;
 }
 
 /** What to keep of a state in history: the design, not the selection or an open picker. */
 function forHistory(s: SketchState): SketchState {
   if (s.kind === 'closed') {
-    const { selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, ...rest } = s;
+    const { selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, arranging: _arranging, ...rest } = s;
     return rest;
   }
   if (s.kind === 'idle') return { kind: 'idle', buildingType: s.buildingType, mode: s.mode };
@@ -42,9 +46,9 @@ function forHistory(s: SketchState): SketchState {
 
 const restore = (sketch: SketchState, past: SketchState[], future: SketchState[]): Design => ({ sketch, settled: sketch, past, future, lastEdit: null });
 
-/** Undoing a cut leaves the split tool on, ready for another line. */
-const keepSplitting = (d: Design, s: SketchState): SketchState =>
-  d.sketch.kind === 'closed' && d.sketch.splitting && s.kind === 'closed' ? { ...s, splitting: true } : s;
+/** Undoing a cut or a move leaves the tool on, ready for another. */
+const keepTool = (d: Design, s: SketchState): SketchState =>
+  d.sketch.kind === 'closed' && s.kind === 'closed' ? { ...s, ...(d.sketch.splitting ? { splitting: true } : d.sketch.arranging ? { arranging: true } : {}) } : s;
 
 function step(sketch: SketchState, action: SketchAction): SketchState {
   const next = sketchReducer(sketch, action);
@@ -60,12 +64,12 @@ export function designReducer(d: Design, action: DesignAction): Design {
     if (!canUndo(d)) return d;
     // In a 3D sketch, undo takes strokes back one at a time first.
     if (inkOf(d.sketch)?.strokes.length) return { ...d, sketch: step(d.sketch, { type: 'undoStroke' }) };
-    return restore(keepSplitting(d, d.past[d.past.length - 1]), d.past.slice(0, -1), [forHistory(d.settled), ...d.future]);
+    return restore(keepTool(d, d.past[d.past.length - 1]), d.past.slice(0, -1), [forHistory(d.settled), ...d.future]);
   }
   if (action.type === 'redo') {
     if (!canRedo(d)) return d;
     if (inkOf(d.sketch)?.undone.length) return { ...d, sketch: step(d.sketch, { type: 'redoStroke' }) };
-    return restore(keepSplitting(d, d.future[0]), [...d.past, forHistory(d.settled)], d.future.slice(1));
+    return restore(keepTool(d, d.future[0]), [...d.past, forHistory(d.settled)], d.future.slice(1));
   }
   const sketch = step(d.sketch, action);
   if (sketch === d.sketch) return d;
@@ -79,7 +83,7 @@ export function designReducer(d: Design, action: DesignAction): Design {
   }
   // Heights of two different blocks are two undo steps.
   if (sameDesign(d.settled, sketch)) return { ...d, sketch, settled: sketch, lastEdit: action.type === 'selectBlock' ? null : d.lastEdit };
-  const merge = MERGED_EDITS.has(action.type) && d.lastEdit === action.type;
+  const merge = MERGED_EDITS.has(action.type) && d.lastEdit === action.type && d.lastFloor === floorOf(action);
   const past = merge ? d.past : [...d.past, forHistory(d.settled)].slice(-MAX_UNDO_STEPS);
-  return { sketch, settled: sketch, past, future: [], lastEdit: action.type };
+  return { sketch, settled: sketch, past, future: [], lastEdit: action.type, lastFloor: floorOf(action) };
 }
