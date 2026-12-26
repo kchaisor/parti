@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type Dispatch, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { autoSplitOf } from './lib/sketch/autoSplit';
 import { cornerCuts, isSplit, type Block } from './lib/sketch/blocks';
 import type { DesignAction } from './lib/sketch/design';
 import { blockName, storeyRange } from './lib/sketch/panelCopy';
@@ -58,6 +59,14 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
   const ref = useRef<HTMLDivElement>(null);
   const building = state.kind === 'closed' && !state.pull && !state.drag ? state : null;
   const ring = building?.ring;
+  /** The outline Parti last tried to split and found best whole. */
+  const [bestWhole, setBestWhole] = useState<typeof ring>(undefined);
+  const autoCut = () => {
+    if (!building) return;
+    const cuts = autoSplitOf(building);
+    setBestWhole(cuts ? undefined : building.ring);
+    if (cuts) dispatch({ type: 'autoSplit', split: cuts });
+  };
 
   useLayoutEffect(() => {
     const map = mapRef.current;
@@ -108,7 +117,12 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
         <div ref={ref} className="tools beside" role="toolbar" aria-label="Building" data-testid="building-toolbar">
           {building.splitting ? (
             <>
-              <span className="tool-note">Draw a line across the building</span>
+              <span className="tool-note" role="status">{bestWhole === ring ? 'Parti finds no better split. You can still draw one.' : 'Draw a line across the building'}</span>
+              {canArrange && (
+                <button type="button" data-testid="split-auto" onClick={autoCut}>
+                  Auto
+                </button>
+              )}
               {corners.length > 0 && (
                 <button type="button" data-testid="split-corners" onClick={() => dispatch({ type: 'addCuts', cuts: corners })}>
                   At corners

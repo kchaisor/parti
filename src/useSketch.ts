@@ -27,6 +27,7 @@ import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { useApartments } from './useApartments';
 import { builtBlocks, builtTiers, useOthers, type BuiltBlock, type BuiltTier } from './useOthers';
+import { useAutoSplit } from './useAutoSplit';
 import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
 import { attachTouchInput, type DirectGesture, type DirectKind, type TouchInputHandle } from './map/touchInput';
@@ -538,6 +539,8 @@ export function useSketch(
     startRise(map);
     return () => finishRise(map);
   }, [mapRef, mapReady, justDrawn]);
+
+  useAutoSplit(state, justDrawn || design.lastEdit === 'buildForm', dispatch);
 
   return { state, settled: design.settled, dispatch, measure, footprint, blocks, tiers, others, apartments, streetDeg, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

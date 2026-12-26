@@ -28,18 +28,18 @@ interface Px {
   x: number;
   y: number;
 }
-type Line = [Metres, Metres];
+export type Line = [Metres, Metres];
 
 const EPS_M = 1e-3;
 const MIN_CUT_M = 1;
 const MIN_BLOCK_M2 = 4;
 export const MAX_BLOCKS = 24;
 
-const minus = (a: Metres, b: Metres): Metres => [a[0] - b[0], a[1] - b[1]];
-const cross = (a: Metres, b: Metres) => a[0] * b[1] - a[1] * b[0];
-const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
+export const minus = (a: Metres, b: Metres): Metres => [a[0] - b[0], a[1] - b[1]];
+export const cross = (a: Metres, b: Metres) => a[0] * b[1] - a[1] * b[0];
+export const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
 const mid = (a: Metres, b: Metres): Metres => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-const unit = (v: Metres): Metres | null => {
+export const unit = (v: Metres): Metres | null => {
   const n = Math.hypot(v[0], v[1]);
   return n > EPS_M ? [v[0] / n, v[1] / n] : null;
 };
@@ -53,7 +53,7 @@ function distToEdge(p: Metres, a: Metres, b: Metres): number {
 
 const strictlyIn = (p: Metres, ring: Metres[]) => insideRing(p, ring) && ring.every((a, i) => distToEdge(p, a, ring[(i + 1) % ring.length]) > EPS_M);
 
-interface Chord {
+export interface Chord {
   from: number;
   to: number;
   a: Metres;
@@ -61,7 +61,7 @@ interface Chord {
 }
 
 /** Every stretch of the line that runs through the inside of the ring, in order along the line. */
-function chordsOf(ring: Metres[], [p, q]: Line): Chord[] {
+export function chordsOf(ring: Metres[], [p, q]: Line): Chord[] {
   const u = unit(minus(q, p));
   if (!u) return [];
   const side = ring.map((v) => cross(u, minus(v, p)));
@@ -89,7 +89,7 @@ function tidy(ring: Metres[]): Metres[] {
 }
 
 /** The two sides of a chord. The ring runs counter-clockwise. */
-function cutRing(ring: Metres[], { a, b }: Chord): { left: Metres[]; right: Metres[] } | null {
+export function cutRing(ring: Metres[], { a, b }: Chord): { left: Metres[]; right: Metres[] } | null {
   const edgeOf = (p: Metres) => ring.findIndex((v, i) => distToEdge(p, v, ring[(i + 1) % ring.length]) <= EPS_M * 2);
   const [i, j] = [edgeOf(a), edgeOf(b)];
   if (i < 0 || j < 0 || i === j) return null;
@@ -103,7 +103,7 @@ function cutRing(ring: Metres[], { a, b }: Chord): { left: Metres[]; right: Metr
   return Math.abs(signedAreaM(left)) >= MIN_BLOCK_M2 && Math.abs(signedAreaM(right)) >= MIN_BLOCK_M2 ? { left, right } : null;
 }
 
-const ccw = (ring: Metres[]) => (signedAreaM(ring) < 0 ? [...ring].reverse() : ring);
+export const ccw = (ring: Metres[]) => (signedAreaM(ring) < 0 ? [...ring].reverse() : ring);
 
 interface LocalBlock {
   path: string;
@@ -167,12 +167,14 @@ export function addCut(split: Split, { path, cut }: NewCut): Split {
   return split;
 }
 
-/** Extends the walls at every inner corner, so an L becomes three blocks and a U five. */
-export function cornerCuts(ring: Position[], split: Split): NewCut[] {
-  const { local, blocks } = localBlocks(ring, split);
-  const outline = ccw(ring.map(local.project));
+interface CornerLine {
+  corner: Metres;
+  line: Line;
+}
+/** The two walls at each inner corner, carried on into the building. The ring runs counter-clockwise. */
+function cornerLines(outline: Metres[]): CornerLine[] {
   const n = outline.length;
-  const lines = outline.flatMap((v, i): { corner: Metres; line: Line }[] => {
+  return outline.flatMap((v, i): CornerLine[] => {
     const [before, after] = [outline[(i + n - 1) % n], outline[(i + 1) % n]];
     const [u, w] = [unit(minus(v, before)), unit(minus(after, v))];
     if (!u || !w || cross(u, w) > -0.5) return [];
@@ -181,12 +183,21 @@ export function cornerCuts(ring: Position[], split: Split): NewCut[] {
       { corner: v, line: [v, [v[0] - w[0], v[1] - w[1]]] },
     ];
   });
+}
+const chordAt = (ring: Metres[], { corner, line }: CornerLine) => chordsOf(ring, line).find((c) => Math.min(Math.hypot(...minus(c.a, corner)), Math.hypot(...minus(c.b, corner))) <= 2 * EPS_M);
+/** Every single cut that carries a wall on from an inner corner. */
+export const cornerChords = (ring: Metres[]): Chord[] => cornerLines(ring).flatMap((l) => chordAt(ring, l) ?? []);
+
+/** Extends the walls at every inner corner, so an L becomes three blocks and a U five. */
+export function cornerCuts(ring: Position[], split: Split): NewCut[] {
+  const { local, blocks } = localBlocks(ring, split);
+  const lines = cornerLines(ccw(ring.map(local.project)));
   const out: NewCut[] = [];
   let leaves = blocks;
-  for (const { corner, line } of lines) {
+  for (const line of lines) {
     if (leaves.length >= MAX_BLOCKS) break;
     leaves = leaves.flatMap((leaf) => {
-      const chord = chordsOf(leaf.ring, line).find((c) => Math.min(Math.hypot(...minus(c.a, corner)), Math.hypot(...minus(c.b, corner))) <= 2 * EPS_M);
+      const chord = chordAt(leaf.ring, line);
       const parts = chord && cutRing(leaf.ring, chord);
       if (!parts) return [leaf];
       out.push({ path: leaf.path, cut: [local.unproject(chord.a), local.unproject(chord.b)] });
