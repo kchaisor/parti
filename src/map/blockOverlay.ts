@@ -1,6 +1,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { blockAt, blocksOf, cutsFromLine, visibleCuts, type Block, type BlockView, type NewCut, type Split } from '../lib/sketch/blocks';
 import type { SketchState } from '../lib/sketch/state';
+import type { Position } from '../lib/geo';
+import { insideRing } from '../lib/sketch/clip';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { mapCamera } from './mapCamera';
 import { isPlanPitch } from './mass';
@@ -102,3 +104,30 @@ export function removeBlockOverlay(map: MapLibreMap): void {
 
 /** Whether the building stands in front of this spot on the ground outside it. */
 export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBlock(map, s, at, top) !== null;
+
+export interface RoofPoint {
+  px: Px;
+  height: number;
+  /** A taller block stands in front. */
+  behind: boolean;
+}
+
+/** Where a point on the plan is drawn, on top of the block it is in. */
+export function roofPoint(map: MapLibreMap, s: Closed, at: Position, top?: number): RoofPoint | null {
+  const view = blockView(map, s);
+  if (!view) return null;
+  const blocks = shownBlocks(s, top);
+  const p = view.project(at);
+  const own = blocks.find((b) => insideRing(p, b.ring.map(view.project))) ?? blocks[0];
+  const height = view.flat ? 0 : own.storeys * view.floorHeightM;
+  const px = view.cam.project([...p, height]);
+  const front = blockAt(blocks, px, view);
+  return { px, height, behind: front !== null && front !== own.path };
+}
+
+/** The point on the plan drawn at this pixel, at this height. */
+export function fromRoof(map: MapLibreMap, s: Closed, px: Px, height: number): Position | null {
+  const view = blockView(map, s);
+  const p = view?.cam.atHeight(px, height);
+  return view && p ? view.unproject(p) : null;
+}

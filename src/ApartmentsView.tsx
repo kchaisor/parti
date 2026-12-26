@@ -1,5 +1,6 @@
 import type { Dispatch } from 'react';
 import { CORRIDOR_M, groundUseProblem, homeSize, premisesSize, type GroundUse } from './lib/sketch/apartmentRules';
+import { LayoutControls } from './LayoutControls';
 import type { FloorPlan } from './lib/sketch/apartments';
 import type { SketchAction } from './lib/sketch/state';
 import { facesStreet, flipped, withEndsOpen, withOneMore } from './lib/sketch/entrances';
@@ -114,7 +115,7 @@ function Floor({ plan }: { plan: FloorPlan }) {
   );
 }
 
-type Dispatcher = Dispatch<Extract<SketchAction, { type: 'setEntrances' | 'setGroundUse' }>>;
+export type Dispatcher = Dispatch<Extract<SketchAction, { type: 'setEntrances' | 'setGroundUse' | 'setPlaces' | 'setMix' }>>;
 
 const USES: { use: GroundUse; label: string; about: string }[] = [
   { use: 'apartments', label: 'Apartments', about: 'Apartments, as on the floors above.' },
@@ -282,6 +283,7 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
       )}
       <Ground {...props} />
       <Entrances {...props} />
+      <LayoutControls {...props} homes={stats.homes} />
       {[...plan.floors].reverse().map((f) =>
         f.use === 'apartments' ? <Floor key={f.from} plan={f} /> : <PremisesFloor key={f.from} plan={f} streetDeg={props.streetDeg} />,
       )}

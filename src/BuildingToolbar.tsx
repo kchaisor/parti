@@ -12,13 +12,15 @@ interface Props {
   mapRef: RefObject<MapLibreMap | null>;
   state: SketchState;
   blocks: Block[] | null;
+  /** The apartments are drawn, so there is a layout to arrange. */
+  canArrange: boolean;
   canUndo: boolean;
   canRedo: boolean;
   dispatch: Dispatch<DesignAction>;
 }
 
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, canArrange, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const building = state.kind === 'closed' && !state.pull ? state : null;
   const ring = building?.ring;
@@ -43,7 +45,7 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring, building?.splitting]);
+  }, [mapRef, ring, building?.splitting, building?.arranging]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
@@ -82,6 +84,13 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
                 Done
               </button>
             </>
+          ) : building.arranging && canArrange ? (
+            <>
+              <span className="tool-note">Drag a stair, lift or corridor</span>
+              <button type="button" data-testid="arrange-done" onClick={() => dispatch({ type: 'endArrange' })}>
+                Done
+              </button>
+            </>
           ) : (
             <>
               <button type="button" aria-label="Add a storey" data-testid="storey-up" onClick={() => dispatch({ type: 'stepStoreys', by: 1 })}>
@@ -97,6 +106,11 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
               <button type="button" className="ruled" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
                 Split
               </button>
+              {canArrange && (
+                <button type="button" data-testid="arrange" onClick={() => dispatch({ type: 'startArrange' })}>
+                  Arrange
+                </button>
+              )}
               {split && (
                 <button type="button" data-testid="join" onClick={() => dispatch({ type: 'joinBlocks' })}>
                   Join all

@@ -40,6 +40,8 @@ const STREET_WITHIN_DEG = 50;
 const SIDE_PENALTY_DEG = 10;
 const COMPASS = ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west'];
 
+export const compass = (deg: number) => COMPASS[Math.round(deg / 45) % 8];
+
 const turnBetween = (a: number, b: number) => {
   const d = Math.abs(a - b) % 360;
   return Math.min(d, 360 - d);
@@ -159,7 +161,7 @@ function describe(g: GroundFloor, s: Spot, streetDeg: number | null): Entrance {
     door: g.plate.toMap(door),
     outside: g.plate.toMap([door[0] + s.out[0] * OUTSIDE_M, door[1] + s.out[1] * OUTSIDE_M]),
     facingDeg: s.facingDeg,
-    name: `${COMPASS[Math.round(s.facingDeg / 45) % 8]} ${s.kind}`,
+    name: `${compass(s.facingDeg)} ${s.kind}`,
     street: facesStreet(s.facingDeg, streetDeg),
   };
 }
