@@ -295,7 +295,7 @@ Kelvin (26 Dec 2026): "also top should be roof and the cores should protrude up"
 5. How it works: `coreHeads` in `src/lib/sketch/coreHeads.ts` gives the raised part of each core as a tier whose storeys end part way up a floor. A core that ends under higher floors has none. Nothing is saved: whether the roof is on is only a view.
 6. Limits. No parapet, plant or roof terrace. Stairs and lifts rise by the same amount. A building with no apartment layout (houses, townhouses, curves, a trimmed outline) has a roof but no cores. Tapping a raised core picks whatever is behind it.
 
-## Roof options (draft PR, not merged)
+## Roof options (merged to main 26 Dec 2026, PR #29)
 Kelvin (26 Dec 2026): "I also want proper roof options, like faceted etc".
 1. The Roof box in the side bar sets the form: flat, skillion, gable, hip, sawtooth or faceted. With a block picked it changes that block, otherwise the whole building. Any building type can have one. New buildings start flat.
 2. Pitch can be typed, from 2 to 60 degrees. "Turn the roof" swings it a quarter turn. Hip roofs have nothing to turn.
