@@ -34,7 +34,7 @@ An architect (then builders) picks a Victorian parcel on a map, sketches a build
 - When an external endpoint fails, abort or fall back. Never invent data. Surface the failure.
 
 ### Out of v1
-Mid-stroke AI, aerials and paid basemaps (CIP commercial licences paused until a review due around April 2027), LiDAR, building footprints, encoding every overlay schedule, iPhone.
+Mid-stroke AI, aerials and paid basemaps (CIP commercial licences paused until a review due around April 2027), LiDAR, encoding every overlay schedule, iPhone.
 
 ### Open, do not block
 How Vicmap is attributed and licensed in the product. VaaS SLA and rate limits are unpublished. Overlay schedule numbers that change setbacks or height still have to be read by hand. Weakest risk: a wrong too-close or loading suggestion on a real lot.
@@ -346,3 +346,14 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 ## Deploy
 - GitHub Pages at https://kchaisor.github.io/parti/ (Kelvin, 1 Dec). The app is built with base `/parti/`. Tests and build run on PRs; the site deploys from `main` only.
 - Production build must ship the MapLibre worker file beside the map chunk. Without it the basemap background shows and vector tiles never draw (Kelvin, 2 Dec, live Pages blank). Dev is fine.
+
+## Dark map and surrounding buildings (draft)
+Kelvin (26 Dec 2026): "change it to a dark theme map, and then when I click on a site it slowly fades into a white theme also with surrounding buildings and context shown but obviously just a certain radius ... Allow me to adjust the radius of how much context to show". This brings building footprints, once out of v1, in as context only.
+1. The map, search box and other cards open dark. Picking a lot fades them all to white over 2.4 seconds, along with the zoom and tilt. "Close and return to plan" fades back. A lot reopened on reload is white at once.
+2. The buildings around the lot then stand up in 3D, see-through so the design shows behind a neighbour. The view stops about 30 m wider than the lot, so the neighbours are in it.
+3. "Surrounding buildings", at the top right, slides from off to 500 m, measured from the lot's boundary. It starts at 150 m (a guess) and is remembered on the device.
+4. Outlines and heights are OpenStreetMap's, from the basemap tiles already loaded, so there is no new data source. Where OpenStreetMap has no height or storeys, the basemap gives 5 m. Those are drawn grey, and the card counts them. A real 5 m building is counted with them, because the tiles don't tell them apart.
+5. A building with at least half of itself on the lot, or covering a quarter of the lot, is left out to make way for the design.
+6. If part of the basemap fails to load, the card says buildings may be missing.
+7. How it works: `src/map/basemap.ts` gives each basemap layer one plain colour per theme, from `BASEMAP_COLOURS`, because MapLibre can only fade plain colours. Relief shading, patterns, road shields and one-way arrows are dropped, as they can't change colour. `src/lib/surroundings.ts` measures and picks the buildings.
+8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs, flat ground. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.

@@ -10,7 +10,8 @@ describe('overlay cards stay opaque over the map', () => {
     expect(css).not.toMatch(/--surface:\s*#[0-9a-fA-F]{8}\b/);
     expect(css).not.toMatch(/mix-blend-mode/);
     const cardRule = css.slice(css.indexOf('.topbar, .panel, .status, .credit'), css.indexOf('.topbar {'));
-    expect(cardRule).toMatch(/background:\s*#fff;/);
+    expect(cardRule).toMatch(/background:\s*var\(--surface\);/);
+    expect([...css.matchAll(/--surface:\s*([^;]+);/g)].map((m) => m[1])).toEqual(['#ffffff', '#1d232a']);
     expect(cardRule).toMatch(/opacity:\s*1;/);
   });
 
@@ -39,9 +40,9 @@ describe('overlay cards stay opaque over the map', () => {
     expect(css).toMatch(/\.panel-body\s*\{[^}]*overflow-y:\s*auto;/s);
   });
 
-  it('puts Confirm, Redraw and Clear in a sticky white footer', () => {
+  it('puts Confirm, Redraw and Clear in a sticky footer', () => {
     expect(css).toMatch(
-      /\.panel-actions\s*\{[^}]*background:\s*#fff;[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid\s*#E3E6EA;/s,
+      /\.panel-actions\s*\{[^}]*background:\s*var\(--surface\);[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid\s*var\(--rule\);/s,
     );
   });
 
@@ -63,9 +64,9 @@ describe('overlay cards stay opaque over the map', () => {
     expect(css).toMatch(/\.panel-actions \.pair\s*\{[^}]*display:\s*flex;/s);
   });
 
-  it('pins a white Selected parcel title row at the top of the panel', () => {
+  it('pins a Selected parcel title row at the top of the panel', () => {
     expect(css).toMatch(
-      /\.panel-head\s*\{[^}]*background:\s*#fff;[^}]*border-bottom:\s*1px solid\s*#E3E6EA;/s,
+      /\.panel-head\s*\{[^}]*background:\s*var\(--surface\);[^}]*border-bottom:\s*1px solid\s*var\(--rule\);/s,
     );
   });
 
