@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
+import { EntranceMarkers } from './EntranceMarkers';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { useStandards } from './useStandards';
@@ -37,7 +38,7 @@ export function App() {
       el.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, [selection, sketch.state, sketch.measure, sketch.footprint, standards, notesOpen]);
+  }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen]);
 
   return (
     <div className="app">
@@ -93,6 +94,7 @@ export function App() {
               measure={sketch.measure}
               footprint={sketch.footprint}
               blocks={sketch.blocks}
+              apartments={sketch.apartments}
               standards={standards}
               frame={sketch.frame}
               notesOpen={notesOpen}
@@ -116,6 +118,7 @@ export function App() {
         </aside>
       )}
 
+      {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">

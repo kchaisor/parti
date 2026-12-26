@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { ApartmentsView } from './ApartmentsView';
 import { CodesNote } from './CodesNote';
+import { planApartments } from './lib/sketch/apartments';
+import type { GroundUse } from './lib/sketch/apartmentRules';
+import { openEntrances } from './lib/sketch/entrances';
 import { SketchPanel } from './SketchPanel';
 import { StandardsView } from './StandardsView';
 import type { Footprint } from './lib/sketch/clip';
@@ -65,6 +69,44 @@ describe('housing standards box', () => {
 
   it('shows no verdict without a zone', () => {
     expect(box(false, { state: 'no-zone' })).toContain('Waiting for the zone.');
+  });
+});
+
+describe('apartments box', () => {
+  const box = (plan: ReturnType<typeof planApartments>, groundUse: GroundUse = 'apartments') => renderToString(createElement(ApartmentsView, { plan, entrances: plan.kind === 'ok' ? openEntrances(plan, undefined, 180).entrances : [], picked: false, shut: false, streetDeg: 180, groundUse, useProblem: null, dispatch: () => {}, shown: true, setShown: () => {}, floor: 4, tallest: 4, setFloor: () => {} })).replace(/<!-- -->/g, '');
+
+  it('shows shops and townhouses apart from the apartments', () => {
+    const outline = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
+    const plan = planApartments(outline, [{ path: '', ring: outline, storeys: 4 }], 3);
+    if (plan.kind !== 'ok') throw new Error(plan.reason);
+    for (const [use, id] of [['mixed', 'shops'], ['townhouses', 'townhouses']] as const) {
+      const { floors } = openEntrances(plan, undefined, 180, use);
+      const html = box({ ...plan, floors }, use);
+      expect(html).toContain(`data-testid="${id}">${floors[0].premises.length}<`);
+      expect(html).toMatch(/data-testid="on-street">\d+ of \d+ on the street side\./);
+    }
+  });
+
+  it('puts the count, areas, loading, lifts, stairs and every apartment in the side bar', () => {
+    const outline = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
+    const plan = planApartments(outline, [{ path: '', ring: outline, storeys: 4 }], 3);
+    if (plan.kind !== 'ok') throw new Error(plan.reason);
+    const html = box(plan);
+    const each = plan.floors[0].homes.length;
+    expect(html).toContain(`data-testid="homes">${each * 4}<`);
+    expect(html).toContain('Double loaded</strong>, 18.0 m deep');
+    expect(html).toContain(`data-testid="stairs">${plan.stairs}<`);
+    expect(html).toContain(`data-testid="lifts">${plan.lifts}<`);
+    expect(html).toMatch(/data-testid="efficiency">\d\d%</);
+    expect(html).toContain('Showing floor 4 of 4');
+    expect(html.match(/<tr>/g)).toHaveLength(each + 1);
+    expect(html).toContain('Parti&#x27;s guesses');
+    expect(html).toContain('South side, to the street, by a lobby');
+    expect(html).toContain('Open both ends');
+  });
+
+  it('gives the reason when there is no plan', () => {
+    expect(box({ kind: 'none', reason: 'Too narrow.' })).toContain('Too narrow.');
   });
 });
 

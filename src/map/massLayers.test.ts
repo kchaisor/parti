@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { addMassLayers, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
+import { planApartments } from '../lib/sketch/apartments';
+import { openEntrances } from '../lib/sketch/entrances';
+import { ringAt } from '../lib/sketch/testGeo';
+import { addMassLayers, apartmentCollection, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
 import { MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
@@ -27,6 +30,22 @@ function fakeMap() {
 const SELECTED_TONE = ['case', ['==', ['get', 'tone'], 1], MASS_SELECTED_COLOURS.toneB, MASS_SELECTED_COLOURS.toneA];
 
 describe('massParts', () => {
+  it('makes the building of its apartments, up to the floor shown', () => {
+    const ring = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
+    const plan = planApartments(ring, [{ path: '', ring, storeys: 4 }], 3);
+    if (plan.kind !== 'ok') throw new Error(plan.reason);
+    const heights = (top: number) => Math.max(...apartmentCollection(plan.floors, 3, top).features.map((f) => f.properties.height));
+    expect([heights(Infinity), heights(2)]).toEqual([12, 6]);
+    const [f] = plan.floors;
+    expect(apartmentCollection(plan.floors, 3, 1).features).toHaveLength(f.homes.length + f.corridors.length + f.cores.length + f.spare.length);
+    const [ground] = openEntrances(plan, undefined, 180, 'townhouses').floors;
+    const drawn = apartmentCollection([ground], 3, 2).features;
+    expect(drawn).toHaveLength(2 * (ground.premises.length + ground.corridors.length + ground.lobbies.length + ground.cores.length + ground.spare.length));
+    // A townhouse keeps one tint over both of its floors.
+    const homes = drawn.filter((d) => JSON.stringify(d.geometry.coordinates[0][0]) === JSON.stringify(ground.premises[0].ring[0]) && d.geometry.coordinates[0].length === ground.premises[0].ring.length + 1);
+    expect(new Set(homes.map((d) => d.properties.colour)).size).toBe(1);
+  });
+
   it('stacks each block to its own height and marks only the selected one', () => {
     const square: [number, number][] = [[0, 0], [1, 0], [1, 1]];
     const { features } = massParts([{ rings: [square], storeys: 1 }, { rings: [square], storeys: 3, selected: true }], 3);
@@ -60,7 +79,7 @@ describe('addMassLayers', () => {
     expect(layer).toMatchObject({ id: MASS_LAYER, type: 'fill-extrusion', source: MASS_SOURCE });
     expect(layer.paint['fill-extrusion-base']).toEqual(['get', 'base']);
     expect(layer.paint['fill-extrusion-height']).toEqual(['get', 'height']);
-    expect(layer.paint['fill-extrusion-color']).toEqual(['case', ['==', ['get', 'selected'], true], SELECTED_TONE, ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
+    expect(layer.paint['fill-extrusion-color']).toEqual(['case', ['has', 'colour'], ['get', 'colour'], ['==', ['get', 'selected'], true], SELECTED_TONE, ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
     expect(layer.paint['fill-extrusion-opacity']).toBe(MASS_STYLE.opacity);
     expect(layer.paint['fill-extrusion-vertical-gradient']).toBe(true);
     expect(MASS_STYLE.opacity).toBeGreaterThanOrEqual(0.9);
@@ -138,7 +157,7 @@ describe('plan view: flat fill of the exact ring instead of the extrusion', () =
     const fill = map.addLayer.mock.calls.map((c) => c[0]).find((l: { id: string }) => l.id === MASS_PLAN_LAYER) as unknown as { type: string; source: string; layout: Record<string, unknown>; paint: Record<string, unknown> };
     expect(fill).toMatchObject({ type: 'fill', source: MASS_PLAN_SOURCE, layout: { visibility: 'none' } });
     expect(fill.paint['fill-opacity']).toBe(1);
-    expect(fill.paint['fill-color']).toEqual(['case', ['==', ['get', 'selected'], true], SELECTED_TONE, ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
+    expect(fill.paint['fill-color']).toEqual(['case', ['has', 'colour'], ['get', 'colour'], ['==', ['get', 'selected'], true], SELECTED_TONE, ['==', ['get', 'tone'], 1], MASS_COLOURS.toneB, MASS_COLOURS.toneA]);
     for (const key of Object.keys(fill.paint)) expect(key).not.toMatch(/translate|outline|pattern/);
   });
 

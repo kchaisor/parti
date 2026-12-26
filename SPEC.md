@@ -147,7 +147,7 @@ Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not jus
 5. The view holds still while strokes are on screen, because they only make sense from that angle. Undo and redo work a stroke at a time. Undo after Build or Cancel brings the strokes and their view back.
 6. Limits. One footprint, one height, a flat roof: no pitched roofs or step-backs. Wings of different heights come from splitting, below. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
 
-### Rigid shapes (draft PR, not merged)
+### Rigid shapes (merged to main, PR #18, squash 61bc400)
 Kelvin (25 Dec 2026): "make the sketches conform to a rigid geometry so if i draw something that looks almost like a block it should be a rectangular block, or a L shape building it should be a rigid L shape building".
 1. In all three drawing modes, a sketch close to a block becomes a true rectangle, and one close to an L, T or U becomes that shape with every corner square. The simplest shape that stays close to the drawing wins, so a small extra wall at a corner goes.
 2. Undo snap brings back the drawn outline.
@@ -171,7 +171,7 @@ Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can
 ### Next iPad slices (proposed, not built)
 2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, several masses on a lot. 5. Draft C.
 
-## Housing standards (draft PR, not merged)
+## Housing standards (merged to main 25 Dec 2026, PR #16, squash be91737)
 Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the best plan/volume size at least the minimum requirements ... we would use this as a standard in the app". Research, with sources: https://claude.ai/artifact/G3cfrtewnGuiF5vbN1RX7e
 1. Three building types: Multi-storey apartment, Townhouses, House. Each starts at a guessed number of storeys (4, 2, 2).
 2. Parti picks the code from type, storeys, zone and lot size: Clause 54 or Building Regulations Part 5 (house), 55 (up to 3 storeys), 57 (4 to 6), 58, the BADS standards (7 or more, or commercial-type zones).
@@ -189,6 +189,34 @@ Kelvin (25 Dec 2026) chose "Show it, with one-tap Fit": nothing is reshaped unti
 4. It also brings an outline that crosses the boundary back inside, unless Trim is on.
 5. It clears what misses and leaves "Check by hand" items alone. The result is checked again before it is offered, and Parti says so when nothing usable (3.3 m deep or more) would be left.
 6. Limits. It never moves a building sideways or makes it bigger to fill the allowance. It can't bring an outline back inside a lot with an inward corner. A block that lies wholly inside a setback is removed.
+
+## Apartments in the massing (draft PR, not merged)
+Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each apartment has a proper usable foot print. Show if it's double loaded or single loaded with lift core and fire stairs", and "Make sure the data is shown on the side bar".
+1. Every Multi-storey apartment building is broken into apartments as soon as it is made, on every floor. The building itself is never reshaped. "Show in building" turns the drawing off.
+2. Each wing gets a corridor. From 12.5 m deep it is double loaded (homes both sides), from 7 m single loaded, below that Parti says it is too narrow. An L is two wings that share the corner.
+3. A home is only placed where its living room and every bedroom can have a window: 3.5 m of outside wall for a studio, 6.7 m for 1 bedroom, 10.2 m for 2, 13.4 m for 3. Those come from the room widths in Clauses 55.03, 57.03 and 58.07 plus 0.2 m walls.
+4. Homes stop 11 m from the window: a 9 m open-plan room plus an entry and bathroom. Floor beyond that, or too small to use, is grey and listed as left over.
+5. Fire stairs go in until every front door is within 6 m of one, or of a point with a choice of two, with stairs 9 to 45 m apart. Two stairs on every floor once the top floor is more than 25 m up. These are NCC 2022 Volume One D2D3, D2D5 and D2D6. The longer sprinklered distances are not used, so a real scheme may need fewer stairs.
+6. Lifts and stairs run straight down through lower blocks. Where blocks have different heights, each range of floors has its own plan.
+7. The side bar shows apartments, net area, net to gross, lifts, stairs, the mix with sizes, and for each range of floors the loading, depth, leftover floor and a table of every apartment, numbered as on the building. "Showing floor" lifts floors off to look inside.
+8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
+9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+
+### Entrances
+Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
+1. Parti starts with one entrance per separate corridor system, on the side that looks like the street (the boundary with no neighbouring parcel) and near a lift.
+2. Drag the arrow on the ground to any wall, or use Flip, Open both ends, Add entrance and Remove in the side bar. All of it can be undone.
+3. An entrance at the end of a corridor costs no floor. One through a side cuts a 2.4 m lobby (a guess) through the row of homes, clear of stairs and lifts, and the homes beside it are laid out again on that floor only. Two entrances dropped on the same spot become one.
+4. Entrances are kept as points and snap to the nearest wall when the building changes shape.
+
+### Ground floor use
+Kelvin (25 Dec 2026): "add ability to add other building programs for ground floor like mixuse and townhouses".
+1. Apartments (the default), Mixed use (shops or offices on the ground floor), or Townhouses (two-storey homes on the bottom two floors). One choice for the whole ground floor.
+2. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
+3. The side bar counts them apart from the apartments and says how many are on the street side.
+4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
+5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
+6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
