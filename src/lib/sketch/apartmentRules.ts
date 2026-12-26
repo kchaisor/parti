@@ -88,6 +88,8 @@ export const LOBBY_M = 2.4;
 /** Guesses, walls included. Widths run along the corridor. */
 export const STAIR = { widthM: 2.8, depthM: 5.5 };
 export const LIFT = { widthM: 2.5, depthM: 2.6 };
+/** Guess. How far stairs and lifts rise above the roof: a door out onto it, or the lift's headroom. */
+export const CORE_RISE_M = 2.7;
 const GROSS_PER_HOME_M2 = 80;
 const HOMES_PER_LIFT = 60;
 /** From the height served and roughly how many homes share the lifts. */

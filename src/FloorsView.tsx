@@ -61,6 +61,7 @@ export function FloorsView({ state, blocks, tiers, streetDeg, apartments, dispat
     const on = (blocks ?? []).filter((b) => b.storeys >= n).map((b) => useAt(state.uses, n, b.path));
     return [...new Set(on)].map((u) => (u === 'townhouses' ? 'apartments' : u));
   };
+  const seen = !!apartments && !apartments.roof && apartments.floor === floor;
   const insetOn = (n: number) => Math.min(MAX_INSET, steps.filter((s) => s.from <= n).reduce((sum, s) => sum + s.depthM, 0) * INSET_PER_M);
 
   return (
@@ -91,9 +92,9 @@ export function FloorsView({ state, blocks, tiers, streetDeg, apartments, dispat
         {hasUses && <Uses state={state} floor={floor} block={block} blockIndex={chosen} canSplit={paths.length > 1} apartments={apartments} dispatch={dispatch} />}
         <Height state={state} floor={floor} dispatch={dispatch} />
         {floor > 1 && <Step state={state} floor={floor} tallest={tallest} streetDeg={streetDeg} dispatch={dispatch} />}
-        {apartments?.shown && apartments.plan.kind === 'ok' && tallest > 1 && (
-          <button type="button" data-testid="see-floor" onClick={() => apartments.setFloor(apartments.floor === floor && floor < tallest ? tallest : floor)}>
-            {apartments.floor === floor && floor < tallest ? 'Put all floors back' : `See the plan of ${floor === 1 ? 'the ground floor' : `floor ${floor}`}`}
+        {apartments?.shown && apartments.plan.kind === 'ok' && (
+          <button type="button" data-testid="see-floor" disabled={seen && floor === tallest && apartments.arranging} onClick={() => apartments.setFloor(seen ? Infinity : floor)}>
+            {seen ? 'Put the roof back' : `See the plan of ${floor === 1 ? 'the ground floor' : `floor ${floor}`}`}
           </button>
         )}
       </div>

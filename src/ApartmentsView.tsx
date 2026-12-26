@@ -1,5 +1,5 @@
 import type { Dispatch } from 'react';
-import { CORRIDOR_M, homeSize, premisesSize } from './lib/sketch/apartmentRules';
+import { CORE_RISE_M, CORRIDOR_M, homeSize, premisesSize } from './lib/sketch/apartmentRules';
 import { LayoutControls } from './LayoutControls';
 import type { FloorPlan } from './lib/sketch/apartments';
 import type { SketchAction } from './lib/sketch/state';
@@ -150,7 +150,7 @@ function Entrances({ plan, entrances, picked, shut, dispatch }: Apartments & { d
 
 /** The side bar's account of how the building breaks into apartments. */
 export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
-  const { plan, shown, setShown, floor, tallest, setFloor } = props;
+  const { plan, shown, setShown, floor, tallest, setFloor, roof, arranging } = props;
   if (plan.kind === 'none') {
     return (
       <div className="apartments" data-testid="apartments">
@@ -215,15 +215,15 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
           </li>
         ))}
       </ul>
-      {shown && tallest > 1 && (
+      {shown && (
         <div className="cut" role="group" aria-label="Floor shown">
-          <button type="button" aria-label="Lift a floor off" data-testid="floor-down" disabled={floor <= 1} onClick={() => setFloor(floor - 1)}>
+          <button type="button" aria-label={roof ? 'Lift the roof off' : 'Lift a floor off'} data-testid="floor-down" disabled={!roof && floor <= 1} onClick={() => setFloor(roof ? tallest : floor - 1)}>
             −
           </button>
           <span aria-live="polite" data-testid="floor-shown">
-            Showing floor {floor} of {tallest}
+            {roof ? 'Roof on' : `Showing floor ${floor} of ${tallest}`}
           </span>
-          <button type="button" aria-label="Put a floor back" data-testid="floor-up" disabled={floor >= tallest} onClick={() => setFloor(floor + 1)}>
+          <button type="button" aria-label={floor >= tallest ? 'Put the roof back' : 'Put a floor back'} data-testid="floor-up" disabled={roof || (arranging && floor >= tallest)} onClick={() => setFloor(floor + 1)}>
             +
           </button>
         </div>
@@ -234,7 +234,7 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
         <Floor key={f.from} plan={f} streetDeg={props.streetDeg} />
       ))}
       <p className="muted">
-        A test fit, not a design. Room widths are Victoria&apos;s. Stair distances are from the National Construction Code, before any sprinkler allowance. Apartment, townhouse, shop, office, corridor, lift and stair sizes are Parti&apos;s guesses. Parking and balconies are not drawn. Check that the zone allows each use.
+        A test fit, not a design. Room widths are Victoria&apos;s. Stair distances are from the National Construction Code, before any sprinkler allowance. Apartment, townhouse, shop, office, corridor, lift and stair sizes are Parti&apos;s guesses. Stairs and lifts are drawn {m1(CORE_RISE_M)} above the roof, also a guess, and Height leaves that out. Parking and balconies are not drawn. Check that the zone allows each use.
       </p>
     </div>
   );

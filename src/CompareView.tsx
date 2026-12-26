@@ -3,7 +3,7 @@ import { AxoView } from './AxoView';
 import { gfaOf } from './BuildingsView';
 import { Notice, cannotOpen, m2, storeysText } from './OptionsView';
 import type { PolygonGeometry, Position } from './lib/geo';
-import { HOME_SIZES } from './lib/sketch/apartmentRules';
+import { CORE_RISE_M, HOME_SIZES } from './lib/sketch/apartmentRules';
 import { apartmentStats } from './lib/sketch/apartmentStats';
 import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
 import { findBuildingType } from './lib/sketch/buildingTypes';
@@ -12,8 +12,8 @@ import { buildingName } from './lib/sketch/panelCopy';
 import { standardsSummary } from './lib/sketch/standardChecks';
 import { buildingsOf, type Building, type SavedDesign, type SketchState } from './lib/sketch/state';
 import type { ParcelEdge } from './lib/sketch/streetEdge';
-import { apartmentCollection, massParts } from './map/mass';
-import { MASS_COLOURS } from './theme';
+import { apartmentCollection, massParts, roofCollection } from './map/mass';
+import { MASS_COLOURS, ROOF_COLOUR } from './theme';
 import type { SavedDesigns } from './useSavedDesigns';
 import { builtTiers, useOthers, type BuiltTier, type OtherOnSite } from './useOthers';
 import { checkEach } from './useStandards';
@@ -28,15 +28,18 @@ export interface Site {
 const NO_NUMBER = '–';
 
 /** The same solids the map draws: apartments where they are laid out, plain storeys where not. */
-function standing(building: Building, tiers: BuiltTier[], floors: OtherOnSite['floors']): Standing {
+function standing(building: Building, tiers: BuiltTier[], floors: OtherOnSite['floors'], heads: OtherOnSite['heads'] = []): Standing {
   const heights = heightsOf(building);
   const solid = (f: { geometry: { coordinates: Position[][] }; properties: { base: number; height: number } }, colour: string): Solid => ({ ring: f.geometry.coordinates[0].slice(0, -1), base: f.properties.base, height: f.properties.height, colour });
-  if (floors) return { ring: building.ring, solids: apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour)) };
   const parts = tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, storeys: t.storeys, from: t.from }] : []));
-  return { ring: building.ring, solids: massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA)) };
+  // Drawn before the floors above, so a taller block beside a roof still stands in front of it.
+  const under = (s: Solid): Solid => (s.colour === ROOF_COLOUR ? { ...s, base: s.base - 0.02, height: s.base } : s);
+  const roofs = roofCollection(parts, heights, heads).features.map((f) => under(solid(f, f.properties.colour)));
+  if (floors) return { ring: building.ring, solids: [...roofs, ...apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour))] };
+  return { ring: building.ring, solids: [...roofs, ...massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA))] };
 }
 
-/** A design without its apartments, which is quicker to work out and takes up the same space. */
+/** A design without its apartments, which is quicker to work out. It leaves out the stairs and lifts above the roof. */
 export const plainAxo = (design: SavedDesign | null, geometry: PolygonGeometry, streetDeg: number | null) =>
   axoOf(design ? buildingsOf(design).map((b) => standing(b, builtTiers(b, geometry), null)) : [], geometry, streetDeg);
 
@@ -59,7 +62,7 @@ const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' :
 function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
   const { geometry, streetDeg } = site;
   const all = useAll(design, site);
-  const axo = useMemo(() => axoOf(all.map((o) => standing(o.building, o.tiers, o.floors)), geometry, streetDeg), [all, geometry, streetDeg]);
+  const axo = useMemo(() => axoOf(all.map((o) => standing(o.building, o.tiers, o.floors, o.heads)), geometry, streetDeg), [all, geometry, streetDeg]);
   const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges]);
   const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
   const stats = planned.length ? apartmentStats(planned.flat()) : null;
@@ -114,10 +117,11 @@ export function CompareView({ designs, site, onClose }: { designs: SavedDesigns;
   }, []);
   const { options, current, showing } = designs;
   const columns = useMemo(() => [...(current && showing === null ? [{ id: null, name: 'Now, not saved', design: current }] : []), ...options], [options, current, showing]);
-  const box = useMemo(
-    () => boxOf(columns.flatMap(({ design }) => (design ? [plainAxo(design, site.geometry, site.streetDeg)] : []))),
-    [columns, site.geometry, site.streetDeg],
-  );
+  const box = useMemo((): Box => {
+    const [x0, y0, x1, y1] = boxOf(columns.flatMap(({ design }) => (design ? [plainAxo(design, site.geometry, site.streetDeg)] : [])));
+    // Room for the stairs and lifts above the roof.
+    return [x0, y0 - CORE_RISE_M, x1, y1];
+  }, [columns, site.geometry, site.streetDeg]);
   return (
     // Keys pressed in here must not reach the drawing underneath.
     <dialog ref={ref} className="compare" aria-label="Compare options" data-testid="compare-view" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>

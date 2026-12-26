@@ -59,6 +59,8 @@ export const MASS_COLOURS = {
   toneB: '#BCC3CB',
 };
 
+export const ROOF_COLOUR = '#E4E6E3';
+
 /** The block picked for a height change, one tint per storey tone. */
 export const MASS_SELECTED_COLOURS = { toneA: '#A9CBF2', toneB: '#8DB8EA' };
 

@@ -34,10 +34,10 @@ export function pickBlock(map: MapLibreMap, s: Closed, at: Px, top?: number): st
 }
 
 /** How high above the ground each building is met at a pixel, or -1 where it isn't. */
-function heightsAt(map: MapLibreMap, buildings: Form[], top?: number): (px: Px) => number[] {
+function heightsAt(map: MapLibreMap, buildings: (Form & { heads?: Tier[] })[], top?: number): (px: Px) => number[] {
   const shown = buildings.flatMap((b) => {
     const view = blockView(map, b);
-    return view ? [{ view, blocks: shownTiers(b, top) }] : [];
+    return view ? [{ view, blocks: [...shownTiers(b, top), ...(b.heads ?? [])] }] : [];
   });
   return (px) => shown.map(({ view, blocks }) => hitAt(blocks, px, view)?.height ?? -1);
 }
@@ -53,7 +53,7 @@ export function pickBuilding(map: MapLibreMap, s: SketchState, at: Px, top?: num
 const NEARER_M = 0.05;
 
 /** Tells whether one of these buildings stands in front of a spot at this height, drawn at this pixel. */
-export function hiddenBy(map: MapLibreMap, buildings: Form[], top?: number): (px: Px, heightM: number) => boolean {
+export function hiddenBy(map: MapLibreMap, buildings: (Form & { heads?: Tier[] })[], top?: number): (px: Px, heightM: number) => boolean {
   if (!buildings.length) return () => false;
   const heights = heightsAt(map, buildings, top);
   return (px, heightM) => heights(px).some((h) => h > heightM + NEARER_M);

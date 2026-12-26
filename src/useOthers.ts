@@ -3,6 +3,7 @@ import type { PolygonGeometry } from './lib/geo';
 import { planApartments, type FloorPlan } from './lib/sketch/apartments';
 import { blocksOf, type Block } from './lib/sketch/blocks';
 import { heightsOf } from './lib/sketch/floors';
+import { coreHeads } from './lib/sketch/coreHeads';
 import type { Tier } from './lib/sketch/stepBacks';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
@@ -34,6 +35,8 @@ export interface OtherOnSite {
   footprintM2: number;
   /** Its apartments, or null when it has none. */
   floors: FloorPlan[] | null;
+  /** Its stairs and lifts above the roof. */
+  heads: Tier[];
 }
 
 function homesOf(b: Building, tiers: BuiltTier[], streetDeg: number | null): FloorPlan[] | null {
@@ -52,7 +55,8 @@ function workOut(building: Building, parcel: PolygonGeometry | null, streetDeg: 
   const blocks = builtBlocks(building, parcel);
   const tiers = builtTiers(building, parcel);
   const footprint = footprintOf(building.ring, parcel, building.suggestions.trim);
-  const made = { building, blocks, tiers, footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0, floors: homesOf(building, tiers, streetDeg), parcel, streetDeg };
+  const floors = homesOf(building, tiers, streetDeg);
+  const made = { building, blocks, tiers, footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0, floors, heads: floors ? coreHeads(floors, tiers, heightsOf(building)) : [], parcel, streetDeg };
   worked.set(building, made);
   return made;
 }

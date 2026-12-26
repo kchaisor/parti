@@ -3,7 +3,8 @@ import type { Position } from '../lib/geo';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
 import { topOf, usualHeight, type FloorHeights } from '../lib/sketch/floors';
 import type { FloorPlan } from '../lib/sketch/apartments';
-import { HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS } from '../theme';
+import type { Tier } from '../lib/sketch/stepBacks';
+import { HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS, ROOF_COLOUR } from '../theme';
 
 export const MASS_SOURCE = 'mass';
 export const MASS_LAYER = 'mass-extrusion';
@@ -135,21 +136,39 @@ export interface MassBuilding {
   heights: FloorHeights;
   /** Drawn as its apartments when it has them. */
   homes?: FloorPlan[] | null;
+  /** Stairs and lifts standing above the roof. */
+  heads?: Tier[];
   /** Stays at full height while a new building rises. */
   still?: boolean;
 }
 
-/** Everything standing on the lot. Buildings made of apartments are cut off above `top` floors. */
-export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = Infinity): void {
-  const collect = (plain: (parts: MassPart[], heights: FloorHeights) => { features: { properties: object }[] }) => ({
+/** Only thick enough to cover the rooms below. It is drawn on top and not counted in any height. */
+const ROOF_SKIN_M = 0.1;
+
+/** A roof over every tier, and the stairs and lifts that rise through it. */
+export function roofCollection(parts: MassPart[], heights: FloorHeights, heads: Tier[] = []): { type: 'FeatureCollection'; features: RoomFeature[] } {
+  const box = (ring: Position[], colour: string, base: number, height: number): RoomFeature => ({ type: 'Feature', properties: { colour, base, height }, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
+  return {
     type: 'FeatureCollection',
-    features: buildings.flatMap(({ parts, heights, homes, still }) => {
-      const { features } = homes ? apartmentCollection(homes, heights, top) : plain(parts, heights);
+    features: [
+      ...parts.flatMap((p) => p.rings.map((ring) => box(ring, p.selected ? MASS_SELECTED_COLOURS.toneA : ROOF_COLOUR, topOf(heights, p.storeys), topOf(heights, p.storeys) + ROOF_SKIN_M))),
+      ...heads.map((h) => box(h.ring, PLAN_COLOURS.core[0], topOf(heights, h.from - 1), topOf(heights, h.storeys))),
+    ],
+  };
+}
+
+/** Everything standing on the lot. Buildings made of apartments are cut off above `top` floors, and show their top floor when `roof` is off. */
+export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = Infinity, roof = true): void {
+  const collect = (plain: (parts: MassPart[], heights: FloorHeights) => { features: { properties: object }[] }, roofs: boolean) => ({
+    type: 'FeatureCollection',
+    features: buildings.flatMap(({ parts, heights, homes, heads, still }) => {
+      const built = homes ? apartmentCollection(homes, heights, top) : plain(parts, heights);
+      const features = [...built.features, ...(roofs && (roof || !homes) ? roofCollection(parts, heights, heads).features : [])];
       return still ? features.map((f) => ({ ...f, properties: { ...f.properties, still: true } })) : features;
     }),
   }) as Parameters<GeoJSONSource['setData']>[0];
-  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massParts));
-  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massPlanParts));
+  (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massParts, true));
+  (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(collect(massPlanParts, false));
 }
 
 interface RoomFeature {

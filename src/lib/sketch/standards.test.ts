@@ -70,6 +70,14 @@ describe('parcelEdges', () => {
 });
 
 describe('checkStandards', () => {
+  it('asks for a check by hand when only the stairs and lifts pass the height limit', () => {
+    const height = (storeys: number, coreTopM?: number) => check('apartments', 'GRZ', box(5, 10, 15, 25), storeys, { coreTopM }).byId.height;
+    expect(height(3, 11.7)).toMatchObject({ status: 'check', detail: expect.stringContaining('rise to about 11.7 m, over the 11.0 m limit') });
+    expect(height(3, 10.9).status).toBe('meets');
+    expect(height(3).status).toBe('meets');
+    expect(height(5, 17.7).status).toBe('over');
+  });
+
   it('passes a two-storey townhouse block that sits well inside the lot', () => {
     const { result, byId } = check('townhouses', 'GRZ1', box(3, 6, 17, 30), 2);
     expect(result).toMatchObject({ state: 'checked', code: { clause: '55' } });

@@ -9,6 +9,8 @@ import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
 import { heightsOf } from './lib/sketch/floors';
+import { coreHeads } from './lib/sketch/coreHeads';
+import type { Tier } from './lib/sketch/stepBacks';
 import type { BuiltTier } from './useOthers';
 
 export const TRIMMED = 'Trim has cut this outline, so Parti can’t lay it out. Pull the walls inside the boundary, or turn Trim to boundary off.';
@@ -29,7 +31,14 @@ export interface Apartments {
   /** Floors shown, counted from the ground. The rest are lifted off. */
   floor: number;
   tallest: number;
+  /** The tallest floor shows the top plan with the roof off. Anything higher puts the roof back. */
   setFloor: (floor: number) => void;
+  /** The roof is on, so no plan shows from above. */
+  roof: boolean;
+  /** Being arranged, which keeps the roof off. */
+  arranging: boolean;
+  /** Stairs and lifts above the roof. */
+  heads: Tier[];
   layout: Layout | undefined;
   /** Shows a layout while something is being dragged. null goes back to the real one. */
   preview: (layout: Layout | null) => void;
@@ -49,6 +58,7 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   const [shown, setShown] = useState(true);
   const [draft, setDraft] = useState<Layout | null>(null);
   const [pickAt, setPickAt] = useState<Position | null>(null);
+  /** null: roof on. Infinity: roof off, every floor there. */
   const [cut, setCut] = useState<number | null>(null);
   const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
   const ring = building?.ring;
@@ -73,6 +83,8 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   const tallest = Math.max(1, ...(tiers ?? []).map((t) => t.storeys));
   const floor = Math.min(cut ?? tallest, tallest);
   const arranging = !!building?.arranging;
+  const roof = cut === null && !arranging;
+  const heads = useMemo(() => (opened?.plan.kind === 'ok' && tiers && heights !== null ? coreHeads(opened.plan.floors, tiers, heights) : []), [opened, floors]);
   const pickedHome = useMemo((): Picked | null => {
     if (!pickAt || !arranging || !shown || opened?.plan.kind !== 'ok') return null;
     const storeys = Math.max(0, ...(tiers ?? []).filter((t) => insideRing(pickAt, t.ring)).map((t) => t.storeys));
@@ -80,5 +92,5 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
     const home = on && homeAt(on, pickAt);
     return home ? { home, number: on.homes.indexOf(home) + 1, floor: on } : null;
   }, [pickAt, arranging, shown, opened, tiers, floor]);
-  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, layout, shown, floor, tallest, pickedHome]);
+  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n > tallest ? null : n === tallest ? Infinity : Math.max(1, n)), roof, arranging, heads }, [opened, chosen, streetDeg, layout, shown, floor, tallest, pickedHome, roof, arranging, heads]);
 }
