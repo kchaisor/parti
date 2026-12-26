@@ -2,7 +2,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { formatEdgeM, formatHingeAngle } from '../lib/sketch/edgeLabels';
 import { localProjector } from '../lib/sketch/projection';
-import { centreOf, mainAngleDeg, nearestGap } from '../lib/sketch/site';
+import { centreOf, mainAngleDeg, nearestGap } from '../lib/sketch/placing';
 import { othersOf, type SketchState } from '../lib/sketch/state';
 import { TOUCH_HIT_RADIUS_PX } from '../lib/sketch/tolerances';
 import { EDGE_HIGHLIGHT_COLOURS, SKETCH_COLOURS } from '../theme';

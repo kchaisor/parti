@@ -4,7 +4,7 @@ import { planApartments, type ApartmentPlan } from './lib/sketch/apartments';
 import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
-import type { BuiltBlock } from './useSite';
+import type { BuiltBlock } from './useOthers';
 
 export const TRIMMED = 'Trim has cut this outline, so Parti can’t lay it out. Pull the walls inside the boundary, or turn Trim to boundary off.';
 

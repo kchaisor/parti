@@ -8,7 +8,7 @@ import { measureSketch, type Measure } from './lib/sketch/measure';
 import { checkStandards, type OtherBuilding, type StandardsResult } from './lib/sketch/standardChecks';
 import type { SketchState } from './lib/sketch/state';
 import { parcelEdges } from './lib/sketch/streetEdge';
-import type { BuiltBlock, OtherOnSite } from './useSite';
+import type { BuiltBlock, OtherOnSite } from './useOthers';
 
 export interface StandardsReport {
   result: StandardsResult;

@@ -4,7 +4,7 @@ import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
 import { isSplit } from './lib/sketch/blocks';
-import type { BuiltBlock } from './useSite';
+import type { BuiltBlock } from './useOthers';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import type { StandardsReport } from './useStandards';

@@ -25,7 +25,7 @@ import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdg
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { useApartments } from './useApartments';
-import { builtBlocks, useOthers, type BuiltBlock } from './useSite';
+import { builtBlocks, useOthers, type BuiltBlock } from './useOthers';
 import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
 import { attachTouchInput, type DirectGesture, type DirectKind, type TouchInputHandle } from './map/touchInput';

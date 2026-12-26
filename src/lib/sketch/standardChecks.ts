@@ -22,7 +22,7 @@ import {
   type Code,
   type HeightLimit,
 } from './standards';
-import { nearestGap } from './site';
+import { nearestGap } from './placing';
 import type { ParcelEdge } from './streetEdge';
 
 /** check: Parti can't tell from what it knows, so a person has to. */

@@ -6,10 +6,10 @@ import type { Footprint } from './lib/sketch/clip';
 import type { DesignAction } from './lib/sketch/design';
 import { parseNumber } from './lib/sketch/mass';
 import { buildingName, storeyRange } from './lib/sketch/panelCopy';
-import { copyShift, evenShifts, gapShift, moverOf, nearestGap } from './lib/sketch/site';
+import { copyShift, evenShifts, gapShift, moverOf, nearestGap } from './lib/sketch/placing';
 import { buildingsOf, othersOf, slotOf, type SketchState } from './lib/sketch/state';
 import type { Apartments } from './useApartments';
-import type { BuiltBlock, OtherOnSite } from './useSite';
+import type { BuiltBlock, OtherOnSite } from './useOthers';
 
 interface Props {
   state: SketchState;

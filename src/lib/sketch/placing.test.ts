@@ -6,7 +6,7 @@ import { fitToStandards } from './fitStandards';
 import { defaultSuggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { localProjector, type Metres } from './projection';
-import { copyShift, dragShift, dragTurn, evenShifts, gapBetween, gapShift, mainAngleDeg, moveBuilding, moverOf } from './site';
+import { copyShift, dragShift, dragTurn, evenShifts, gapBetween, gapShift, mainAngleDeg, moveBuilding, moverOf } from './placing';
 import { checkStandards } from './standardChecks';
 import { buildingsOf, slotOf, type Building } from './state';
 import { parcelEdges } from './streetEdge';

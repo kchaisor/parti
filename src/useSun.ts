@@ -7,7 +7,7 @@ import { castShadow, type ShadowPart } from './lib/sketch/shadow';
 import { sunDate, sunPosition, type SunDay } from './lib/sketch/sun';
 import type { SketchState } from './lib/sketch/state';
 import { addShadowLayers, setShadow } from './map/shadow';
-import type { BuiltBlock, OtherOnSite } from './useSite';
+import type { BuiltBlock, OtherOnSite } from './useOthers';
 
 export interface SunView {
   open: boolean;

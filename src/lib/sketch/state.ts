@@ -8,7 +8,7 @@ import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Sp
 import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { localProjector, type Metres } from './projection';
-import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './site';
+import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './placing';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
