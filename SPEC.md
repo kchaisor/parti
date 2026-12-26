@@ -156,7 +156,7 @@ Kelvin (25 Dec 2026): "make the sketches conform to a rigid geometry so if i dra
 5. Polyline corners are placed on purpose, so squaring moves them but never removes one.
 6. The tolerances in `src/lib/sketch/rigid.ts` are working guesses. Tested with simulated strokes and a trace of Kelvin's screenshot, not on a real iPad.
 
-### In line with the site (draft PR, not merged)
+### In line with the site (merged to main 26 Dec 2026, PR #26)
 Kelvin (26 Dec 2026): "when doing free hand drawing the blocks should try to be perpendicular to the site".
 1. A building drawn by hand, in freehand or 3D sketch, turns about its middle so its walls run along and square to the site boundary. Its size and shape stay as drawn.
 2. On a lot with several boundary directions it takes the nearest one. Directions within 6 degrees count as one, set by the longest boundary, and boundaries that make up less than 15 percent of the outline are ignored.
@@ -178,7 +178,7 @@ Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
 9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground. Upper floors can step back: see Different floors.
 
-### Auto split (draft PR, not merged)
+### Auto split (merged to main 26 Dec 2026, PR #27)
 Kelvin (26 Dec 2026): "can the blocks auto split to the most optimized sizes instead of me doing it manually?"
 1. A new apartment building is split into blocks by itself, just after it rises. Undo or Join all makes it one block again. "Auto", in the Split tool, does it again after a change, in place of the cuts there now.
 2. "Most optimized" is read as: the cuts that keep the most floor in homes when each block stands on its own, with a lift and no more stairs than its height calls for (one, or two once its top floor is more than 25 m up). Any block can then go up or down on its own.
