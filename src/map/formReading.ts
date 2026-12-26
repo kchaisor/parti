@@ -1,7 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { DrawnForm, InkPoint } from '../lib/sketch/formInk';
 import { formReader } from '../lib/sketch/formSketch';
-import { squareUp } from '../lib/sketch/state';
+import { squareToSite, type DrawnOn } from '../lib/sketch/state';
 import { mapCamera } from './mapCamera';
 
 /** Long enough that a run of quick strokes is read once, at the end. */
@@ -9,7 +9,7 @@ const PAUSE_MS = 250;
 const SLICE_MS = 8;
 
 /** Reads the strokes in short slices once the pen rests. Returns a cancel for when another stroke arrives. */
-export function readFormWhenIdle(map: MapLibreMap, strokes: InkPoint[][], onRead: (form: DrawnForm | null) => void): () => void {
+export function readFormWhenIdle(map: MapLibreMap, strokes: InkPoint[][], site: DrawnOn | null, onRead: (form: DrawnForm | null) => void): () => void {
   let timer = setTimeout(start, PAUSE_MS);
 
   function start() {
@@ -29,7 +29,7 @@ export function readFormWhenIdle(map: MapLibreMap, strokes: InkPoint[][], onRead
         const step = reader.next();
         if (!step.done) continue;
         const read = step.value;
-        onRead(read && { ...squareUp((read.loose ?? read.footprint).map(local.unproject), read.curved, read.loose && read.footprint.map(local.unproject)), heightM: read.heightM });
+        onRead(read && { ...squareToSite((read.loose ?? read.footprint).map(local.unproject), read.curved, read.loose && read.footprint.map(local.unproject), site), heightM: read.heightM });
         return;
       }
       timer = setTimeout(slice, 0);

@@ -280,7 +280,9 @@ describe('snap note and Undo snap', () => {
 
   it('says Squared up for a squared snap', () => {
     expect(panel(closedSnap('squared'))).toMatch(/data-testid="snap-note"[^>]*>Squared up</);
-    expect(snapNote('squared')).toBe('Squared up');
+    expect(snapNote({ kind: 'squared' })).toBe('Squared up');
+    expect(snapNote({ kind: 'rectangle', lined: true })).toBe('Snapped to rectangle, in line with the site');
+    expect(snapNote({ kind: 'turned', lined: true })).toBe('Lined up with the site');
   });
 
   it('shows neither without a snap', () => {

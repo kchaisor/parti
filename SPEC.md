@@ -156,6 +156,16 @@ Kelvin (25 Dec 2026): "make the sketches conform to a rigid geometry so if i dra
 5. Polyline corners are placed on purpose, so squaring moves them but never removes one.
 6. The tolerances in `src/lib/sketch/rigid.ts` are working guesses. Tested with simulated strokes and a trace of Kelvin's screenshot, not on a real iPad.
 
+### In line with the site (draft PR, not merged)
+Kelvin (26 Dec 2026): "when doing free hand drawing the blocks should try to be perpendicular to the site".
+1. A building drawn by hand, in freehand or 3D sketch, turns about its middle so its walls run along and square to the site boundary. Its size and shape stay as drawn.
+2. On a lot with several boundary directions it takes the nearest one. Directions within 6 degrees count as one, set by the longest boundary, and boundaries that make up less than 15 percent of the outline are ignored.
+3. Kept as drawn: curves, and buildings turned about 25 degrees or more from every boundary.
+4. If turning would push it over the boundary or into the next building, it moves back by up to 3 m. If there is no room, it stays turned where it is.
+5. The panel says "in line with the site". Undo snap brings back the drawn outline.
+6. Polylines are unchanged: they already snap to the boundary while drawing. Buildings already on a lot don't turn; Move lines them up when turned to within 4 degrees.
+7. The figures are working guesses. Tested with simulated strokes and a trace of Kelvin's screenshot, not on a real iPad.
+
 ### Split into blocks (merged to main 25 Dec 2026, PR #15, squash 92efc24)
 Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can have multiple heights in the same floor plan. Like the l shape plan split into 3 blocks can have different heights".
 1. Split, in the toolbar beside the building, turns on a cutting line. Draw across the building where it shows on screen; the cut appears as you draw and is made on lift. It turns to run along or square to the walls when within 12 degrees, and lands on an inner corner when close.
