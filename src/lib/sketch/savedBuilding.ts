@@ -44,7 +44,7 @@ const BUILDING: Checks<Building> = {
     edited: matches<Suggestions['edited']>({ storeys: isBoolean, floorHeightM: isBoolean }),
   }),
   confirmed: oneOf(true),
-  snap: optional(matches<Snap>({ original: isLine(3), kind: oneOf('rectangle', 'squared') })),
+  snap: optional(matches<Snap>({ original: isLine(3), kind: oneOf('rectangle', 'squared', 'turned'), lined: optional(oneOf(true)) })),
   split: optional(isSplitTree),
   entrances: optional(isLine(1)),
   uses: optional(listOf(matches<UseRule>({ floor: isWhole(1), block: optional(isText), use: oneOf(...Object.keys(PROGRAMS)) }))),

@@ -6,7 +6,7 @@ import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys'
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, streetFacingDeg, type ParcelEdge, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
-import { slotOf, type SketchState } from './lib/sketch/state';
+import { ringsOf, slotOf, type SketchState } from './lib/sketch/state';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { heightsOf } from './lib/sketch/floors';
@@ -125,7 +125,7 @@ export function useSketch(
     const endStroke = (stroke: Px[]) => {
       const outline = outlineFromStroke(stroke);
       const ring = outline?.points.map(geoAt);
-      act({ type: 'strokeEnd', outline: outline && ring && { ring, curved: outline.curved, rigid: rigidOutline(ring, RIGID_FREEHAND, (p) => map.project([p[0], p[1]])) } });
+      act({ type: 'strokeEnd', outline: outline && ring && { ring, curved: outline.curved, rigid: rigidOutline(ring, RIGID_FREEHAND, (p) => map.project([p[0], p[1]])) }, parcel: geometryRef.current });
     };
 
     /** 3D sketch: the stroke is drawn on screen as it happens and joins the others on lift. */
@@ -500,7 +500,7 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady || !strokes?.length) return;
     syncInk(map, strokes);
-    const stop = readFormWhenIdle(map, strokes, (form) => dispatch({ type: 'readForm', form }));
+    const stop = readFormWhenIdle(map, strokes, geometryRef.current && { parcel: geometryRef.current, others: ringsOf(stateRef.current) }, (form) => dispatch({ type: 'readForm', form }));
     return () => {
       stop();
       removeInk(map);

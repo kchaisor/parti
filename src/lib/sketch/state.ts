@@ -16,13 +16,17 @@ import { tidyLayout, type Layout } from './layout';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
+import { alignToSite } from './siteAlign';
 import { SNAP_UNCHANGED_M } from './tolerances';
 
 export type DrawMode = 'polyline' | 'freehand' | 'form';
 
 export interface Snap {
   original: Position[];
-  kind: SnapKind;
+  /** 'turned' when lining up with the site was the only change. */
+  kind: SnapKind | 'turned';
+  /** Turned to run along and square to the site. */
+  lined?: true;
 }
 
 /** The other buildings on the lot. */
@@ -107,7 +111,7 @@ export type SketchAction =
   | { type: 'strokeStart'; point: Position }
   | { type: 'strokeMove'; point: Position }
   /** outline: the loop already cleaned up on screen. null means it was too small. Left out, the stroke is simplified on the ground. */
-  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean; rigid?: Position[] | null } | null }
+  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean; rigid?: Position[] | null } | null; parcel?: PolygonGeometry | null }
   /** 3D sketch: strokes stay on screen until the building they show is built. */
   | { type: 'addStroke'; stroke: InkPoint[]; view: HeldView }
   | { type: 'undoStroke' }
@@ -214,7 +218,7 @@ export function designOf(s: SketchState): SavedDesign | null {
   return all.length ? openBuilding(all, slotOf(s) ?? all.length - 1, siteOf(s).option) : null;
 }
 
-const ringsOf = (s: SketchState) => othersOf(s).map((b) => b.ring);
+export const ringsOf = (s: SketchState) => othersOf(s).map((b) => b.ring);
 
 const motionOf = (d: BuildingDrag): Motion => ({ shift: d.shift, turnDeg: d.turnDeg, about: centreOf(d.from.ring) });
 
@@ -289,6 +293,19 @@ export function squareUp(ring: Position[], curved: boolean, rigid?: Position[] |
   if (rigid) return { ring: rigid, snap: { original: ring, kind: rigid.length === 4 ? 'rectangle' : 'squared' } };
   const snapped = curved ? null : rationalise(ring);
   return snapped?.changed && snapped.kind !== 'none' ? { ring: snapped.ring, snap: { original: ring, kind: snapped.kind } } : { ring };
+}
+
+/** The lot a building is drawn on, and the outlines of the other buildings there. */
+export interface DrawnOn {
+  parcel: PolygonGeometry;
+  others: Position[][];
+}
+
+/** squareUp, then turned to line up with the site. For drawings by hand, where the exact angle is never meant. A curve has no walls to line up. */
+export function squareToSite(ring: Position[], curved: boolean, rigid: Position[] | null | undefined, site: DrawnOn | null): { ring: Position[]; snap?: Snap } {
+  const drawn = squareUp(ring, curved, rigid);
+  const lined = site && (drawn.snap || !curved) ? alignToSite(drawn.ring, site.parcel, site.others) : null;
+  return lined ? { ring: lined, snap: { original: ring, kind: drawn.snap?.kind ?? 'turned', lined: true } } : drawn;
 }
 
 /** Corners placed one by one are all meant, so squaring may move them but not remove any. */
@@ -373,7 +390,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const drawn = outline === undefined ? simplifyStroke(state.points) : (outline?.ring ?? null);
       const simplified = drawn && polygonAreaM2(drawn) >= MIN_OUTLINE_AREA_M2 ? drawn : null;
       if (simplified) {
-        const { ring, snap } = squareUp(simplified, !!outline?.curved, outline?.rigid);
+        const { ring, snap } = squareToSite(simplified, !!outline?.curved, outline?.rigid, action.parcel ? { parcel: action.parcel, others: ringsOf(state) } : null);
         return {
           kind: 'closed',
           buildingType: state.buildingType,
