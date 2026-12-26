@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
+import type { Layout } from './lib/sketch/layout';
 import { planApartments, type ApartmentPlan } from './lib/sketch/apartments';
+import type { Position } from './lib/geo';
+import type { FloorPlan, Home } from './lib/sketch/apartments';
+import { insideRing } from './lib/sketch/clip';
+import { homeAt } from './lib/sketch/places';
 import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
@@ -25,11 +30,25 @@ export interface Apartments {
   floor: number;
   tallest: number;
   setFloor: (floor: number) => void;
+  layout: Layout | undefined;
+  /** Shows a layout while something is being dragged. null goes back to the real one. */
+  preview: (layout: Layout | null) => void;
+  /** The apartment picked while arranging. */
+  pickedHome: Picked | null;
+  pick: (at: Position | null) => void;
+}
+export interface Picked {
+  home: Home;
+  /** Its number on the plan. */
+  number: number;
+  floor: FloorPlan;
 }
 
 /** Breaks an apartment building into homes once it is drawn. Waits while a wall is being pulled. */
 export function useApartments(state: SketchState, tiers: BuiltTier[] | null, streetDeg: number | null): Apartments | null {
   const [shown, setShown] = useState(true);
+  const [draft, setDraft] = useState<Layout | null>(null);
+  const [pickAt, setPickAt] = useState<Position | null>(null);
   const [cut, setCut] = useState<number | null>(null);
   const building = state.kind === 'closed' && state.confirmed && !state.pull && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
   const ring = building?.ring;
@@ -39,10 +58,11 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   const trimmed = !!tiers?.some((b) => b.footprint.kind !== 'ok' || b.footprint.trimmed);
   const split = building?.split;
   const steps = building?.steps;
+  const layout = (building && draft) ?? building?.layout;
   const plan = useMemo((): ApartmentPlan | null => {
     if (!ring || !tiers || heights === null) return null;
-    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights);
-  }, [ring, split, steps, floors, trimmed]);
+    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights, layout);
+  }, [ring, split, steps, floors, trimmed, layout]);
   const chosen = building?.entrances;
   const uses = building?.uses;
   const opened = useMemo(() => {
@@ -52,5 +72,13 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   }, [plan, chosen, streetDeg, uses]);
   const tallest = Math.max(1, ...(tiers ?? []).map((t) => t.storeys));
   const floor = Math.min(cut ?? tallest, tallest);
-  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, shown, floor, tallest]);
+  const arranging = !!building?.arranging;
+  const pickedHome = useMemo((): Picked | null => {
+    if (!pickAt || !arranging || !shown || opened?.plan.kind !== 'ok') return null;
+    const storeys = Math.max(0, ...(tiers ?? []).filter((t) => insideRing(pickAt, t.ring)).map((t) => t.storeys));
+    const on = opened.plan.floors.find((f) => f.from <= Math.min(storeys, floor) && f.to >= Math.min(storeys, floor));
+    const home = on && homeAt(on, pickAt);
+    return home ? { home, number: on.homes.indexOf(home) + 1, floor: on } : null;
+  }, [pickAt, arranging, shown, opened, tiers, floor]);
+  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n >= tallest ? null : Math.max(1, n)) }, [opened, chosen, streetDeg, layout, shown, floor, tallest, pickedHome]);
 }

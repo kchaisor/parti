@@ -19,7 +19,7 @@ import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from
 import { addDrawingLayers } from './map/drawingLayers';
 import { readFormWhenIdle } from './map/formReading';
 import { holdView, removeInk, syncInk } from './map/inkOverlay';
-import { cutsBetween, pickBlock, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
+import { cutsBetween, pickBlock, planPoint, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
 import { removeApartments, syncApartments } from './map/apartmentOverlay';
 import { attachMassView, setApartmentData, setMassData } from './map/mass';
 import { finishRise, startRise } from './map/massRise';
@@ -92,6 +92,11 @@ export function useSketch(
   /** The homes to draw in the building. The split tool needs the plain blocks. */
   const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
   const top = homes && apartments ? apartments.floor : undefined;
+  const pickedRing = apartments?.pickedHome?.home.ring ?? null;
+  const pickedRef = useRef(pickedRing);
+  pickedRef.current = pickedRing;
+  const pickRef = useRef(apartments?.pick);
+  pickRef.current = apartments?.pick;
   const topRef = useRef(top);
   topRef.current = top;
   const homesRef = useRef(homes);
@@ -178,18 +183,22 @@ export function useSketch(
         cancel: () => show(null),
       };
     };
-    /** A Pencil tap on a block picks it. Fingers and the mouse do this through the map's click. */
-    const blockTap = (at: Px): DirectGesture | null => {
+    /** Picks the apartment at this pixel while the building is being arranged, or else the block. */
+    const pickAt = (s: Extract<SketchState, { kind: 'closed' }>, at: Px) => {
+      if (s.arranging) pickRef.current?.(planPoint(map, s, at, topRef.current));
+      else if (s.split) act({ type: 'selectBlock', path: pickBlock(map, s, at, topRef.current) });
+    };
+    /** A Pencil tap on the building picks from it. Fingers and the mouse do this through the map's click. */
+    const buildingTap = (at: Px): DirectGesture | null => {
       const s = stateRef.current;
-      const path = s.kind === 'closed' && s.split ? pickBlock(map, s, at, topRef.current) : null;
-      if (path === null) return null;
+      if (s.kind !== 'closed' || !(s.split || s.arranging) || pickBlock(map, s, at, topRef.current) === null) return null;
       let tap = true;
       return {
         move: (points) => {
           if (points.some((p) => Math.hypot(p.x - at.x, p.y - at.y) >= MIN_CUT_PX)) tap = false;
         },
         end: () => {
-          if (tap) act({ type: 'selectBlock', path });
+          if (tap) pickAt(s, at);
         },
         cancel: () => {},
       };
@@ -209,7 +218,7 @@ export function useSketch(
       const pointer = touch.lastPointer();
       const built = stateRef.current;
       if (built.kind === 'closed') {
-        if (built.split && !built.splitting && !pressUsed && !pull.hits(e.point, pointer !== 'mouse')) act({ type: 'selectBlock', path: pickBlock(map, built, e.point, topRef.current) });
+        if (!built.splitting && !pressUsed && (built.arranging || !pull.hits(e.point, pointer !== 'mouse'))) pickAt(built, e.point);
         return;
       }
       // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
@@ -275,7 +284,7 @@ export function useSketch(
         act({ type: history === 'undo' && drawing ? 'undoVertex' : history });
         return;
       }
-      if (e.key === 'Escape') act({ type: splitting() ? 'endSplit' : 'cancel' });
+      if (e.key === 'Escape') act({ type: splitting() ? 'endSplit' : stateRef.current.kind === 'closed' && stateRef.current.arranging ? 'endArrange' : 'cancel' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
         act({ type: 'undoVertex' });
@@ -336,7 +345,7 @@ export function useSketch(
       const s = stateRef.current;
       pressUsed = false;
       if (splitting()) return cutStroke(at);
-      if (!isSketching(s)) return pull.begin(at) ?? (kind === 'pen' ? blockTap(at) : null);
+      if (!isSketching(s)) return pull.begin(at) ?? (kind === 'pen' ? buildingTap(at) : null);
       if (drawsForm(s)) return formStroke(at);
       if (s.mode === 'freehand') return s.kind === 'idle' ? freehandStroke(at) : null;
       return kind === 'pen' ? penLine(at) : null;
@@ -392,8 +401,8 @@ export function useSketch(
     liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
     syncBlockCuts(map, state, !!homes);
-    syncApartments(map, state, homes, top ?? Infinity);
-  }, [mapRef, mapReady, state, live, geometry, homes, top]);
+    syncApartments(map, state, homes, top ?? Infinity, pickedRing);
+  }, [mapRef, mapReady, state, live, geometry, homes, top, pickedRing]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -401,7 +410,7 @@ export function useSketch(
     const relabel = () => {
       setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
       syncBlockCuts(map, stateRef.current, !!homesRef.current);
-      syncApartments(map, stateRef.current, homesRef.current, topRef.current ?? Infinity);
+      syncApartments(map, stateRef.current, homesRef.current, topRef.current ?? Infinity, pickedRef.current);
     };
     map.on('move', relabel);
     return () => {

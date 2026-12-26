@@ -8,7 +8,7 @@ import type { Metres } from '../lib/sketch/projection';
 import { topOf } from '../lib/sketch/floors';
 import type { SketchState } from '../lib/sketch/state';
 import { PLAN_COLOURS } from '../theme';
-import { blockView, shownTiers } from './blockOverlay';
+import { blockView, roofPoint, shownTiers } from './blockOverlay';
 
 export const APARTMENTS_TESTID = 'apartment-lines';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -62,6 +62,9 @@ type Segment = [Position, Position];
 const edges = (ring: Position[]): Segment[] => ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
 const between = (a: Position, b: Position, t: number): Position => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
+/** Just inside a room's corner, so it is read as on that room's block. */
+const inward = (p: Position, ring: Position[]): Position => between(p, [ring.reduce((n, q) => n + q[0], 0) / ring.length, ring.reduce((n, q) => n + q[1], 0) / ring.length], 0.002);
+
 /** Treads across the short way of a stair. */
 function treads([a, b, c, d]: Position[], wide: boolean): Segment[] {
   return Array.from({ length: STAIR_TREADS - 1 }, (_, i): Segment => {
@@ -83,7 +86,7 @@ interface Label {
 const LOADING_LABEL = { double: 'Double loaded', single: 'Single loaded' } as const;
 
 /** Draws the plan of the top floor shown on each block: walls, stairs, lifts and labels. */
-export function syncApartments(map: MapLibreMap, state: SketchState, floors: FloorPlan[] | null, top: number): void {
+export function syncApartments(map: MapLibreMap, state: SketchState, floors: FloorPlan[] | null, top: number, picked: Position[] | null = null): void {
   const s: Closed | null = state.kind === 'closed' ? state : null;
   const view = s && floors ? blockView(map, s) : null;
   if (!s || !floors || !view) {
@@ -170,7 +173,7 @@ export function syncApartments(map: MapLibreMap, state: SketchState, floors: Flo
       if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${i + 1}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], ...room(p.ring) });
     });
     plan.homes.forEach((h, i) => {
-      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²`], ...room(h.ring) });
+      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²${h.kept ? ', locked' : ''}`], ...room(h.ring) });
     });
   }
   o.walls.setAttribute('d', paths.walls);
@@ -178,7 +181,10 @@ export function syncApartments(map: MapLibreMap, state: SketchState, floors: Flo
 
   // Tiers are listed from the ground up, so the last is the block's top roof.
   const chosen = s.split ? blocks.filter((b) => b.path === s.selectedBlock).pop() : undefined;
-  const outline = chosen?.ring.map((p) => view.cam.project([...view.project(p), view.flat ? 0 : topOf(view.heights, chosen.storeys)])) ?? [];
+  // Part of a home can lie under the floors above, so its lowest corner gives its height.
+  const corners = picked?.flatMap((p) => roofPoint(map, s, inward(p, picked), top) ?? []) ?? [];
+  const [shape, height] = corners.length ? [picked!, Math.min(...corners.map((c) => c.height))] : [chosen?.ring ?? [], chosen && !view.flat ? topOf(view.heights, chosen.storeys) : 0];
+  const outline = shape.map((p) => view.cam.project([...view.project(p), height]));
   o.selected.setAttribute('d', outline.length ? `M${outline.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}Z` : '');
 
   const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];

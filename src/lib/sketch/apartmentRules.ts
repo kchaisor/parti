@@ -66,6 +66,8 @@ export interface Program {
   maxDepthM: number;
   /** Front doors open off the corridor, or straight outside. */
   door: 'corridor' | 'outside';
+  /** Added cost of a unit of this kind here, on top of how well its size fits. */
+  kindCost?: (kind: string, a: number) => number;
 }
 export const PROGRAMS: Record<FloorUse, Program> = {
   apartments: { sizes: HOME_SIZES, maxDepthM: MAX_HOME_DEPTH_M, door: 'corridor' },

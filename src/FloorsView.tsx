@@ -3,7 +3,7 @@ import { NumberField } from './NumberField';
 import type { FloorUse } from './lib/sketch/apartmentRules';
 import { isSplit } from './lib/sketch/blocks';
 import { findBuildingType } from './lib/sketch/buildingTypes';
-import { compassName } from './lib/sketch/entrances';
+import { compass } from './lib/sketch/entrances';
 import { floorHeight, guessesTallGround, heightsOf, useAt } from './lib/sketch/floors';
 import { validFloorHeight } from './lib/sketch/mass';
 import { blockName } from './lib/sketch/panelCopy';
@@ -186,7 +186,7 @@ function Step({ state, floor, tallest, streetDeg, dispatch }: EditProps & { tall
           ))}
         </div>
       </fieldset>
-      {side === 'other' && <p className="muted">Set for walls facing {compassName(step!.facingDeg!).toLowerCase()}.</p>}
+      {side === 'other' && <p className="muted">Set for walls facing {compass(step!.facingDeg!).toLowerCase()}.</p>}
       {step && (
         <NumberField
           label="Step in (m)"

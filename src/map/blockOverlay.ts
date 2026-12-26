@@ -1,8 +1,10 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { blockAt, cutsFromLine, visibleCuts, type BlockView, type NewCut } from '../lib/sketch/blocks';
+import { blockAt, cutsFromLine, frontAt, visibleCuts, type BlockView, type NewCut } from '../lib/sketch/blocks';
 import { heightsOf, topOf } from '../lib/sketch/floors';
 import { tiersIn, type Closed, type SketchState } from '../lib/sketch/state';
 import type { Tier } from '../lib/sketch/stepBacks';
+import type { Position } from '../lib/geo';
+import { insideRing } from '../lib/sketch/clip';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { mapCamera } from './mapCamera';
 import { isPlanPitch } from './mass';
@@ -101,3 +103,37 @@ export function removeBlockOverlay(map: MapLibreMap): void {
 
 /** Whether the building stands in front of this spot on the ground outside it. */
 export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBlock(map, s, at, top) !== null;
+
+export interface RoofPoint {
+  px: Px;
+  height: number;
+  /** A taller block stands in front. */
+  behind: boolean;
+}
+
+/** Where a point on the plan is drawn, on top of the highest floor over it. */
+export function roofPoint(map: MapLibreMap, s: Closed, at: Position, top?: number): RoofPoint | null {
+  const view = blockView(map, s);
+  if (!view) return null;
+  const tiers = shownTiers(s, top);
+  const p = view.project(at);
+  const own = tiers.filter((t) => insideRing(p, t.ring.map(view.project))).reduce<Tier | null>((a, b) => (a && a.storeys >= b.storeys ? a : b), null) ?? tiers[0];
+  const height = view.flat ? 0 : topOf(view.heights, own.storeys);
+  const px = view.cam.project([...p, height]);
+  const front = frontAt(tiers, px, view);
+  return { px, height, behind: front !== null && front !== own };
+}
+
+/** The point on the plan drawn at this pixel, at this height. */
+export function fromRoof(map: MapLibreMap, s: Closed, px: Px, height: number): Position | null {
+  const view = blockView(map, s);
+  const p = view?.cam.atHeight(px, height);
+  return view && p ? view.unproject(p) : null;
+}
+
+/** The point on the plan of the block at this pixel. */
+export function planPoint(map: MapLibreMap, s: Closed, px: Px, top?: number): Position | null {
+  const view = blockView(map, s);
+  const tier = view && frontAt(shownTiers(s, top), px, view);
+  return tier ? fromRoof(map, s, px, view.flat ? 0 : topOf(view.heights, tier.storeys)) : null;
+}

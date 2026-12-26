@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
 import { EntranceMarkers } from './EntranceMarkers';
+import { LayoutGrips } from './LayoutGrips';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { useStandards } from './useStandards';
@@ -125,7 +126,8 @@ export function App() {
 
       {sun && <SunCard sun={sun} />}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <LayoutGrips mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} apartments={sketch.apartments} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©
