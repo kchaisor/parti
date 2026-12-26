@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { blockAt, blocksOf, cutsFromLine, visibleCuts, type BlockView, type NewCut, type Split } from '../lib/sketch/blocks';
+import { blockAt, blocksOf, cutsFromLine, visibleCuts, type Block, type BlockView, type NewCut, type Split } from '../lib/sketch/blocks';
 import type { SketchState } from '../lib/sketch/state';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { mapCamera } from './mapCamera';
@@ -18,15 +18,18 @@ const overlays = new WeakMap<MapLibreMap, { svg: SVGSVGElement; cuts: SVGPathEle
 
 const splitOf = (s: Closed): Split => s.split ?? { storeys: s.suggestions.storeys };
 
-function blockView(map: MapLibreMap, s: Closed): BlockView | null {
+export function blockView(map: MapLibreMap, s: Closed): BlockView | null {
   const view = mapCamera(map);
   return view && { cam: view.cam, ...view.local, floorHeightM: s.suggestions.floorHeightM, flat: isPlanPitch(map.getPitch()) };
 }
 
+/** The blocks as shown, cut off above `top` floors. */
+export const shownBlocks = (s: Closed, top = Infinity): Block[] => blocksOf(s.ring, splitOf(s)).map((b) => ({ ...b, storeys: Math.min(b.storeys, top) }));
+
 /** The block at this pixel, or null off the building. */
-export function pickBlock(map: MapLibreMap, s: Closed, at: Px): string | null {
+export function pickBlock(map: MapLibreMap, s: Closed, at: Px, top?: number): string | null {
   const view = blockView(map, s);
-  return view && blockAt(blocksOf(s.ring, splitOf(s)), at, view);
+  return view && blockAt(shownBlocks(s, top), at, view);
 }
 
 /** The cuts a line drawn between two pixels would make. */
@@ -65,8 +68,8 @@ function overlayFor(map: MapLibreMap) {
 const pathOf = (lines: Px[][]) => lines.map((l) => `M${l.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}`).join('');
 
 /** Draws the lines between blocks on the roofs. */
-export function syncBlockCuts(map: MapLibreMap, s: SketchState): void {
-  const view = s.kind === 'closed' && s.split ? blockView(map, s) : null;
+export function syncBlockCuts(map: MapLibreMap, s: SketchState, hidden = false): void {
+  const view = !hidden && s.kind === 'closed' && s.split ? blockView(map, s) : null;
   if (s.kind !== 'closed' || !s.split || !view) {
     overlays.get(map)?.cuts.setAttribute('d', '');
     return;
@@ -96,3 +99,6 @@ export function removeBlockOverlay(map: MapLibreMap): void {
   overlays.get(map)?.svg.remove();
   overlays.delete(map);
 }
+
+/** Whether the building stands in front of this spot on the ground outside it. */
+export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBlock(map, s, at, top) !== null;

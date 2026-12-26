@@ -1,7 +1,6 @@
 import type { Position } from '../geo';
 import { isAlignedRectangle, type Measure } from './measure';
 import type { StreetEdge, StreetEdgeMethod } from './streetEdge';
-import type { SetbackFlag } from './rules';
 import type { SnapKind } from './rationalise';
 import type { SketchState } from './state';
 
@@ -51,21 +50,6 @@ export function dimsView(
     note: dimsNote(frame?.method ?? null, edgeLengths),
     edgeLengths,
   };
-}
-
-export function flagSummary(flag: SetbackFlag, formatM: (m: number) => string): string {
-  switch (flag.state) {
-    case 'no-rule':
-      return "No rule in Parti's table yet";
-    case 'zone-unknown':
-      return 'Zone not available yet';
-    case 'outside':
-      return 'Sketch is outside the parcel';
-    case 'meets':
-      return `Meets ${flag.rule.clause} figure of ${formatM(flag.rule.minBoundaryM)}`;
-    case 'too-close':
-      return `Too close to ${flag.rule.clause} figure of ${formatM(flag.rule.minBoundaryM)}`;
-  }
 }
 
 export function pointsWord(n: number): string {

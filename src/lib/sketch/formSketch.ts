@@ -1,6 +1,7 @@
 import { insideRing, selfIntersects, signedAreaM } from './clip';
 import { inkShapes } from './inkRegions';
 import type { Metres } from './projection';
+import { RIGID_FORM, RIGID_FREEHAND, rigidRing, rigidShape, type RigidShape } from './rigid';
 import { strokeLoops } from './strokeLoops';
 import { outlineFromStroke } from './strokeOutline';
 import type { Point3, ViewCamera } from './viewCamera';
@@ -19,6 +20,8 @@ export interface FormReading {
   /** Footprint on the ground, in the camera's local metres. */
   footprint: Metres[];
   curved: boolean;
+  /** The outline before its walls were made square, when that changed it. */
+  loose?: Metres[];
   /** Metres, or null when only a flat outline has been drawn so far. */
   heightM: number | null;
   /** 0 to 1: how well the building's edges and the strokes match. */
@@ -40,6 +43,8 @@ const REFINE_STEPS = 9;
 const SHORTLIST = 24;
 const MIN_AREA_M2 = 4;
 const MIN_EXPLAINED = 0.8;
+/** Wavier strokes are still accepted when they come out as a square-cornered building. */
+const MIN_EXPLAINED_RIGID = 0.68;
 const MIN_DRAWN = 0.4;
 const FLAT_EXPLAINED = 0.9;
 /** A simpler building wins when two match about as well. */
@@ -158,11 +163,13 @@ const FIT_STEPS_M = [0.6, 0.3, 0.15, 0.07];
 const FIT_PASSES = 4;
 const FIT_SAMPLES = 12;
 
-/** Nudges corners and height until the building's edges run through the middle of the strokes. */
-function fitToInk(reading: FormReading, ink: Px[], cam: ViewCamera, reach: number, near: (p: Px) => number): FormReading {
-  const { heightM } = reading;
-  if (reading.curved) return reading;
-  type Fit = { ring: Metres[]; h: number | null };
+interface Fit {
+  ring: Metres[];
+  h: number | null;
+}
+
+/** How far a building's drawn edges are from the strokes, both ways. Edges nobody drew must not pull on the fit. */
+function inkCost(start: Fit, ink: Px[], cam: ViewCamera, reach: number, near: (p: Px) => number) {
   const linesOf = ({ ring, h }: Fit): [Px, Px][] => {
     const base = ring.map((p) => cam.project([...p, 0]));
     const next = (i: number) => (i + 1) % ring.length;
@@ -180,9 +187,8 @@ function fitToInk(reading: FormReading, ink: Px[], cam: ViewCamera, reach: numbe
     }
     return sum / (FIT_SAMPLES + 1);
   };
-  // Edges nobody drew must not pull on the fit.
-  const drawn = linesOf({ ring: reading.footprint, h: heightM }).map((l) => miss(l) < (reach * reach) / 2);
-  const cost = (fit: Fit): number => {
+  const drawn = linesOf(start).map((l) => miss(l) < (reach * reach) / 2);
+  return (fit: Fit): number => {
     const lines = linesOf(fit).filter((_, i) => drawn[i]);
     let sum = 0;
     for (const p of ink) {
@@ -192,7 +198,19 @@ function fitToInk(reading: FormReading, ink: Px[], cam: ViewCamera, reach: numbe
     }
     return sum / ink.length + lines.reduce((n, l) => n + miss(l), 0) / Math.max(1, lines.length);
   };
-  let best: Fit = { ring: reading.footprint, h: heightM };
+}
+
+/** The same roof on screen, at another height. */
+function slideRoof(ring: Metres[], from: number, to: number, cam: ViewCamera): Metres[] | null {
+  const slid = ring.map((p) => cam.atHeight(cam.project([...p, from]), to));
+  return slid.every((p) => p !== null) ? (slid as Metres[]) : null;
+}
+
+/** Nudges corners and height until the building's edges run through the middle of the strokes. */
+function fitToInk(reading: FormReading, ink: Px[], cam: ViewCamera, reach: number, near: (p: Px) => number): FormReading {
+  if (reading.curved) return reading;
+  let best: Fit = { ring: reading.footprint, h: reading.heightM };
+  const cost = inkCost(best, ink, cam, reach, near);
   let least = cost(best);
   const attempt = (fit: Fit | null) => {
     if (!fit || (fit.h !== null && fit.h < MIN_HEIGHT_M) || selfIntersects(fit.ring)) return;
@@ -211,14 +229,68 @@ function fitToInk(reading: FormReading, ink: Px[], cam: ViewCamera, reach: numbe
         if (best.h === null) break;
         const [from, h] = [best.h, best.h + dh];
         attempt({ ring: best.ring, h });
-        // The same roof on screen, at another height.
-        const slid = best.ring.map((p) => cam.atHeight(cam.project([...p, from]), h));
-        if (slid.every((p) => p !== null)) attempt({ ring: slid as Metres[], h });
+        const slid = slideRoof(best.ring, from, h, cam);
+        attempt(slid && { ring: slid, h });
       }
       if (least === before) break;
     }
   }
   return { ...reading, footprint: best.ring, heightM: best.h };
+}
+
+/** Makes the walls square when the footprint is close to that, then slides and turns the whole shape onto the strokes. */
+function makeRigid(reading: FormReading, ink: Px[], cam: ViewCamera, reach: number, near: (p: Px) => number): FormReading {
+  const { footprint: loose, heightM } = reading;
+  const centre: Metres = [loose.reduce((n, p) => n + p[0], 0) / loose.length, loose.reduce((n, p) => n + p[1], 0) / loose.length];
+  const seen = (p: Metres): Metres => {
+    const px = cam.project([p[0] + centre[0], p[1] + centre[1], heightM ?? 0]);
+    return [px.x, px.y];
+  };
+  const local = loose.map((p): Metres => [p[0] - centre[0], p[1] - centre[1]]);
+  const place = (s: RigidShape) => rigidRing(s).map((p): Metres => [p[0] + centre[0], p[1] + centre[1]]);
+  const wide = reach * 1.5;
+  // A curve must stay close to square to be squared, but the tilt makes the wobble of straight walls look larger than it was.
+  const shape = rigidShape(local, reading.curved ? RIGID_FREEHAND : RIGID_FORM, seen);
+  if (!shape) return reading;
+  let best = { shape, h: heightM };
+  const cost = inkCost({ ring: place(shape), h: heightM }, ink, cam, wide, (p) => Math.min(wide, near(p)));
+  let least = cost({ ring: place(shape), h: heightM });
+  const corners = shape.offsets.length;
+  const area = Math.abs(signedAreaM(place(shape)));
+  const attempt = (next: typeof best) => {
+    if (next.h !== null && next.h < MIN_HEIGHT_M) return;
+    const ring = place(next.shape);
+    // The drawing decides where the walls go, but not which walls there are.
+    if (selfIntersects(ring) || Math.abs(Math.abs(signedAreaM(ring)) / area - 1) > 0.35) return;
+    const c = cost({ ring, h: next.h });
+    if (c < least) [best, least] = [next, c];
+  };
+  const shifted = (s: RigidShape, i: number, by: number): RigidShape => ({ ...s, offsets: s.offsets.map((o, k) => (k === i ? o + by : o)) });
+  for (const step of FIT_STEPS_M) {
+    for (let pass = 0; pass < FIT_PASSES; pass++) {
+      const before = least;
+      for (const by of [step, -step]) {
+        attempt({ ...best, shape: { ...best.shape, angle: best.shape.angle + by * 0.1 } });
+        for (let i = 0; i < corners; i++) attempt({ ...best, shape: shifted(best.shape, i, by) });
+        for (const odd of [0, 1]) attempt({ ...best, shape: { ...best.shape, offsets: best.shape.offsets.map((o, k) => (k % 2 === odd ? o + by : o)) } });
+        if (best.h === null) continue;
+        const h = best.h + by;
+        attempt({ ...best, h });
+        const slid = slideRoof(place(best.shape), best.h, h, cam);
+        // A roof seen at another height is the same shape, moved and scaled, so its walls keep their direction.
+        if (slid) {
+          const [c, s] = [Math.cos(best.shape.angle), Math.sin(best.shape.angle)];
+          const offsets = best.shape.offsets.map((_, i) => {
+            const [x, y] = [slid[i][0] - centre[0], slid[i][1] - centre[1]];
+            return i % 2 === 0 ? y * c - x * s : x * c + y * s;
+          });
+          attempt({ shape: { ...best.shape, offsets }, h });
+        }
+      }
+      if (least === before) break;
+    }
+  }
+  return { ...reading, footprint: place(best.shape), heightM: best.h, curved: false, loose };
 }
 
 export function readFormSketch(strokes: Px[][], cam: ViewCamera): FormReading | null {
@@ -328,7 +400,8 @@ export function* formReader(strokes: Px[][], cam: ViewCamera): Generator<void, F
     }
     return best;
   };
-  if (flat && flat.explained >= FLAT_EXPLAINED) return fitToInk(simplify(flat).reading, ink, cam, reach, near);
+  const finish = (s: Scored) => makeRigid(fitToInk(simplify(s).reading, ink, cam, reach, near), ink, cam, reach, near);
+  if (flat && flat.explained >= FLAT_EXPLAINED) return finish(flat);
 
   rough.sort((a, b) => b.s.reading.match - a.s.reading.match);
   let winner: Scored | null = null;
@@ -341,5 +414,7 @@ export function* formReader(strokes: Px[][], cam: ViewCamera): Generator<void, F
       if (fine && (!winner || fine.reading.match > winner.reading.match)) winner = fine;
     }
   }
-  return winner && winner.explained >= MIN_EXPLAINED && winner.drawn >= MIN_DRAWN ? fitToInk(simplify(winner).reading, ink, cam, reach, near) : null;
+  if (!winner || winner.explained < MIN_EXPLAINED_RIGID || winner.drawn < MIN_DRAWN) return null;
+  const read = finish(winner);
+  return winner.explained >= MIN_EXPLAINED || read.loose ? read : null;
 }

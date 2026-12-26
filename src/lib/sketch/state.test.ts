@@ -310,3 +310,21 @@ describe('sketch state machine', () => {
     });
   });
 });
+
+describe('storeys guessed from the building type', () => {
+  const drawn = (id: string) => run([
+    { type: 'parcelSelected' }, { type: 'chooseType', id },
+    ...square.map((point): SketchAction => ({ type: 'addVertex', point })), { type: 'finish' },
+  ]);
+  const storeysOf = (s: SketchState) => s.kind === 'closed' && s.suggestions.storeys;
+
+  it('starts a house lower than an apartment building', () => {
+    expect([storeysOf(drawn('house')), storeysOf(drawn('multi-storey-apartment'))]).toEqual([2, 4]);
+  });
+
+  it('guesses again when the type changes, but never over a value you typed', () => {
+    const toHouse: SketchAction[] = [{ type: 'openTypePicker' }, { type: 'chooseType', id: 'house' }];
+    expect(storeysOf(run(toHouse, drawn('multi-storey-apartment')))).toBe(2);
+    expect(storeysOf(run([{ type: 'setStoreys', value: 6 }, ...toHouse], drawn('multi-storey-apartment')))).toBe(6);
+  });
+});

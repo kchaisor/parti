@@ -1,12 +1,17 @@
+import type { GroundUse } from './apartmentRules';
 import type { PolygonGeometry, Position } from '../geo';
 import { findBuildingType } from './buildingTypes';
-import { defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
+import { DEFAULT_STOREYS, defaultSuggestions, validFloorHeight, validStoreys, type Suggestions } from './mass';
 import { polygonAreaM2 } from './measure';
 import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge, signedOffsetAlongNormalM, type PullClamp } from './pushPull';
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
+import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
+import { localProjector } from './projection';
 import { rationalise, type SnapKind } from './rationalise';
+import { RIGID_PLACED, rigidOutline } from './rigid';
 import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
+import { SNAP_UNCHANGED_M } from './tolerances';
 
 export type DrawMode = 'polyline' | 'freehand' | 'form';
 
@@ -35,6 +40,10 @@ export type SketchState =
       /** Set once the building is split into blocks. suggestions.storeys is then the tallest block. */
       split?: Split;
       selectedBlock?: string;
+      /** Where people come in, on the ground. Left out, Parti picks. */
+      entrances?: Position[];
+      /** What the bottom of an apartment building is for. Left out, it is apartments. */
+      groundUse?: GroundUse;
       /** Lines drawn now cut the building. */
       splitting?: boolean;
     };
@@ -64,7 +73,7 @@ export type SketchAction =
   | { type: 'strokeStart'; point: Position }
   | { type: 'strokeMove'; point: Position }
   /** outline: the loop already cleaned up on screen. null means it was too small. Left out, the stroke is simplified on the ground. */
-  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean } | null }
+  | { type: 'strokeEnd'; outline?: { ring: Position[]; curved: boolean; rigid?: Position[] | null } | null }
   /** 3D sketch: strokes stay on screen until the building they show is built. */
   | { type: 'addStroke'; stroke: InkPoint[]; view: HeldView }
   | { type: 'undoStroke' }
@@ -88,13 +97,18 @@ export type SketchAction =
   | ({ type: 'pullStart' } & PullStart)
   | { type: 'pullMove'; point: Position; parcel: PolygonGeometry | null }
   | { type: 'pullEnd' }
-  | { type: 'pullCancel' };
+  | { type: 'pullCancel' }
+  | { type: 'applyFit'; form: FittedForm }
+  | { type: 'setEntrances'; entrances: Position[] }
+  | { type: 'setGroundUse'; use: GroundUse };
 
 export const initialSketch: SketchState = { kind: 'none' };
 
 type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 
 type Closed = Extract<SketchState, { kind: 'closed' }>;
+
+const guessedStoreys = (s: { buildingType: string }) => findBuildingType(s.buildingType)?.storeys ?? DEFAULT_STOREYS;
 
 const isEditable = (s: SketchState): s is Closed => s.kind === 'closed' && s.confirmed;
 
@@ -126,10 +140,21 @@ const pickerOf = (s: Typed): { changingType?: true } => (s.changingType ? { chan
 
 export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
 
-/** Squares up a drawn ring. A drawn curve stays a curve: squaring it up would flatten it into facets. */
-export function squareUp(ring: Position[], curved: boolean): { ring: Position[]; snap?: Snap } {
+/** Squares up a drawn ring, to its rigid shape if it has one. Any other curve stays a curve: squaring it up would flatten it into facets. */
+export function squareUp(ring: Position[], curved: boolean, rigid?: Position[] | null): { ring: Position[]; snap?: Snap } {
+  if (rigid) return { ring: rigid, snap: { original: ring, kind: rigid.length === 4 ? 'rectangle' : 'squared' } };
   const snapped = curved ? null : rationalise(ring);
   return snapped?.changed && snapped.kind !== 'none' ? { ring: snapped.ring, snap: { original: ring, kind: snapped.kind } } : { ring };
+}
+
+/** Corners placed one by one are all meant, so squaring may move them but not remove any. */
+function squarePlaced(points: Position[]): { ring: Position[]; snap?: Snap } {
+  const rigid = rigidOutline(points, RIGID_PLACED);
+  if (rigid?.length !== points.length) return squareUp(points, false);
+  const { project } = localProjector(points[0]);
+  const corners = rigid.map(project);
+  const moved = points.map(project).some((p) => corners.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > SNAP_UNCHANGED_M));
+  return moved ? squareUp(points, false, rigid) : { ring: points };
 }
 
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
@@ -146,7 +171,10 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode };
       if ((state.kind === 'drawing' || state.kind === 'closed') && state.changingType) {
         const { changingType: _open, ...rest } = state;
-        return { ...rest, buildingType: action.id };
+        const next = { ...rest, buildingType: action.id };
+        // The storeys are still Parti's guess, so guess again for the new type.
+        if (next.kind !== 'closed' || next.suggestions.edited.storeys || next.suggestions.drawn || action.id === state.buildingType) return next;
+        return { ...next, suggestions: { ...next.suggestions, storeys: guessedStoreys(next) } };
       }
       return state;
     case 'openTypePicker':
@@ -171,7 +199,8 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'finish':
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
-        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring: state.points, suggestions: defaultSuggestions(), confirmed: false, ...pickerOf(state) };
+        const { ring, snap } = squarePlaced(state.points);
+        return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
       }
       return state;
     case 'strokeStart':
@@ -187,13 +216,13 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const drawn = outline === undefined ? simplifyStroke(state.points) : (outline?.ring ?? null);
       const simplified = drawn && polygonAreaM2(drawn) >= MIN_OUTLINE_AREA_M2 ? drawn : null;
       if (simplified) {
-        const { ring, snap } = squareUp(simplified, !!outline?.curved);
+        const { ring, snap } = squareUp(simplified, !!outline?.curved, outline?.rigid);
         return {
           kind: 'closed',
           buildingType: state.buildingType,
           mode: 'freehand',
           ring,
-          suggestions: defaultSuggestions(),
+          suggestions: defaultSuggestions(guessedStoreys(state)),
           confirmed: false,
           ...(snap ? { snap } : {}),
           ...pickerOf(state),
@@ -228,7 +257,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'buildForm': {
       if (state.kind !== 'drawing' || !state.ink?.form || state.ink.reading) return state;
       const { ring, heightM, snap } = state.ink.form;
-      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
+      return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM, guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...pickerOf(state) };
     }
     case 'cancel':
       return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
@@ -324,6 +353,18 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'pullCancel':
       return isEditable(state) && state.pull ? withoutPull(state) : state;
+    case 'applyFit': {
+      if (!isEditable(state) || state.pull) return state;
+      const { snap: _snap, splitting: _splitting, ...rest } = withoutSelection(state);
+      const { ring, split, storeys } = action.form;
+      const { suggestions } = state;
+      const lowered = storeys === suggestions.storeys ? suggestions : { ...suggestions, storeys, edited: { ...suggestions.edited, storeys: true } };
+      return { ...rest, ring, suggestions: lowered, ...(split ? { split } : {}) };
+    }
+    case 'setEntrances':
+      return isEditable(state) && !state.pull && action.entrances.length ? { ...state, entrances: action.entrances } : state;
+    case 'setGroundUse':
+      return isEditable(state) && !state.pull && action.use !== (state.groundUse ?? 'apartments') ? { ...state, groundUse: action.use } : state;
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }

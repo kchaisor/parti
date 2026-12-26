@@ -26,7 +26,7 @@ export const canUndo = (d: Design) => (inkOf(d.sketch)?.strokes.length ?? 0) > 0
 export const canRedo = (d: Design) => (inkOf(d.sketch)?.undone.length ?? 0) > 0 || (d.future.length > 0 && (!isBusy(d.sketch) || !!inkOf(d.sketch)));
 
 function sameDesign(a: SketchState, b: SketchState): boolean {
-  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.buildingType === b.buildingType;
+  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.entrances === b.entrances && a.groundUse === b.groundUse && a.buildingType === b.buildingType;
   return a.kind === b.kind;
 }
 

@@ -10,8 +10,8 @@ export interface Suggestions {
   edited: { storeys: boolean; floorHeightM: boolean };
 }
 
-export const defaultSuggestions = (): Suggestions => ({
-  storeys: DEFAULT_STOREYS,
+export const defaultSuggestions = (storeys: number = DEFAULT_STOREYS): Suggestions => ({
+  storeys,
   floorHeightM: DEFAULT_FLOOR_HEIGHT_M,
   trim: false,
   edited: { storeys: false, floorHeightM: false },

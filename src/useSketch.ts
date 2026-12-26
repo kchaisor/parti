@@ -4,9 +4,10 @@ import type { PolygonGeometry } from './lib/geo';
 import { footprintOf, type Footprint } from './lib/sketch/clip';
 import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys';
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
-import { streetEdgeBearing, type StreetEdge } from './lib/sketch/streetEdge';
+import { streetEdgeBearing, streetFacingDeg, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import type { SketchState } from './lib/sketch/state';
+import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { blocksOf, type Block } from './lib/sketch/blocks';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
@@ -17,11 +18,13 @@ import { addDrawingLayers } from './map/drawingLayers';
 import { readFormWhenIdle } from './map/formReading';
 import { holdView, removeInk, syncInk } from './map/inkOverlay';
 import { cutsBetween, pickBlock, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
-import { attachMassView, setMassData } from './map/mass';
+import { removeApartments, syncApartments } from './map/apartmentOverlay';
+import { attachMassView, setApartmentData, setMassData } from './map/mass';
 import { finishRise, startRise } from './map/massRise';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
+import { useApartments } from './useApartments';
 import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
 import { attachTouchInput, type DirectGesture, type DirectKind, type TouchInputHandle } from './map/touchInput';
@@ -68,6 +71,22 @@ export function useSketch(
   geometryRef.current = geometry;
   lockRef.current = locksParcelSelection(state);
 
+  const blocks: BuiltBlock[] | null = useMemo(() => {
+    if (state.kind !== 'closed') return null;
+    const { ring, split, suggestions } = state;
+    return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
+  }, [state, geometry]);
+
+  const streetDeg = useMemo(() => (geometry ? streetFacingDeg(geometry, neighbours) : null), [geometry, neighbours]);
+  const apartments = useApartments(state, blocks, streetDeg);
+  /** The homes to draw in the building. The split tool needs the plain blocks. */
+  const homes = apartments?.shown && apartments.plan.kind === 'ok' && state.kind === 'closed' && !state.splitting ? apartments.plan.floors : null;
+  const top = homes && apartments ? apartments.floor : undefined;
+  const topRef = useRef(top);
+  topRef.current = top;
+  const homesRef = useRef(homes);
+  homesRef.current = homes;
+
   useEffect(() => {
     dispatch(pfi ? { type: 'parcelSelected' } : { type: 'parcelCleared' });
     setCursor(null);
@@ -91,7 +110,8 @@ export function useSketch(
     };
     const endStroke = (stroke: Px[]) => {
       const outline = outlineFromStroke(stroke);
-      act({ type: 'strokeEnd', outline: outline && { ring: outline.points.map(geoAt), curved: outline.curved } });
+      const ring = outline?.points.map(geoAt);
+      act({ type: 'strokeEnd', outline: outline && ring && { ring, curved: outline.curved, rigid: rigidOutline(ring, RIGID_FREEHAND, (p) => map.project([p[0], p[1]])) } });
     };
 
     /** 3D sketch: the stroke is drawn on screen as it happens and joins the others on lift. */
@@ -141,7 +161,7 @@ export function useSketch(
           const s = closed();
           if (!s) return;
           if (Math.hypot(to.x - at.x, to.y - at.y) < MIN_CUT_PX) {
-            const path = s.split ? pickBlock(map, s, at) : null;
+            const path = s.split ? pickBlock(map, s, at, topRef.current) : null;
             if (path !== null) act({ type: 'selectBlock', path });
           } else act({ type: 'addCuts', cuts: cutsBetween(map, s, at, to) });
         },
@@ -151,7 +171,7 @@ export function useSketch(
     /** A Pencil tap on a block picks it. Fingers and the mouse do this through the map's click. */
     const blockTap = (at: Px): DirectGesture | null => {
       const s = stateRef.current;
-      const path = s.kind === 'closed' && s.split ? pickBlock(map, s, at) : null;
+      const path = s.kind === 'closed' && s.split ? pickBlock(map, s, at, topRef.current) : null;
       if (path === null) return null;
       let tap = true;
       return {
@@ -179,7 +199,7 @@ export function useSketch(
       const pointer = touch.lastPointer();
       const built = stateRef.current;
       if (built.kind === 'closed') {
-        if (built.split && !built.splitting && !pressUsed && !pull.hits(e.point, pointer !== 'mouse')) act({ type: 'selectBlock', path: pickBlock(map, built, e.point) });
+        if (built.split && !built.splitting && !pressUsed && !pull.hits(e.point, pointer !== 'mouse')) act({ type: 'selectBlock', path: pickBlock(map, built, e.point, topRef.current) });
         return;
       }
       // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
@@ -361,15 +381,17 @@ export function useSketch(
     if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
     liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
-    syncBlockCuts(map, state);
-  }, [mapRef, mapReady, state, live, geometry]);
+    syncBlockCuts(map, state, !!homes);
+    syncApartments(map, state, homes, top ?? Infinity);
+  }, [mapRef, mapReady, state, live, geometry, homes, top]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const relabel = () => {
       setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
-      syncBlockCuts(map, stateRef.current);
+      syncBlockCuts(map, stateRef.current, !!homesRef.current);
+      syncApartments(map, stateRef.current, homesRef.current, topRef.current ?? Infinity);
     };
     map.on('move', relabel);
     return () => {
@@ -384,6 +406,7 @@ export function useSketch(
       removeSnapPill(map);
       removeEdgeOverlay(map);
       removeBlockOverlay(map);
+      removeApartments(map);
     };
   }, [mapRef, mapReady]);
 
@@ -402,12 +425,6 @@ export function useSketch(
     () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim) : null),
     [state, geometry],
   );
-
-  const blocks: BuiltBlock[] | null = useMemo(() => {
-    if (state.kind !== 'closed') return null;
-    const { ring, split, suggestions } = state;
-    return blocksOf(ring, split ?? { storeys: suggestions.storeys }).map((b) => ({ ...b, footprint: footprintOf(b.ring, geometry, suggestions.trim) }));
-  }, [state, geometry]);
 
   const ink = state.kind === 'drawing' ? state.ink : undefined;
   const strokes = ink?.strokes;
@@ -441,6 +458,8 @@ export function useSketch(
     if (!map || !mapReady) return;
     if (preview) {
       setMassData(map, [preview], preview.floorHeightM);
+    } else if (homes && state.kind === 'closed') {
+      setApartmentData(map, homes, state.suggestions.floorHeightM, top ?? Infinity);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
       const parts = (blocks ?? []).flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, storeys: b.storeys, selected: b.path === selected }] : []));
@@ -448,7 +467,7 @@ export function useSketch(
     } else {
       setMassData(map, [], 0);
     }
-  }, [mapRef, mapReady, state, footprint, blocks, preview]);
+  }, [mapRef, mapReady, state, footprint, blocks, preview, homes, top]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';
@@ -460,5 +479,5 @@ export function useSketch(
     return () => finishRise(map);
   }, [mapRef, mapReady, justDrawn]);
 
-  return { state, dispatch, measure, footprint, blocks, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
+  return { state, dispatch, measure, footprint, blocks, apartments, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
+import { EntranceMarkers } from './EntranceMarkers';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
+import { useStandards } from './useStandards';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
@@ -20,6 +22,7 @@ export function App() {
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, selection?.geometry ?? null, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -38,7 +41,7 @@ export function App() {
       el.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, [selection, sketch.state, sketch.measure, sketch.footprint, notesOpen]);
+  }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen]);
 
   return (
     <div className="app">
@@ -94,7 +97,8 @@ export function App() {
               measure={sketch.measure}
               footprint={sketch.footprint}
               blocks={sketch.blocks}
-              zones={zones}
+              apartments={sketch.apartments}
+              standards={standards}
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
@@ -118,6 +122,7 @@ export function App() {
       )}
 
       {sun && <SunCard sun={sun} />}
+      {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">

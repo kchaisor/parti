@@ -21,13 +21,14 @@ An architect (then builders) picks a Victorian parcel on a map, sketches a build
 - Three drawing modes: polyline and freehand draw the ground outline; 3D sketch draws the building itself in the tilted view (see iPad).
   1. Polyline: click-to-click, CAD-like, live width and length. Reliable path.
   2. Freehand: loose stroke, immediately simplified to that same outline, then the same live dims, setback flag and pen-up suggestions.
-- While drawing: instant distance to the boundary, plus an indicative Clause 55/57 setback flag labelled as a guide, not survey-grade. Vicmap Property accuracy is about 0.1–25 m.
+- While drawing: instant distance to the boundary, plus an indicative setback check labelled as a guide (see Housing standards), not survey-grade. Vicmap Property accuracy is about 0.1–25 m.
 - On pen-up: recommend width and length, an offset if too close, single vs double loaded, and storeys. The mass appears as soon as the outline is finished, with storeys marked as a guess to edit, and undo is the way back (Kelvin, 25 Dec 2026; this replaces the Confirm step). AI proposes and does not decide. No mid-stroke cloud AI.
 - Export to Rhino.
 
 ### Data and legal
 - Vicmap Property, Vicmap Planning (zone and overlay codes only), Vicmap Address. CC BY 4.0. Credit the State of Victoria in the product.
 - Scheme numbers belong in Kelvin's own rules table, with links to https://planning-schemes.app.planning.vic.gov.au/
+- Kelvin's rules table is `src/lib/sketch/standards.ts` (see Housing standards).
 - Do not copy ordinance text into the app without advice. Do not scrape the VicPlan PDF report.
 - Any floor-plate depth hint must cite NSW ADG 2E 12–18 m or be labelled a guess. Do not invent a Victorian number.
 - When an external endpoint fails, abort or fall back. Never invent data. Surface the failure.
@@ -69,7 +70,7 @@ Six fixes on top of slices 1–3. Slice 4 stays parked.
 
 ## Draft A: live edge lengths and rationalised freehand (merged to main 4 Dec 2026, PR #7, live at https://kchaisor.github.io/parti/)
 1. Live edge lengths. While drawing a polyline, every edge and the rubber band to the cursor is labelled on the map (`x.x m`). Once closed, every edge keeps its label. A freehand stroke in progress has no per-edge labels; they appear on the rationalised closed outline. Labels sit just outside the edge, stay upright, and hide when the on-screen edge is too short to fit the text (including at a steep pitch). The panel shows "Along street" and "Depth from street": the overall extents of the outline, not per-edge lengths, so they can differ from the map labels when the outline is not square to the street. The panel note explains this, except on a rectangle already aligned with the street, where the extents match the side lengths.
-2. Rationalise freehand on close. When a freehand stroke ends, near-parallel edges are straightened, corners close to a right angle are squared (including L and T corners, which keep their vertex count), and a four-vertex near-rectangle becomes an exact rectangle. The snap is rejected, and the original outline is kept, if the result would self-intersect, move a vertex too far, change the area too much, collapse an edge, or flip winding. Polyline outlines are never rationalised. The tolerances are working guesses, not planning figures.
+2. Rationalise freehand on close. When a freehand stroke ends, near-parallel edges are straightened, corners close to a right angle are squared (including L and T corners, which keep their vertex count), and a four-vertex near-rectangle becomes an exact rectangle. The snap is rejected, and the original outline is kept, if the result would self-intersect, move a vertex too far, change the area too much, collapse an edge, or flip winding. Polylines are squared too since 25 Dec 2026 (see Rigid shapes). The tolerances are working guesses, not planning figures.
 3. Snap and undo. When a snap changed the outline, the panel shows "Snapped to rectangle" or "Squared up" with an Undo snap control. Undo restores the unsimplified-then-simplified outline and keeps suggestions and any confirmed mass. Redraw, cancel and changing parcel drop the snap with the outline; editing storeys and the other suggestion fields keeps it. Dims, boundary distance, trim and the mass footprint follow the current outline, snapped or restored.
 4. Limits. Rationalise only squares and straightens; it never invents corners or removes them. A stroke whose corners are further than the tolerances from square is left alone. Curved or very irregular outlines are not snapped. Slice 4 (Rhino export) stays parked.
 
@@ -131,7 +132,7 @@ Kelvin (25 Dec 2026) wants Parti usable on iPad, with interaction like Planimetr
 ### Loop to building (merged to main 25 Dec 2026, PR #13, squash 00350ba)
 Kelvin (25 Dec 2026): "refine the whole editing like drawing a rough loop and the whole building appearing like the example ... Make sure it best represents the 3d sketch".
 1. Freehand is the mode that opens. Lifting the pen, finger or mouse makes the building at once; it rises out of the ground in about a third of a second (not with reduced motion). Closing a polyline does the same. There is no Confirm button. Where older sections say "after Confirm", read "once the building is made".
-2. The loop is cleaned up in screen pixels, not metres, because a wobble of a few pixels in the tilted view can be metres on the ground. Overshoots and small gaps at the ends are closed, hand-rounded corners become one sharp corner, and each wall is the best-fit line through what was drawn. Angled walls and cut corners stay. The squaring from Draft A still follows, with Undo snap.
+2. The loop is cleaned up in screen pixels, not metres, because a wobble of a few pixels in the tilted view can be metres on the ground. Overshoots and small gaps at the ends are closed, hand-rounded corners become one sharp corner, and each wall is the best-fit line through what was drawn. Near-square shapes are then made rigid (see Rigid shapes); clearly angled walls stay.
 3. A loop drawn as a curve stays a curve, as short straight walls (about 10 to 24), and is never squared.
 4. Undo and Redo sit at the bottom of the map (Ctrl or Cmd + Z, with Shift to redo). They cover drawing, Redraw, pulls, storeys, floor height, trim and snap. A run of storey changes is one step. History is dropped on a new parcel and on reload.
 5. A small toolbar beside the building has storeys up and down, and Redraw. It hides during a pull.
@@ -146,7 +147,16 @@ Kelvin (25 Dec 2026): "How bout a proper 3d sketch of a l shape building not jus
 5. The view holds still while strokes are on screen, because they only make sense from that angle. Undo and redo work a stroke at a time. Undo after Build or Cancel brings the strokes and their view back.
 6. Limits. One footprint, one height, a flat roof: no pitched roofs or step-backs. Wings of different heights come from splitting, below. An upright edge is needed for height. Views from straight above cannot show height. Tested with simulated strokes only, not on a real iPad.
 
-### Split into blocks (draft PR, not merged)
+### Rigid shapes (merged to main, PR #18, squash 61bc400)
+Kelvin (25 Dec 2026): "make the sketches conform to a rigid geometry so if i draw something that looks almost like a block it should be a rectangular block, or a L shape building it should be a rigid L shape building".
+1. In all three drawing modes, a sketch close to a block becomes a true rectangle, and one close to an L, T or U becomes that shape with every corner square. The simplest shape that stays close to the drawing wins, so a small extra wall at a corner goes.
+2. Undo snap brings back the drawn outline.
+3. Kept as drawn: curves, and walls clearly meant to be angled (from about 25 to 30 degrees). A lean of about 10 degrees is squared.
+4. 3D sketches square more readily, because the tilt exaggerates the wobble of a hand-drawn line. The square building is then fitted back onto the strokes. A cut corner is usually squared off, and so are some walls leaning 30 degrees. Draw those with freehand or polyline.
+5. Polyline corners are placed on purpose, so squaring moves them but never removes one.
+6. The tolerances in `src/lib/sketch/rigid.ts` are working guesses. Tested with simulated strokes and a trace of Kelvin's screenshot, not on a real iPad.
+
+### Split into blocks (merged to main 25 Dec 2026, PR #15, squash 92efc24)
 Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can have multiple heights in the same floor plan. Like the l shape plan split into 3 blocks can have different heights".
 1. Split, in the toolbar beside the building, turns on a cutting line. Draw across the building where it shows on screen; the cut appears as you draw and is made on lift. It turns to run along or square to the walls when within 12 degrees, and lands on an inner corner when close.
 2. "At corners" extends the walls at every inner corner in one tap: an L becomes three blocks, a U five.
@@ -158,7 +168,7 @@ Kelvin (25 Dec 2026): "allow me to split the blocks up once's it's draw so I can
 8. Fixed alongside: panning or zooming while lots loaded could leave them stored but never drawn, with "parcels loaded" showing and nothing to pick.
 9. Limits. Straight cuts right across a block only. A cut can't be dragged once made. Blocks all start at the ground.
 
-### Sun and shadow (draft PR, not merged)
+### Sun and shadow (merged to main 26 Dec 2026, PR #17)
 Kelvin (25 Dec 2026) picked this first from the design tools list (https://claude.ai/artifact/J2oTuRKcBEeeS2WLz5r4TW).
 1. "Sun and shadow", at the top right once there is a building, opens a card with 22 September or 21 June and a time slider from 7 am to 6 pm. The building's shadow is drawn on the ground and follows the slider, pulls, splits and storey changes.
 2. The card lists the lots the shadow falls on between 9 am and 3 pm, longest first: which side of the site, for how long, and the largest share of the lot shaded at once. Tapping a row outlines that lot.
@@ -168,6 +178,53 @@ Kelvin (25 Dec 2026) picked this first from the design tools list (https://claud
 
 ### Next iPad slices (proposed, not built)
 2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save. 4. More editability: roof drag for height, upper-storey step-backs, several masses on a lot. 5. Draft C.
+
+## Housing standards (merged to main 25 Dec 2026, PR #16, squash be91737)
+Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the best plan/volume size at least the minimum requirements ... we would use this as a standard in the app". Research, with sources: https://claude.ai/artifact/G3cfrtewnGuiF5vbN1RX7e
+1. Three building types: Multi-storey apartment, Townhouses, House. Each starts at a guessed number of storeys (4, 2, 2).
+2. Parti picks the code from type, storeys, zone and lot size: Clause 54 or Building Regulations Part 5 (house), 55 (up to 3 storeys), 57 (4 to 6), 58, the BADS standards (7 or more, or commercial-type zones).
+3. A "Housing standards" box replaces the Clause 55/57 flag. It checks height, street setback, side and rear setbacks, site coverage and floor plate depth, live. Each says Meets, Misses or Check by hand, with a link to the clause.
+4. "Check by hand" is used whenever Parti can't know: neighbours' front walls, a height that depends on the zone's schedule, sloping land, which side of a corner lot is the front, or more than one zone.
+5. The figures are statewide, as of VC330 (15 Dec 2026). They changed several times in 2026, so recheck them.
+6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height, distance between buildings. A street is any boundary no loaded neighbour shares, so a rear lane or reserve counts as one. With Trim on, an outline over the boundary gets no setback check.
+7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
+
+### Fit to standard
+Kelvin (25 Dec 2026) chose "Show it, with one-tap Fit": nothing is reshaped until Fit is pressed.
+1. The box shows a "Fit to standard" button when something misses, with what it would change ("4 to 3 storeys, footprint 320 m² to 245 m²"). One undo takes it back.
+2. Fit only ever makes the building smaller. It lowers blocks over the height limit, slides back the walls that are too close (each stays parallel to where it was drawn), then pulls the rear wall in if the building covers too much. Where a code gives two setback options it keeps the one with more floor area.
+3. If the walls can't come in far enough, it gives up a storey at a time. A tall block set behind a low one is lowered, because the outline can't move it. Steps and curves are sliced straight along the setback.
+4. It also brings an outline that crosses the boundary back inside, unless Trim is on.
+5. It clears what misses and leaves "Check by hand" items alone. The result is checked again before it is offered, and Parti says so when nothing usable (3.3 m deep or more) would be left.
+6. Limits. It never moves a building sideways or makes it bigger to fill the allowance. It can't bring an outline back inside a lot with an inward corner. A block that lies wholly inside a setback is removed.
+
+## Apartments in the massing (draft PR, not merged)
+Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each apartment has a proper usable foot print. Show if it's double loaded or single loaded with lift core and fire stairs", and "Make sure the data is shown on the side bar".
+1. Every Multi-storey apartment building is broken into apartments as soon as it is made, on every floor. The building itself is never reshaped. "Show in building" turns the drawing off.
+2. Each wing gets a corridor. From 12.5 m deep it is double loaded (homes both sides), from 7 m single loaded, below that Parti says it is too narrow. An L is two wings that share the corner.
+3. A home is only placed where its living room and every bedroom can have a window: 3.5 m of outside wall for a studio, 6.7 m for 1 bedroom, 10.2 m for 2, 13.4 m for 3. Those come from the room widths in Clauses 55.03, 57.03 and 58.07 plus 0.2 m walls.
+4. Homes stop 11 m from the window: a 9 m open-plan room plus an entry and bathroom. Floor beyond that, or too small to use, is grey and listed as left over.
+5. Fire stairs go in until every front door is within 6 m of one, or of a point with a choice of two, with stairs 9 to 45 m apart. Two stairs on every floor once the top floor is more than 25 m up. These are NCC 2022 Volume One D2D3, D2D5 and D2D6. The longer sprinklered distances are not used, so a real scheme may need fewer stairs.
+6. Lifts and stairs run straight down through lower blocks. Where blocks have different heights, each range of floors has its own plan.
+7. The side bar shows apartments, net area, net to gross, lifts, stairs, the mix with sizes, and for each range of floors the loading, depth, leftover floor and a table of every apartment, numbered as on the building. "Showing floor" lifts floors off to look inside.
+8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
+9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+
+### Entrances
+Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
+1. Parti starts with one entrance per separate corridor system, on the side that looks like the street (the boundary with no neighbouring parcel) and near a lift.
+2. Drag the arrow on the ground to any wall, or use Flip, Open both ends, Add entrance and Remove in the side bar. All of it can be undone.
+3. An entrance at the end of a corridor costs no floor. One through a side cuts a 2.4 m lobby (a guess) through the row of homes, clear of stairs and lifts, and the homes beside it are laid out again on that floor only. Two entrances dropped on the same spot become one.
+4. Entrances are kept as points and snap to the nearest wall when the building changes shape.
+
+### Ground floor use
+Kelvin (25 Dec 2026): "add ability to add other building programs for ground floor like mixuse and townhouses".
+1. Apartments (the default), Mixed use (shops or offices on the ground floor), or Townhouses (two-storey homes on the bottom two floors). One choice for the whole ground floor.
+2. Shops and townhouses open straight outside. The corridor stays behind them, linking the entrance to the lifts and stairs, which do not move. A lobby beside townhouses is two storeys high.
+3. The side bar counts them apart from the apartments and says how many are on the street side.
+4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
+5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
+6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import type { Position } from '../geo';
+import { EGRESS, HOME_SIZES, homeSize, liftsFor } from './apartmentRules';
+import { NOT_SQUARE, TOO_NARROW, planApartments, type FloorPlan } from './apartments';
+import { apartmentStats, floorRange } from './apartmentStats';
+import { addCut, blocksOf, cornerCuts, type Split } from './blocks';
+import { insideRing } from './clip';
+import { polygonAreaM2 } from './measure';
+import { localProjector, type Metres } from './projection';
+import { ORIGIN, ringAt } from './testGeo';
+import { rng, rotate } from './testShapes';
+
+const FLOOR_M = 3;
+const { project } = localProjector(ORIGIN);
+const rect = (w: number, d: number): Metres[] => [[0, 0], [w, 0], [w, d], [0, d]];
+const ell = (w: number, d: number, t: number): Metres[] => [[0, 0], [w, 0], [w, t], [t, t], [t, d], [0, d]];
+
+function floorsOf(pts: Metres[], split: Split | number, floorHeightM = FLOOR_M): FloorPlan[] {
+  const ring = ringAt(pts);
+  const plan = planApartments(ring, blocksOf(ring, typeof split === 'number' ? { storeys: split } : split), floorHeightM);
+  if (plan.kind !== 'ok') throw new Error(plan.reason);
+  return plan.floors;
+}
+const pieces = (f: FloorPlan): Position[][] => [...f.homes.map((h) => h.ring), ...f.corridors, ...f.cores.map((c) => c.ring), ...f.spare.map((s) => s.ring)];
+
+/** Every spot on the floor belongs to exactly one home, corridor, core or leftover. */
+function expectNoGaps(pts: Metres[], f: FloorPlan) {
+  const parts = pieces(f).map((r) => r.map(project));
+  const outline = ringAt(pts).map(project);
+  expect(pieces(f).reduce((sum, r) => sum + polygonAreaM2(r), 0)).toBeCloseTo(polygonAreaM2(ringAt(pts)), 0);
+  const xs = outline.map((p) => p[0]);
+  const ys = outline.map((p) => p[1]);
+  const rand = rng(7);
+  for (let k = 0; k < 400; k++) {
+    const p: Metres = [Math.min(...xs) + rand() * (Math.max(...xs) - Math.min(...xs)), Math.min(...ys) + rand() * (Math.max(...ys) - Math.min(...ys))];
+    expect(parts.filter((r) => insideRing(p, r)).length).toBe(insideRing(p, outline) ? 1 : 0);
+  }
+}
+function expectUsable(f: FloorPlan) {
+  for (const h of f.homes) {
+    expect(h.areaM2).toBeGreaterThanOrEqual(homeSize(h.kind).minM2 * 0.98);
+    expect(h.windowWallM).toBeGreaterThanOrEqual(homeSize(h.kind).windowWallM - 0.01);
+  }
+}
+
+describe('planApartments', () => {
+  it('loads both sides of the corridor in a deep block and one side in a shallow one', () => {
+    expect(floorsOf(rect(40, 18), 4)[0].wings.map((w) => w.loading)).toEqual(['double']);
+    expect(floorsOf(rect(30, 10), 3)[0].wings.map((w) => w.loading)).toEqual(['single']);
+  });
+
+  it.each<[string, Metres[], number]>([
+    ['bar', rect(40, 18), 4],
+    ['single loaded bar', rect(30, 10), 3],
+    ['deep block', rect(45, 28), 6],
+    ['long bar', rect(80, 18), 6],
+    ['L', ell(45, 40, 17), 4],
+    ['turned L', rotate(ell(45, 40, 17), 33), 4],
+    ['thin L', ell(40, 35, 10), 4],
+    ['U', [[0, 0], [50, 0], [50, 40], [34, 40], [34, 16], [16, 16], [16, 40], [0, 40]], 5],
+    ['T', [[0, 0], [50, 0], [50, 16], [33, 16], [33, 38], [17, 38], [17, 16], [0, 16]], 5],
+    ['walls a little off square', [[0, 0], [42, 2], [40, 19], [-2, 17]], 5],
+  ])('fills a %s with usable homes, a lift and reachable stairs', (_, pts, storeys) => {
+    const [f, ...rest] = floorsOf(pts, storeys);
+    expect(rest).toEqual([]);
+    expect([f.from, f.to]).toEqual([1, storeys]);
+    expect(f.homes.length).toBeGreaterThan(2);
+    expect(f.cores.some((c) => c.lifts.length > 0)).toBe(true);
+    expect(f.escapes).toBe(true);
+    expectUsable(f);
+    expectNoGaps(pts, f);
+  });
+
+  it('holds together for blocks of any size', () => {
+    const rand = rng(3);
+    for (let k = 0; k < 30; k++) {
+      const pts = k % 2 ? rect(18 + rand() * 40, 8 + rand() * 18) : ell(26 + rand() * 25, 26 + rand() * 25, 8 + rand() * 11);
+      const plan = planApartments(ringAt(pts), [{ path: '', ring: ringAt(pts), storeys: 5 }], FLOOR_M);
+      if (plan.kind !== 'ok') continue;
+      expectUsable(plan.floors[0]);
+      expectNoGaps(pts, plan.floors[0]);
+    }
+  });
+
+  it('gives every floor above 25 m two stairs, spaced apart', () => {
+    const tower = floorsOf(rect(20, 20), 12)[0];
+    expect(tower.cores.length).toBeGreaterThanOrEqual(2);
+    expect(floorsOf(rect(20, 20), 5)[0].cores).toHaveLength(1);
+    const [a, b] = tower.cores.map((c) => project(c.stair[0]));
+    expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(EGRESS.apartMinM - 6);
+  });
+
+  it('runs stairs and lifts straight down through lower blocks', () => {
+    const pts = ell(45, 40, 17);
+    const ring = ringAt(pts);
+    let split = cornerCuts(ring, { storeys: 4 }).reduce<Split>(addCut, { storeys: 4 });
+    const tall = blocksOf(ring, split)[0].path;
+    const raise = (s: Split, path: string): Split => ('cut' in s ? { ...s, left: path[0] === 'L' ? raise(s.left, path.slice(1)) : s.left, right: path[0] === 'R' ? raise(s.right, path.slice(1)) : s.right } : { storeys: 7 });
+    split = raise(split, tall);
+    const [low, high] = floorsOf(pts, split);
+    expect([low.from, low.to, high.from, high.to]).toEqual([1, 4, 5, 7]);
+    for (const c of high.cores) expect(low.cores).toContainEqual(c);
+    expect(high.areaM2).toBeLessThan(low.areaM2);
+    expect(low.escapes && high.escapes).toBe(true);
+    expectNoGaps(pts, low);
+  });
+
+  it('needs no stair or lift in a single storey', () => {
+    const [f] = floorsOf(rect(30, 18), 1);
+    expect(f.cores).toEqual([]);
+    expect(f.homes.length).toBeGreaterThan(2);
+  });
+
+  it('says why when it cannot lay a shape out', () => {
+    const none = (pts: Metres[]) => planApartments(ringAt(pts), [{ path: '', ring: ringAt(pts), storeys: 4 }], FLOOR_M);
+    const circle = Array.from({ length: 16 }, (_, i): Metres => [15 * Math.cos((i * Math.PI) / 8), 15 * Math.sin((i * Math.PI) / 8)]);
+    expect(none(circle)).toEqual({ kind: 'none', reason: NOT_SQUARE });
+    expect(none([[0, 0], [30, 0], [15, 26]])).toEqual({ kind: 'none', reason: NOT_SQUARE });
+    expect(none(rect(30, 6))).toEqual({ kind: 'none', reason: TOO_NARROW });
+    expect(none(rect(8, 7.5)).kind).toBe('none');
+  });
+});
+
+describe('apartment sizes', () => {
+  it('gives the living room and each bedroom its own window', () => {
+    expect(HOME_SIZES.map((h) => Number(h.windowWallM.toFixed(1)))).toEqual([3.5, 6.7, 10.2, 13.4]);
+  });
+  it('adds lifts for height and for more homes', () => {
+    expect([liftsFor(4, 700), liftsFor(8, 700), liftsFor(14, 700), liftsFor(5, 1500)]).toEqual([1, 2, 3, 2]);
+  });
+});
+
+describe('apartmentStats', () => {
+  it('counts every floor', () => {
+    const [f] = floorsOf(rect(40, 18), 4);
+    const stats = apartmentStats([f]);
+    expect(stats.homes).toBe(4 * f.homes.length);
+    expect(stats.mix.reduce((n, r) => n + r.count, 0)).toBe(stats.homes);
+    expect(stats.netM2).toBeCloseTo(4 * f.homes.reduce((n, h) => n + h.areaM2, 0));
+    expect(stats.efficiency).toBeCloseTo(stats.netM2 / (4 * 720), 2);
+    expect(floorRange(f)).toBe('Floors 1–4');
+  });
+});
