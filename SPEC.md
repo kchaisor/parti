@@ -198,7 +198,7 @@ Kelvin (25 Dec 2026) chose "Show it, with one-tap Fit": nothing is reshaped unti
 5. It clears what misses and leaves "Check by hand" items alone. The result is checked again before it is offered, and Parti says so when nothing usable (3.3 m deep or more) would be left.
 6. Limits. It never moves a building sideways or makes it bigger to fill the allowance. It can't bring an outline back inside a lot with an inward corner. A block that lies wholly inside a setback is removed.
 
-## Apartments in the massing (draft PR, not merged)
+## Apartments in the massing (merged to main 26 Dec 2026, PR #19, squash f59c818)
 Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each apartment has a proper usable foot print. Show if it's double loaded or single loaded with lift core and fire stairs", and "Make sure the data is shown on the side bar".
 1. Every Multi-storey apartment building is broken into apartments as soon as it is made, on every floor. The building itself is never reshaped. "Show in building" turns the drawing off.
 2. Each wing gets a corridor. From 12.5 m deep it is double loaded (homes both sides), from 7 m single loaded, below that Parti says it is too narrow. An L is two wings that share the corner.
@@ -225,6 +225,14 @@ Kelvin (25 Dec 2026): "add ability to add other building programs for ground flo
 4. Mixed use needs 2 storeys. Townhouses need 2 in every block and 3 in the tallest. Otherwise Parti says so and keeps apartments.
 5. Guesses: shop frontage 5 m, 40 to about 100 m²; townhouse 40 or 55 m² a floor at least. Townhouse widths use the same Victorian room widths.
 6. Limits. Every floor keeps the same height, though shops usually want a taller one. Parti does not check whether the zone allows a use. Housing standards checks are unchanged by it.
+
+### Arranging the layout (draft PR, not merged)
+Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving the core and corridor, and setting the apartment mix and sizes.
+1. Arrange, beside the building, puts handles on every stair, lift core and corridor. The apartments rearrange as one is dragged. A core snaps to the nearest place it fits beside a corridor. A corridor snaps to a side of its wing, or anywhere that leaves 5.5 m for homes on both sides.
+2. The side bar switches each wing between homes on both sides and homes on one named side. It also adds a stair where the walk to one is longest, removes stairs, and hands everything back to Parti.
+3. Once a stair is moved, added or removed, all of them stay where they are. Parti never adds one by itself after that. It says when a front door is too far from a stair. The last lift can't be removed.
+4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
+5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

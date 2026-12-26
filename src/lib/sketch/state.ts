@@ -7,6 +7,7 @@ import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge,
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
 import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
+import { tidyLayout, type Layout } from './layout';
 import { localProjector } from './projection';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
@@ -44,8 +45,12 @@ export type SketchState =
       entrances?: Position[];
       /** What the bottom of an apartment building is for. Left out, it is apartments. */
       groundUse?: GroundUse;
+      /** What the person has decided about the apartment layout. */
+      layout?: Layout;
       /** Lines drawn now cut the building. */
       splitting?: boolean;
+      /** Stairs, lifts and corridors can be dragged now. */
+      arranging?: boolean;
     };
 
 interface PullBase {
@@ -100,7 +105,12 @@ export type SketchAction =
   | { type: 'pullCancel' }
   | { type: 'applyFit'; form: FittedForm }
   | { type: 'setEntrances'; entrances: Position[] }
-  | { type: 'setGroundUse'; use: GroundUse };
+  | { type: 'setGroundUse'; use: GroundUse }
+  | { type: 'startArrange' }
+  | { type: 'endArrange' }
+  /** Where stairs, lifts and corridors go. Anything left out goes back to Parti's pick. */
+  | { type: 'setPlaces'; places: Pick<Layout, 'cores' | 'corridors'> }
+  | { type: 'setMix'; mix: Pick<Layout, 'mix' | 'minM2'> };
 
 export const initialSketch: SketchState = { kind: 'none' };
 
@@ -130,8 +140,14 @@ function withSplit(s: Closed, split: Split, edited = true): Closed {
 }
 
 function withoutSplitting(s: Closed): Closed {
-  const { splitting: _splitting, ...rest } = s;
+  const { splitting: _splitting, arranging: _arranging, ...rest } = s;
   return rest;
+}
+
+function withLayout(s: Closed, change: Partial<Layout>): Closed {
+  const { layout: old, ...rest } = s;
+  const layout = tidyLayout({ ...old, ...change });
+  return layout ? { ...rest, layout } : rest;
 }
 
 const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i < n;
@@ -275,7 +291,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return sketchReducer(state, { type: 'setStoreys', value: step(state.suggestions.storeys) });
     }
     case 'startSplit':
-      return isEditable(state) && !state.pull ? { ...withoutSelection(state), splitting: true } : state;
+      return isEditable(state) && !state.pull ? { ...withoutSplitting(withoutSelection(state)), splitting: true } : state;
     case 'endSplit':
       return state.kind === 'closed' && state.splitting ? withoutSplitting(state) : state;
     case 'addCuts': {
@@ -355,7 +371,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return isEditable(state) && state.pull ? withoutPull(state) : state;
     case 'applyFit': {
       if (!isEditable(state) || state.pull) return state;
-      const { snap: _snap, splitting: _splitting, ...rest } = withoutSelection(state);
+      const { snap: _snap, splitting: _splitting, arranging: _arranging, ...rest } = withoutSelection(state);
       const { ring, split, storeys } = action.form;
       const { suggestions } = state;
       const lowered = storeys === suggestions.storeys ? suggestions : { ...suggestions, storeys, edited: { ...suggestions.edited, storeys: true } };
@@ -365,6 +381,14 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return isEditable(state) && !state.pull && action.entrances.length ? { ...state, entrances: action.entrances } : state;
     case 'setGroundUse':
       return isEditable(state) && !state.pull && action.use !== (state.groundUse ?? 'apartments') ? { ...state, groundUse: action.use } : state;
+    case 'startArrange':
+      return isEditable(state) && !state.pull ? { ...withoutSplitting(withoutSelection(state)), arranging: true } : state;
+    case 'endArrange':
+      return state.kind === 'closed' && state.arranging ? withoutSplitting(state) : state;
+    case 'setPlaces':
+      return isEditable(state) && !state.pull ? withLayout(state, { cores: undefined, corridors: undefined, ...action.places }) : state;
+    case 'setMix':
+      return isEditable(state) && !state.pull ? withLayout(state, { mix: undefined, minM2: undefined, ...action.mix }) : state;
     case 'redraw':
       return state.kind === 'closed' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...pickerOf(state) } : state;
   }

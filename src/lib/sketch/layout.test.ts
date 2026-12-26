@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import type { Position } from '../geo';
+import { planApartments, type FloorPlan } from './apartments';
+import { designReducer, initialDesign, type DesignAction } from './design';
+import { openEntrances } from './entrances';
+import { sizesFor, targetsOf, tidyLayout, type Layout } from './layout';
+import { polygonAreaM2 } from './measure';
+import { loadedOn, movedCore, movedCorridor, sideOf, withStair, withoutCore } from './places';
+import { localProjector, type Metres } from './projection';
+import { ORIGIN, at, ringAt } from './testGeo';
+import { rng } from './testShapes';
+
+const { project } = localProjector(ORIGIN);
+const BAR: Metres[] = [[0, 0], [50, 0], [50, 18], [0, 18]];
+const ELL: Metres[] = [[0, 0], [45, 0], [45, 17], [17, 17], [17, 40], [0, 40]];
+
+function planOf(pts: Metres[], layout?: Layout, storeys = 5) {
+  const ring = ringAt(pts);
+  const plan = planApartments(ring, [{ path: '', ring, storeys }], 3, layout);
+  if (plan.kind !== 'ok') throw new Error(plan.reason);
+  return plan;
+}
+const areaOf = (f: FloorPlan) =>
+  [...f.homes.map((h) => h.ring), ...f.corridors, ...f.lobbies, ...f.cores.map((c) => c.ring), ...f.spare.map((s) => s.ring)].reduce((sum, r) => sum + polygonAreaM2(r), 0);
+const xy = (p: Position) => project(p).map((v) => Number(v.toFixed(1)));
+const share = (floors: FloorPlan[], kind: string) => {
+  const homes = floors.flatMap((f) => f.homes);
+  return homes.filter((h) => h.kind === kind).length / homes.length;
+};
+
+describe('moving stairs and lifts', () => {
+  const plan = planOf(BAR);
+  const lift = plan.cores.findIndex((c) => c.lift);
+
+  it('puts a dragged core where it was dropped and leaves the others alone', () => {
+    const moved = planOf(BAR, movedCore(plan, undefined, lift, at(25, 14)));
+    expect(moved.cores).toHaveLength(plan.cores.length);
+    const [x, y] = xy(moved.cores[lift].at);
+    expect(Math.abs(x - 25)).toBeLessThan(0.6);
+    expect(y).toBeGreaterThan(9);
+    plan.cores.forEach((c, i) => i !== lift && expect(xy(moved.cores[i].at)).toEqual(xy(c.at)));
+    expect(areaOf(moved.floors[0])).toBeCloseTo(900, 0);
+  });
+
+  it('stays put when laid out again', () => {
+    const once = planOf(BAR, movedCore(plan, undefined, lift, at(25, 14)));
+    expect(planOf(BAR, { cores: once.cores }).cores.map((c) => xy(c.at))).toEqual(once.cores.map((c) => xy(c.at)));
+  });
+
+  it('says when doors are too far from a stair, and one more stair can fix it', () => {
+    const alone = { cores: [{ at: at(3, 14), lift: true }] };
+    const far = planOf(BAR, alone);
+    expect(far.stairs).toBe(1);
+    expect(far.floors[0].escapes).toBe(false);
+    const fixed = planOf(BAR, withStair(far, alone)!);
+    expect(fixed.stairs).toBe(2);
+    expect(fixed.floors[0].escapes).toBe(true);
+  });
+
+  it('never removes the last lift', () => {
+    expect(withoutCore(plan, undefined, lift)).toBeNull();
+    expect(withoutCore(plan, undefined, 1 - lift)!.cores).toHaveLength(plan.cores.length - 1);
+  });
+
+  it('keeps placed stairs when the building changes', () => {
+    const { cores } = movedCore(plan, undefined, lift, at(25, 14));
+    const longer = planOf([[0, 0], [58, 0], [58, 18], [0, 18]], { cores });
+    expect(Math.abs(xy(longer.cores[lift].at)[0] - 25)).toBeLessThan(1);
+  });
+});
+
+describe('moving corridors', () => {
+  it('switches a wing between homes on both sides and on one', () => {
+    const plan = planOf(BAR);
+    expect(sideOf(plan.corridors[0])).toBe('both');
+    for (const side of [0, 1] as const) {
+      const single = planOf(BAR, loadedOn(plan, undefined, 0, side)!);
+      expect(single.floors[0].wings.map((w) => w.loading)).toEqual(['single']);
+      expect(sideOf(single.corridors[0])).toBe(side);
+      expect(areaOf(single.floors[0])).toBeCloseTo(900, 0);
+      expect(sideOf(planOf(BAR, loadedOn(single, undefined, 0, 'both')!).corridors[0])).toBe('both');
+    }
+    const shallow = planOf([[0, 0], [40, 0], [40, 10], [0, 10]]);
+    expect(loadedOn(shallow, undefined, 0, 'both')).toBeNull();
+  });
+
+  it('follows a drag, keeping room for homes on each side', () => {
+    const plan = planOf(BAR);
+    const middle = (y: number) => xy(planOf(BAR, movedCorridor(plan, 0, at(25, y))).corridors[0].at)[1];
+    expect(middle(10.5)).toBeCloseTo(10.5, 1);
+    expect(middle(12.5)).toBeCloseTo(11.7, 1);
+    expect(middle(17)).toBeCloseTo(17.2, 1);
+  });
+
+  it('leaves no gaps in an L wherever the corridors and stairs go', () => {
+    const rand = rng(5);
+    const plan = planOf(ELL);
+    for (let k = 0; k < 48; k++) {
+      const spot = () => at(rand() * 45, rand() * 40);
+      const layout = { corridors: [at(31, rand() * 17), at(rand() * 17, 28)], ...(k % 6 ? { cores: plan.cores.map((c) => ({ ...c, at: spot() })) } : {}) };
+      for (const f of openEntrances(planOf(ELL, layout), undefined, 180).floors) expect(areaOf(f)).toBeCloseTo(45 * 17 + 17 * 23, 0);
+    }
+  });
+});
+
+describe('mix and sizes', () => {
+  it('moves the mix towards what was asked for', () => {
+    for (const mix of [{ studio: 20, two: 50 }, { one: 0 }, { three: 40 }, { studio: 100 }] as Layout['mix'][]) {
+      const before = planOf(ELL).floors;
+      const { floors } = planOf(ELL, { mix });
+      const miss = (list: FloorPlan[]) => Object.entries(mix!).reduce((sum, [kind, n]) => sum + Math.abs(share(list, kind) - n / 100), 0);
+      expect(miss(floors)).toBeLessThan(0.2);
+      expect(miss(floors)).toBeLessThanOrEqual(miss(before));
+      expect(floors[0].escapes).toBe(true);
+      expect(areaOf(floors[0])).toBeCloseTo(45 * 17 + 17 * 23, 0);
+    }
+  });
+
+  it('holds every home to the smallest size asked for', () => {
+    const minM2 = { studio: 45, one: 60, two: 85, three: 110 };
+    for (const f of planOf(ELL, { minM2 }).floors) for (const h of f.homes) expect(h.areaM2).toBeGreaterThanOrEqual(minM2[h.kind] * 0.98);
+    expect(sizesFor({ minM2: { one: 100 } })[1].idealM2).toBeCloseTo(110);
+  });
+
+  it('scales shares that cannot add to 100', () => {
+    expect(targetsOf({ mix: { studio: 20 } })).toEqual({ targets: { studio: 0.2 }, total: 20, scaled: false });
+    expect(targetsOf({ mix: { studio: 100, one: 100 } })).toEqual({ targets: { studio: 0.5, one: 0.5 }, total: 200, scaled: true });
+    expect(targetsOf({ mix: { studio: 0, one: 0, two: 0, three: 0 } })).toBeNull();
+    expect(tidyLayout({ cores: [], mix: { studio: undefined } })).toBeUndefined();
+  });
+});
+
+describe('layout history', () => {
+  it('undoes a move with the tool still on, and typing as one step', () => {
+    const idle = { kind: 'idle', buildingType: 'multi-storey-apartment', mode: 'freehand' } as const;
+    const ring = ringAt(BAR);
+    const run = (d: typeof initialDesign, ...actions: DesignAction[]) => actions.reduce(designReducer, d);
+    const built = run({ ...initialDesign, sketch: idle, settled: idle }, { type: 'strokeStart', point: ring[0] }, { type: 'strokeEnd', outline: { ring, curved: false } });
+    const moved = run(built, { type: 'startArrange' }, { type: 'setPlaces', places: { corridors: [at(25, 1)] } });
+    expect(moved.sketch).toMatchObject({ arranging: true, layout: { corridors: [at(25, 1)] } });
+    const back = run(moved, { type: 'undo' });
+    expect(back.sketch).toMatchObject({ arranging: true });
+    expect(back.sketch).not.toHaveProperty('layout');
+    const typed = run(moved, { type: 'setMix', mix: { mix: { one: 5 } } }, { type: 'setMix', mix: { mix: { one: 50 } } });
+    expect(typed.sketch).toMatchObject({ layout: { corridors: [at(25, 1)], mix: { one: 50 } } });
+    expect(run(typed, { type: 'undo' }).sketch).toMatchObject({ layout: { corridors: [at(25, 1)] } });
+    expect(run(typed, { type: 'undo' }).sketch).not.toHaveProperty('layout.mix');
+    expect(run(moved, { type: 'startSplit' }).sketch).not.toHaveProperty('arranging');
+  });
+});

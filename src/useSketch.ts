@@ -265,7 +265,7 @@ export function useSketch(
         act({ type: history === 'undo' && drawing ? 'undoVertex' : history });
         return;
       }
-      if (e.key === 'Escape') act({ type: splitting() ? 'endSplit' : 'cancel' });
+      if (e.key === 'Escape') act({ type: splitting() ? 'endSplit' : stateRef.current.kind === 'closed' && stateRef.current.arranging ? 'endArrange' : 'cancel' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
         act({ type: 'undoVertex' });
