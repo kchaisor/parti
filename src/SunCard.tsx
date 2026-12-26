@@ -52,7 +52,7 @@ export function SunCard({ sun }: { sun: SunView }) {
         </p>
       )}
       <p className="muted">
-        A guide, not a planning check. It assumes flat ground and counts this building only, with no trees, fences or other buildings.
+        A guide, not a planning check. It assumes flat ground and counts only the buildings you have drawn, with no trees, fences or neighbouring buildings.
       </p>
       <h3>Lots in shadow, 9 am to 3 pm</h3>
       {!sun.complete && (

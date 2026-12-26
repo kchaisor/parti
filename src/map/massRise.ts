@@ -9,7 +9,7 @@ type RiseMap = Pick<MapLibreMap, 'getLayer' | 'setPaintProperty'>;
 
 function setRise(map: RiseMap, share: number): void {
   if (!map.getLayer(MASS_LAYER)) return;
-  const scaled = (name: string): ExpressionSpecification => (share >= 1 ? ['get', name] : ['*', ['get', name], share]);
+  const scaled = (name: string): ExpressionSpecification => (share >= 1 ? ['get', name] : ['case', ['has', 'still'], ['get', name], ['*', ['get', name], share]]);
   map.setPaintProperty(MASS_LAYER, 'fill-extrusion-height', scaled('height'));
   map.setPaintProperty(MASS_LAYER, 'fill-extrusion-base', scaled('base'));
 }

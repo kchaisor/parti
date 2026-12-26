@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
 import { EntranceMarkers } from './EntranceMarkers';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
-import { useStandards } from './useStandards';
+import { BuildingsView } from './BuildingsView';
+import { useMisses, useStandards } from './useStandards';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
@@ -20,9 +21,14 @@ export function App() {
   const selectionLocked = useRef(false);
   const { mapRef, mapReady, tileStatus, selection, mapError, clearSelection, retryLookup, lotsNear } = useParcelMap(container, selectionLocked);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
-  const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, selection?.geometry ?? null, lotsNear, tileStatus);
+  const sun = useSun(mapRef, mapReady, sketch.state, sketch.blocks, sketch.others, selection?.geometry ?? null, lotsNear, tileStatus);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
-  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.blocks, sketch.others, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
+  const current = useMemo(
+    () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),
+    [sketch.state, sketch.footprint],
+  );
+  const misses = useMisses(sketch.others, current, zones, selection?.geometry ?? null, selection?.neighbours ?? NO_NEIGHBOURS);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -99,6 +105,7 @@ export function App() {
               blocks={sketch.blocks}
               apartments={sketch.apartments}
               standards={standards}
+              site={<BuildingsView state={sketch.state} blocks={sketch.blocks} footprint={sketch.footprint} others={sketch.others} apartments={sketch.apartments} misses={misses} parcel={selection.geometry} dispatch={sketch.dispatch} />}
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
@@ -123,7 +130,7 @@ export function App() {
 
       {sun && <SunCard sun={sun} />}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address and Planning data © State of Victoria, licensed CC BY 4.0. Basemap ©

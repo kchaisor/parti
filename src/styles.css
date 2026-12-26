@@ -186,6 +186,18 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sketch .blocks { display: grid; gap: 4px; margin: 8px 0; }
 .panel .sketch .blocks button { display: flex; justify-content: space-between; min-height: 44px; align-items: center; text-align: left; }
 .panel .sketch .blocks button[aria-pressed='true'] { border-color: var(--accent); background: #E8F1FC; }
+.panel .sketch .blocks small { display: block; font-size: 12px; color: var(--muted); }
+.sketch .blocks button > span:last-child { flex: none; white-space: nowrap; }
+.sketch .site .field .error { grid-column: 1 / -1; font-size: 12px; }
+.sketch .blocks em { font-style: normal; color: var(--error); }
+.sketch .site { margin: 4px 0 12px; }
+.sketch .site .row { flex-wrap: wrap; }
+.sketch .site > button { min-height: 44px; margin-top: 8px; }
+.panel .site button:disabled { color: #8A939E; cursor: not-allowed; }
+.panel .site dl.totals { grid-template-columns: repeat(3, 1fr); margin: 4px 0; font-variant-numeric: tabular-nums; }
+.sketch .site .field { display: grid; grid-template-columns: 1fr 96px; gap: 4px 12px; align-items: center; margin: 4px 0; }
+.sketch .site input { min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; text-align: right; }
+.sketch .site input[aria-invalid='true'] { border-color: var(--error); }
 .sketch .pen-only { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .sketch .suggest .check {
   display: flex;

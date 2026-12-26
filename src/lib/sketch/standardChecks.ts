@@ -6,6 +6,7 @@ import { localProjector, type Metres } from './projection';
 import {
   BOUNDARY_WALL,
   LIVING_WIDTH,
+  MID_RISE_BUILDING_GAP_M,
   MID_RISE_STREET,
   ROOM_CLAUSE,
   ROOM_DEPTH,
@@ -21,13 +22,14 @@ import {
   type Code,
   type HeightLimit,
 } from './standards';
+import { nearestGap } from './site';
 import type { ParcelEdge } from './streetEdge';
 
 /** check: Parti can't tell from what it knows, so a person has to. */
 export type CheckStatus = 'meets' | 'over' | 'check';
 
 export interface StandardCheck {
-  id: 'height' | 'street' | 'sides' | 'coverage' | 'plate';
+  id: 'height' | 'street' | 'sides' | 'coverage' | 'apart' | 'plate';
   label: string;
   status: CheckStatus;
   detail: string;
@@ -39,6 +41,12 @@ export interface CheckBlock {
   ring: Position[];
   storeys: number;
   floorHeightM: number;
+}
+
+/** Another building on the same lot. */
+export interface OtherBuilding {
+  ring: Position[];
+  footprintM2: number;
 }
 
 export interface StandardsInput {
@@ -53,6 +61,7 @@ export interface StandardsInput {
   /** Ground covered, after any trim. null while the outline is still open. */
   footprintM2: number | null;
   within: boolean;
+  others?: OtherBuilding[];
 }
 
 export type StandardsResult = { state: 'no-zone' } | { state: 'no-code'; reason: string; checks: StandardCheck[] } | { state: 'checked'; code: Code; checks: StandardCheck[] };
@@ -160,7 +169,7 @@ function plateCheck(clause: string, outline: Metres[], floorHeightM: number): St
 
 export function checkStandards(input: StandardsInput): StandardsResult {
   if (input.zones === null) return { state: 'no-zone' };
-  const { kind, blocks, parcel, edges } = input;
+  const { kind, blocks, parcel, edges, others = [] } = input;
   const zones = [...new Set(input.zones.map(baseZone))];
   if (zones.length !== 1) return { state: 'no-code', reason: zones.length ? `This lot is in more than one zone (${zones.join(', ')}). Check each by hand.` : 'No zone was returned for this lot.', checks: [] };
   const [zone] = zones;
@@ -191,13 +200,23 @@ export function checkStandards(input: StandardsInput): StandardsResult {
   }
   const cover = maxCoverage(zone, code);
   if (cover !== null && input.footprintM2 !== null) {
-    const share = input.footprintM2 / lotM2;
+    const share = (input.footprintM2 + others.reduce((sum, o) => sum + o.footprintM2, 0)) / lotM2;
     checks.push({
       id: 'coverage',
       label: 'Site coverage',
       status: share <= cover + 0.0005 ? 'meets' : 'over',
-      detail: `${pct(share)} of the lot. The limit is ${pct(cover)}, or ${Math.floor(cover * lotM2).toLocaleString('en-AU')} m².`,
+      detail: `${pct(share)} of the lot${others.length ? ', all buildings together' : ''}. The limit is ${pct(cover)}, or ${Math.floor(cover * lotM2).toLocaleString('en-AU')} m².`,
       sourceUrl: clauseUrl(`${code.clause}.02`),
+    });
+  }
+  const gap = closed && code.clause === '57' ? nearestGap(input.outline, others.map((o) => o.ring)) : null;
+  if (gap) {
+    checks.push({
+      id: 'apart',
+      label: 'Between buildings',
+      status: gap.m >= MID_RISE_BUILDING_GAP_M - EPS_M ? 'meets' : 'check',
+      detail: `${m1(gap.m)}. It needs ${m1(MID_RISE_BUILDING_GAP_M)} where a main window or balcony looks across.`,
+      sourceUrl: clauseUrl('57.02'),
     });
   }
   const roomClause = ROOM_CLAUSE[code.clause];

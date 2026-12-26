@@ -3,7 +3,8 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { cornerCuts, isSplit, type Block } from './lib/sketch/blocks';
 import type { DesignAction } from './lib/sketch/design';
 import { blockName, storeyRange } from './lib/sketch/panelCopy';
-import type { SketchState } from './lib/sketch/state';
+import { othersOf, type SketchState } from './lib/sketch/state';
+import type { PolygonGeometry } from './lib/geo';
 
 const GAP_PX = 36;
 const EDGE_PX = 12;
@@ -12,15 +13,16 @@ interface Props {
   mapRef: RefObject<MapLibreMap | null>;
   state: SketchState;
   blocks: Block[] | null;
+  parcel: PolygonGeometry | null;
   canUndo: boolean;
   canRedo: boolean;
   dispatch: Dispatch<DesignAction>;
 }
 
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, parcel, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const building = state.kind === 'closed' && !state.pull ? state : null;
+  const building = state.kind === 'closed' && !state.pull && !state.drag ? state : null;
   const ring = building?.ring;
 
   useLayoutEffect(() => {
@@ -43,7 +45,7 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring, building?.splitting]);
+  }, [mapRef, ring, building?.splitting, building?.placing]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
@@ -82,6 +84,18 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
                 Done
               </button>
             </>
+          ) : building.placing ? (
+            <>
+              <span className="tool-note">Drag {othersOf(state).length ? 'a' : 'the'} building to move it, or the round handle to turn it</span>
+              {([15, -15] as const).map((byDeg) => (
+                <button key={byDeg} type="button" data-testid={byDeg > 0 ? 'turn-left' : 'turn-right'} aria-label={byDeg > 0 ? 'Turn 15 degrees left' : 'Turn 15 degrees right'} onClick={() => dispatch({ type: 'turnBuilding', byDeg, parcel })}>
+                  {byDeg > 0 ? '↺' : '↻'} 15°
+                </button>
+              ))}
+              <button type="button" className="ruled" data-testid="place-done" onClick={() => dispatch({ type: 'endPlacing' })}>
+                Done
+              </button>
+            </>
           ) : (
             <>
               <button type="button" aria-label="Add a storey" data-testid="storey-up" onClick={() => dispatch({ type: 'stepStoreys', by: 1 })}>
@@ -94,7 +108,10 @@ export function BuildingToolbar({ mapRef, state, blocks, canUndo, canRedo, dispa
               <button type="button" aria-label="Remove a storey" data-testid="storey-down" disabled={active.every((b) => b.storeys <= 1)} onClick={() => dispatch({ type: 'stepStoreys', by: -1 })}>
                 −
               </button>
-              <button type="button" className="ruled" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
+              <button type="button" className="ruled" data-testid="move" onClick={() => dispatch({ type: 'startPlacing' })}>
+                Move
+              </button>
+              <button type="button" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
                 Split
               </button>
               {split && (

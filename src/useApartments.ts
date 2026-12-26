@@ -4,7 +4,7 @@ import { planApartments, type ApartmentPlan } from './lib/sketch/apartments';
 import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
-import type { BuiltBlock } from './useSketch';
+import type { BuiltBlock } from './useSite';
 
 export const TRIMMED = 'Trim has cut this outline, so Parti can’t lay it out. Pull the walls inside the boundary, or turn Trim to boundary off.';
 
@@ -33,7 +33,7 @@ export interface Apartments {
 export function useApartments(state: SketchState, blocks: BuiltBlock[] | null, streetDeg: number | null): Apartments | null {
   const [shown, setShown] = useState(true);
   const [cut, setCut] = useState<number | null>(null);
-  const building = state.kind === 'closed' && state.confirmed && !state.pull && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
+  const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
   const ring = building?.ring;
   const floorHeightM = building?.suggestions.floorHeightM;
   // Picking a block makes new block objects without changing the building.

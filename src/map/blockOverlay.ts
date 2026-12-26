@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { blockAt, blocksOf, cutsFromLine, visibleCuts, type Block, type BlockView, type NewCut, type Split } from '../lib/sketch/blocks';
-import type { SketchState } from '../lib/sketch/state';
+import { blockAt, blocksOf, hitAt, cutsFromLine, visibleCuts, type Block, type BlockView, type NewCut, type Split } from '../lib/sketch/blocks';
+import { buildingsOf, othersOf, type Building, type SketchState } from '../lib/sketch/state';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { mapCamera } from './mapCamera';
 import { isPlanPitch } from './mass';
@@ -16,20 +16,49 @@ type Closed = Extract<SketchState, { kind: 'closed' }>;
 
 const overlays = new WeakMap<MapLibreMap, { svg: SVGSVGElement; cuts: SVGPathElement; preview: SVGPathElement; drawn: SVGPathElement }>();
 
-const splitOf = (s: Closed): Split => s.split ?? { storeys: s.suggestions.storeys };
+/** What it takes to place a building on screen. */
+type Form = Pick<Building, 'ring' | 'split' | 'suggestions'>;
 
-export function blockView(map: MapLibreMap, s: Closed): BlockView | null {
+const splitOf = (s: Form): Split => s.split ?? { storeys: s.suggestions.storeys };
+
+export function blockView(map: MapLibreMap, s: Form): BlockView | null {
   const view = mapCamera(map);
   return view && { cam: view.cam, ...view.local, floorHeightM: s.suggestions.floorHeightM, flat: isPlanPitch(map.getPitch()) };
 }
 
 /** The blocks as shown, cut off above `top` floors. */
-export const shownBlocks = (s: Closed, top = Infinity): Block[] => blocksOf(s.ring, splitOf(s)).map((b) => ({ ...b, storeys: Math.min(b.storeys, top) }));
+export const shownBlocks = (s: Form, top = Infinity): Block[] => blocksOf(s.ring, splitOf(s)).map((b) => ({ ...b, storeys: Math.min(b.storeys, top) }));
 
 /** The block at this pixel, or null off the building. */
 export function pickBlock(map: MapLibreMap, s: Closed, at: Px, top?: number): string | null {
   const view = blockView(map, s);
   return view && blockAt(shownBlocks(s, top), at, view);
+}
+
+/** How high above the ground each building is met at a pixel, or -1 where it isn't. */
+function heightsAt(map: MapLibreMap, buildings: Form[], top?: number): (px: Px) => number[] {
+  const shown = buildings.flatMap((b) => {
+    const view = blockView(map, b);
+    return view ? [{ view, blocks: shownBlocks(b, top) }] : [];
+  });
+  return (px) => shown.map(({ view, blocks }) => hitAt(blocks, px, view)?.height ?? -1);
+}
+
+/** The building seen at this pixel, by its place in buildingsOf, or null on open ground. */
+export function pickBuilding(map: MapLibreMap, s: SketchState, at: Px, top?: number): number | null {
+  // On one sight line, the higher point is the nearer one.
+  const heights = heightsAt(map, buildingsOf(s), top)(at);
+  const nearest = Math.max(-1, ...heights);
+  return nearest < 0 ? null : heights.indexOf(nearest);
+}
+
+const NEARER_M = 0.05;
+
+/** Tells whether one of these buildings stands in front of a spot at this height, drawn at this pixel. */
+export function hiddenBy(map: MapLibreMap, buildings: Form[], top?: number): (px: Px, heightM: number) => boolean {
+  if (!buildings.length) return () => false;
+  const heights = heightsAt(map, buildings, top);
+  return (px, heightM) => heights(px).some((h) => h > heightM + NEARER_M);
 }
 
 /** The cuts a line drawn between two pixels would make. */
@@ -74,7 +103,7 @@ export function syncBlockCuts(map: MapLibreMap, s: SketchState, hidden = false):
     overlays.get(map)?.cuts.setAttribute('d', '');
     return;
   }
-  overlayFor(map).cuts.setAttribute('d', pathOf(visibleCuts(s.ring, s.split, view)));
+  overlayFor(map).cuts.setAttribute('d', pathOf(visibleCuts(s.ring, s.split, view, hiddenBy(map, othersOf(s)))));
 }
 
 /** While a cut is being drawn: the drawn line, and the cuts it would make. */
@@ -100,5 +129,5 @@ export function removeBlockOverlay(map: MapLibreMap): void {
   overlays.delete(map);
 }
 
-/** Whether the building stands in front of this spot on the ground outside it. */
-export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBlock(map, s, at, top) !== null;
+/** Whether a building stands in front of this spot on the ground outside it. */
+export const hiddenOnGround = (map: MapLibreMap, s: Closed, at: Px, top?: number): boolean => pickBuilding(map, s, at, top) !== null;

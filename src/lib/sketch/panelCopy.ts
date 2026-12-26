@@ -86,6 +86,7 @@ export function snapNote(kind: SnapKind): string {
   return kind === 'rectangle' ? 'Snapped to rectangle' : 'Squared up';
 }
 
+export const buildingName = (index: number) => `Building ${index + 1}`;
 export const blockName = (index: number) => `Block ${String.fromCharCode(65 + (index % 26))}`;
 
 /** '3', or '2–5' when the blocks differ. */

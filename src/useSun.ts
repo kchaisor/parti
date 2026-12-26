@@ -7,7 +7,7 @@ import { castShadow, type ShadowPart } from './lib/sketch/shadow';
 import { sunDate, sunPosition, type SunDay } from './lib/sketch/sun';
 import type { SketchState } from './lib/sketch/state';
 import { addShadowLayers, setShadow } from './map/shadow';
-import type { BuiltBlock } from './useSketch';
+import type { BuiltBlock, OtherOnSite } from './useSite';
 
 export interface SunView {
   open: boolean;
@@ -26,12 +26,13 @@ export interface SunView {
   pick(pfi: string | null): void;
 }
 
-/** Null while there is no building to cast a shadow. `tilesKey` changes whenever more lots load. */
+/** Null while there is no building on the lot to cast a shadow. `tilesKey` changes whenever more lots load. */
 export function useSun(
   mapRef: RefObject<MapLibreMap | null>,
   mapReady: boolean,
   state: SketchState,
   blocks: BuiltBlock[] | null,
+  others: OtherOnSite[],
   site: PolygonGeometry | null,
   lotsNear: (bounds: Bounds) => LotsNear,
   tilesKey: unknown,
@@ -43,8 +44,11 @@ export function useSun(
 
   const floorHeightM = state.kind === 'closed' && state.confirmed ? state.suggestions.floorHeightM : null;
   const parts: ShadowPart[] = useMemo(
-    () => (floorHeightM === null ? [] : (blocks ?? []).flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, heightM: b.storeys * floorHeightM }] : []))),
-    [blocks, floorHeightM],
+    () =>
+      [...(floorHeightM === null ? [] : [{ blocks: blocks ?? [], floorHeightM }]), ...others.map((o) => ({ blocks: o.blocks, floorHeightM: o.building.suggestions.floorHeightM }))].flatMap((standing) =>
+        standing.blocks.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, heightM: b.storeys * standing.floorHeightM }] : [])),
+      ),
+    [blocks, floorHeightM, others],
   );
   const showing = open && parts.length > 0;
 

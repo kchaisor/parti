@@ -14,6 +14,7 @@ import {
   lengthOnBoundary,
   parcelAreaM2,
   sameWay,
+  type OtherBuilding,
   type StandardsResult,
   type Wall,
 } from './standardChecks';
@@ -36,6 +37,7 @@ export interface FitLot {
   edges: ParcelEdge[];
   floorHeightM: number;
   trim: boolean;
+  others?: OtherBuilding[];
 }
 
 export type FitPlan = { kind: 'fit'; form: FittedForm; summary: string } | { kind: 'cannot'; reason: string };
@@ -238,6 +240,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
   const streets = lot.edges.filter((e) => e.free);
   const streetKnown = streets.length > 0 && streets.length < lot.edges.length;
   const longestStreet = streetKnown ? streets.reduce((a, b) => (b.lengthM > a.lengthM ? b : a)) : null;
+  const othersM2 = (lot.others ?? []).reduce((sum, o) => sum + o.footprintM2, 0);
   const tallest = blocksIn(start).reduce((n, b) => Math.max(n, b.storeys), 1);
 
   for (let cap = tallest; cap >= 1; cap--) {
@@ -268,7 +271,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
     const cover = maxCoverage(zone, code);
     const fits = rules.flatMap((rule): FittedForm[] => {
       const inside = pullToSetbacks(capped, lot, ground, needWith(rule));
-      const pulled = inside && cover !== null ? pullToCoverage(inside, cover * lotM2, longestStreet, ground) : inside;
+      const pulled = inside && cover !== null ? pullToCoverage(inside, cover * lotM2 - othersM2, longestStreet, ground) : inside;
       if (!pulled) return [];
       // Pulling a wall past a cut can drop the tallest block.
       const form = { ...pulled, storeys: maxStoreys(blocksIn(pulled)) };

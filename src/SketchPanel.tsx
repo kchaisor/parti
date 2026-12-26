@@ -1,10 +1,10 @@
-import { useEffect, useState, type Dispatch } from 'react';
+import { useEffect, useState, type Dispatch, type ReactNode } from 'react';
 import type { Footprint } from './lib/sketch/clip';
 import { gfaM2, parseNumber, totalHeightM, validFloorHeight, validStoreys } from './lib/sketch/mass';
 import { BUILDING_TYPES, findBuildingType } from './lib/sketch/buildingTypes';
 import { formatEdgeM } from './lib/sketch/edgeLabels';
 import { isSplit } from './lib/sketch/blocks';
-import type { BuiltBlock } from './useSketch';
+import type { BuiltBlock } from './useSite';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
 import type { StandardsReport } from './useStandards';
@@ -23,6 +23,8 @@ interface Props {
   blocks?: BuiltBlock[] | null;
   apartments?: Apartments | null;
   standards: StandardsReport | null;
+  /** The list of buildings on the lot. */
+  site?: ReactNode;
   frame: StreetEdge | null;
   notesOpen: boolean;
   onToggleNotes: () => void;
@@ -48,13 +50,14 @@ const MODE_HELP: Record<DrawMode, string> = {
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
 
-export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, apartments = null, standards, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, apartments = null, standards, site = null, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
   return (
     <section className="sketch" aria-label="Sketch">
-            {state.kind === 'needType' && (
+      {site}
+      {state.kind === 'needType' && (
         <fieldset>
           <legend className="muted">Building type: required before you can draw.</legend>
           {BUILDING_TYPES.map((t) => (
