@@ -516,7 +516,7 @@ describe('GFA row spacing', () => {
   it('leaves 16px from the mass numbers to the footer divider when no note follows, and changes no footer padding', () => {
     expect(css).toMatch(/dl\[data-testid='mass'\]:last-child\s*\{[^}]*margin-bottom:\s*14px;/s);
     expect(css).toMatch(/\.panel-body\s*\{[^}]*padding:\s*4px 14px 2px;/s);
-    expect(css).toMatch(/\.panel-actions\s*\{[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid #E3E6EA;/s);
+    expect(css).toMatch(/\.panel-actions\s*\{[^}]*padding:\s*16px;[^}]*border-top:\s*1px solid var\(--rule\);/s);
   });
 
   it('puts the mass block last in the suggestions when the notes paragraph is hidden', () => {

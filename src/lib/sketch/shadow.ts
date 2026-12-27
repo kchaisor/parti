@@ -173,3 +173,31 @@ export function sharedM2(a: PolygonGeometry, b: PolygonGeometry): number {
   const ax = axes([c[0], c[1]], 0);
   return overlapM2(lotRegion(a, ax), lotRegion(b, ax));
 }
+
+/** What is left of `a` outside `b`, in pieces that touch but never overlap. */
+export function outsideOf(a: PolygonGeometry, b: PolygonGeometry): Position[][] {
+  const c = polygonsOf(a)[0][0][0];
+  const ax = axes([c[0], c[1]], 0);
+  const [whole, away] = [lotRegion(a, ax), lotRegion(b, ax)];
+  const open: (Span & { from: number; to: number })[] = [];
+  strips([...whole.breaks, ...away.breaks, ...crossings(whole.edges, away.edges)], (from, to) => {
+    const v = (from + to) / 2;
+    const holes = away.spansAt(v);
+    for (const s of whole.spansAt(v)) {
+      let lo = s.lo;
+      const left: Span[] = [];
+      for (const h of holes) {
+        if (uAt(h.hi, v) <= uAt(lo, v) || uAt(h.lo, v) >= uAt(s.hi, v)) continue;
+        if (uAt(h.lo, v) > uAt(lo, v)) left.push({ lo, hi: h.lo });
+        lo = h.hi;
+      }
+      if (uAt(lo, v) < uAt(s.hi, v)) left.push({ lo, hi: s.hi });
+      for (const piece of left) {
+        const same = open.find((o) => o.lo === piece.lo && o.hi === piece.hi && from - o.to <= EPS);
+        if (same) same.to = to;
+        else open.push({ ...piece, from, to });
+      }
+    }
+  });
+  return open.map(({ lo, hi, from, to }) => [[to, uAt(lo, to)], [to, uAt(hi, to)], [from, uAt(hi, from)], [from, uAt(lo, from)]].map((p) => ax.back(p as P)));
+}

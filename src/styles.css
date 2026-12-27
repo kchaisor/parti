@@ -1,8 +1,19 @@
+/* Registered so the whole page can fade with the map when a lot is picked. */
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #1b2430; }
+@property --muted { syntax: '<color>'; inherits: true; initial-value: #5d6b7a; }
+@property --surface { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --line { syntax: '<color>'; inherits: true; initial-value: #d3dae2; }
+@property --rule { syntax: '<color>'; inherits: true; initial-value: #E3E6EA; }
+@property --hover { syntax: '<color>'; inherits: true; initial-value: #eef3f8; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #1c7ed6; }
+@property --error { syntax: '<color>'; inherits: true; initial-value: #b42318; }
 :root {
   --ink: #1b2430;
   --muted: #5d6b7a;
   --surface: #ffffff;
   --line: #d3dae2;
+  --rule: #E3E6EA;
+  --hover: #eef3f8;
   --accent: #1c7ed6;
   --error: #b42318;
   --close-enabled-bg: #1A73E8;
@@ -13,13 +24,22 @@
 * { box-sizing: border-box; }
 html, body, #root, .app { height: 100%; margin: 0; }
 body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
-.app { position: relative; overflow: hidden; }
+.app { position: relative; overflow: hidden; color: var(--ink); --flip: calc(var(--fade) / 8) calc(var(--fade) * 0.35); transition: --surface var(--fade), --line var(--fade), --rule var(--fade), --hover var(--fade), --ink var(--flip), --muted var(--flip), --accent var(--flip), --error var(--flip); }
+/* The text changes over quickly as its card passes through mid grey, so it stays readable. */
+.app[data-theme='dark'] { --ink: #e6ebf0; --muted: #9aa7b4; --surface: #1d232a; --line: #36404b; --rule: #2d353e; --hover: #2a323b; --accent: #6cb2f5; --error: #ff9a8c; }
+/* What shows until the map has its first frame. */
+.map { background: #15191e; }
+.maplibregl-ctrl.maplibregl-ctrl-group, .maplibregl-ctrl.maplibregl-ctrl-attrib { background: var(--surface); color: var(--ink); }
+.maplibregl-ctrl-attrib a { color: inherit; }
+.maplibregl-ctrl.maplibregl-ctrl-group button + button { border-top-color: var(--line); }
+.maplibregl-ctrl-group .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button { transition: filter var(--fade); }
+.app[data-theme='dark'] :is(.maplibregl-ctrl-group .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button) { filter: invert(1); }
 .map { position: absolute; inset: 0; -webkit-user-select: none; user-select: none; }
 /* MapLibre hands touches back to the browser while its drag pan is off, which would end a Pencil stroke. */
 .map .maplibregl-canvas-container, .map .maplibregl-canvas { touch-action: none !important; }
 .topbar, .panel, .status, .credit {
   position: absolute;
-  background: #fff;
+  background: var(--surface);
   opacity: 1;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -27,10 +47,11 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 }
 .topbar { top: 16px; left: 16px; width: 380px; padding: 10px 12px; }
 .topbar h1 { margin: 0 0 6px; font-size: 16px; letter-spacing: 0.04em; }
-.search input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+.search input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font: inherit; }
+.search input::placeholder { color: var(--muted); }
 .search ul { list-style: none; margin: 6px 0 0; padding: 0; }
-.search li button { width: 100%; text-align: left; border: 0; background: none; padding: 6px 4px; cursor: pointer; font: inherit; }
-.search li button:hover { background: #eef3f8; }
+.search li button { width: 100%; text-align: left; border: 0; background: none; padding: 6px 4px; color: var(--ink); cursor: pointer; font: inherit; }
+.search li button:hover { background: var(--hover); }
 .note { margin: 6px 0 0; color: var(--muted); }
 .error { color: var(--error); }
 .muted { color: var(--muted); font-size: 12px; }
@@ -47,9 +68,9 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 }
 .panel-head {
   flex: 0 0 auto;
-  background: #fff;
+  background: var(--surface);
   padding: 10px 14px 4px;
-  border-bottom: 1px solid #E3E6EA;
+  border-bottom: 1px solid var(--rule);
 }
 .panel-head h2 { margin: 0; font-size: 15px; }
 .panel-head h2 .muted { font-weight: 400; }
@@ -62,9 +83,9 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .panel-actions {
   flex: 0 0 auto;
   position: relative;
-  background: #fff;
+  background: var(--surface);
   padding: 16px;
-  border-top: 1px solid #E3E6EA;
+  border-top: 1px solid var(--rule);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -82,7 +103,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.panel button { margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink); cursor: pointer; font: inherit; }
+.panel button { margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
 .panel-actions button,
 .panel-body > button,
 .sketch > button,
@@ -233,9 +254,15 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-/* Sun and shadow, under the status line. */
-.sun { position: absolute; top: 56px; right: 12px; width: 280px; max-height: calc(100% - 300px); overflow-y: auto; padding: 8px 12px 10px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 10px #0002; }
-.sun.closed { width: auto; padding: 0; overflow: hidden; }
+/* Under the status line: how much of the surroundings to show, then sun and shadow. */
+.cards { position: absolute; top: 56px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-height: calc(100% - 220px); pointer-events: none; }
+.cards > * { pointer-events: auto; }
+.card { flex: none; width: 280px; padding: 8px 12px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 10px #0002; }
+.card p { margin: 0; }
+.slide-head { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.slide input { display: block; width: 100%; height: 44px; margin: 0; accent-color: var(--accent); touch-action: none; }
+.sun { width: 280px; min-height: 0; overflow-y: auto; padding: 8px 12px 10px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 10px #0002; }
+.sun.closed { flex: none; width: auto; padding: 0; overflow: hidden; }
 .sun button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; touch-action: manipulation; }
 .sun.closed button { border: 0; font-weight: 600; }
 .sun .sun-head { display: flex; align-items: center; justify-content: space-between; }
@@ -255,7 +282,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sun li button small { grid-column: 1 / -1; color: var(--muted); }
 .sun li button[aria-pressed='true'] { border-color: var(--accent); background: #E8F1FC; }
 /* On a portrait iPad the card stays above the building, and its list scrolls. */
-@media (max-width: 1000px) { .sun { max-height: 340px; } }
+@media (max-width: 1000px) { .cards { max-height: 440px; } }
 
 /* How the building breaks into apartments. */
 .sketch .apartments { margin: 12px 0; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
