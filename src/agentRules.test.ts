@@ -56,6 +56,7 @@ describe('repo rules enforced as tests', () => {
       const text = readFileSync(join(SRC, file), 'utf8');
       expect(text, `${file} must credit Vicmap data © State of Victoria`).toContain('© State of Victoria');
       expect(text, `${file} must name the CC BY 4.0 licence`).toContain('CC BY 4.0');
+      expect(text, `${file} must credit the City of Melbourne for its building heights`).toContain('© City of Melbourne');
     }
   });
 

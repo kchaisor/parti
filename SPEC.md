@@ -340,6 +340,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 - Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1. Queried on click only.
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
 - Basemap POI icons hidden (Kelvin, 1 Dec). Street and suburb names stay.
+- Building heights in the City of Melbourne: 2023 Building Footprints, https://data.melbourne.vic.gov.au/explore/dataset/2023-building-footprints (CC BY 4.0), kept in `public/heights`.
 - Attribution: "Contains Vicmap data © State of Victoria (CC BY 4.0)" and "© OpenStreetMap contributors via OpenFreeMap / OpenMapTiles".
 - Parcel fetching: Vicmap Property is fetched in zoom-17 tiles on map move-end, only at zoom 16 and above, and cached. Hover makes no network request. Zone and overlay codes are queried on click only.
 
@@ -352,8 +353,19 @@ Kelvin (26 Dec 2026): "change it to a dark theme map, and then when I click on a
 1. The map, search box and other cards open dark. Picking a lot fades them all to white over 2.4 seconds, along with the zoom and tilt. "Close and return to plan" fades back. A lot reopened on reload is white at once.
 2. The buildings around the lot then stand up in 3D, see-through so the design shows behind a neighbour. The view stops about 30 m wider than the lot, so the neighbours are in it.
 3. "Surrounding buildings", at the top right, slides from off to 500 m, measured from the lot's boundary. It starts at 150 m (a guess) and is remembered on the device.
-4. Outlines and heights are OpenStreetMap's, from the basemap tiles already loaded, so there is no new data source. Where OpenStreetMap has no height or storeys, the basemap gives 5 m. Those are drawn grey, and the card counts them. A real 5 m building is counted with them, because the tiles don't tell them apart.
+4. Outside the City of Melbourne, outlines and heights are OpenStreetMap's, from the basemap tiles already loaded. Where OpenStreetMap has no height or storeys, the basemap gives 5 m. Those are drawn grey, and the card counts them. A real 5 m building is counted with them, because the tiles don't tell them apart.
+   Inside it they are the council's own, see Measured heights below.
 5. What stands on the lot is left out to make way for the design. The tiles join buildings that touch, so a terrace running across the lot loses only the part on it.
 6. If part of the basemap fails to load, the card says buildings may be missing.
 7. How it works: `src/map/basemap.ts` gives each basemap layer one plain colour per theme, from `BASEMAP_COLOURS`, because MapLibre can only fade plain colours. Relief shading, patterns, road shields and one-way arrows are dropped, as they can't change colour. `src/lib/surroundings.ts` measures and picks the buildings.
 8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs, flat ground. A joined terrace is counted once and comes in whole. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.
+
+## Measured heights around a lot (draft)
+Kelvin (28 Dec 2026): "Build both", to a draft with free council height surveys, the suburbs staying grey.
+1. In the City of Melbourne, the buildings around a lot come from the council's 2023 Building Footprints (CC BY 4.0). They keep their steps: a tower stands on its podium. About four in five were captured in May 2018, and the rest up to May 2023.
+2. Overture Maps outlines fill in what the survey has no building for. They have a height only where OpenStreetMap has one, and are grey otherwise. Microsoft's estimated heights are left out: they give one-storey and two-storey buildings nearly the same height.
+3. The card says how many of the buildings shown were measured, and by whom. The pieces of one building count once.
+4. If the files fail to load, the card says so and OpenStreetMap's buildings are used.
+5. How it works: `pipeline/build_heights.py` makes `public/heights`, one small file per zoom-17 tile (about 240 m), from the survey that `pipeline/fetch_surveys.py` downloads. A tile listed in `index.json` replaces the basemap's buildings there. Picking a lot reads the files within 500 m, from Parti's own site, so there is no new host. `src/lib/heightTiles.ts` unpacks them.
+6. Limits. Buildings put up or pulled down since the survey can be wrong. Heights are above the lowest ground at each building, and the ground is drawn flat. At the council's edge a joined-up basemap shape can overlap a surveyed one. Files change only when the script is run again.
+7. Not yet: the City of Yarra's 2015 survey, which would cover Fitzroy. data.gov.au, which holds it, is closed until 4 Jan 2027.

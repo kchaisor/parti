@@ -20,8 +20,11 @@ export interface MappedBuilding {
 export interface NearBuilding {
   type: 'Feature';
   geometry: PolygonGeometry;
-  /** `away` is metres from the lot. `known` is false when the height is only a stand-in. */
-  properties: { base: number; height: number; known: boolean; away: number };
+  /**
+   * `away` is metres from the lot. `known` is false when the height is only a stand-in. `survey` names who measured it.
+   * `building` is shared by the pieces of one building, where it comes in pieces.
+   */
+  properties: { base: number; height: number; known: boolean; away: number; survey?: string; building?: string };
 }
 
 const ringsOf = (g: PolygonGeometry) => (g.type === 'Polygon' ? (g.coordinates as number[][][]) : (g.coordinates as number[][][][]).flat());
@@ -64,7 +67,7 @@ export function aroundLot(lot: PolygonGeometry): (building: MappedBuilding) => N
     return {
       type: 'Feature',
       geometry: shared > 0 ? { type: 'MultiPolygon', coordinates: outsideOf(geometry, lot).map((ring) => [[...ring, ring[0]]]) } : geometry,
-      properties: { base: typeof p.render_min_height === 'number' ? p.render_min_height : 0, height: mapped, known: mapped !== STAND_IN_HEIGHT_M, away },
+      properties: { base: typeof p.render_min_height === 'number' ? p.render_min_height : 0, height: mapped, known: typeof p.known === 'boolean' ? p.known : mapped !== STAND_IN_HEIGHT_M, away, ...(typeof p.survey === 'string' && { survey: p.survey }), ...(typeof p.building === 'string' && { building: p.building }) },
     };
   };
 }
@@ -79,4 +82,21 @@ export function separateBuildings({ geometry, properties }: MappedBuilding): Map
 export function buildingKey({ geometry, properties }: MappedBuilding): string {
   const [ring] = ringsOf(geometry);
   return [ring[0], ring[ring.length >> 1], ring.length, properties.render_height, properties.render_min_height].join();
+}
+
+export interface HeightCount {
+  shown: number;
+  /** How many have no height on record. */
+  unknown: number;
+  /** Who measured the heights, and how many each. */
+  surveys: { name: string; count: number }[];
+}
+
+/** Counts whole buildings: the pieces of one count once. */
+export function countHeights(buildings: NearBuilding[]): HeightCount {
+  const whole = new Map<unknown, NearBuilding['properties']>();
+  for (const b of buildings) whole.set(b.properties.building ?? b, b.properties);
+  const surveys = new Map<string, number>();
+  for (const { survey } of whole.values()) if (survey) surveys.set(survey, (surveys.get(survey) ?? 0) + 1);
+  return { shown: whole.size, unknown: [...whole.values()].filter((p) => !p.known).length, surveys: [...surveys].map(([name, count]) => ({ name, count })) };
 }
