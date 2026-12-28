@@ -6,7 +6,7 @@ import { fetchSurveyed, type SurveyedBuildings } from './lib/net/heights';
 import { MAX_RADIUS_M, USUAL_RADIUS_M, aroundLot, buildingKey, countHeights, separateBuildings, type HeightCount, type NearBuilding } from './lib/surroundings';
 import { buildingSource } from './map/basemap';
 import { addSurroundingsLayer, fadeSurroundings, setSurroundings } from './map/surroundings';
-import { THEME_FADE_MS } from './theme';
+import { THEME_CHANGE_MS } from './theme';
 
 const RADIUS_KEY = 'parti-surroundings-m';
 /** Below this the basemap joins buildings together. */
@@ -118,7 +118,7 @@ export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady:
     if (!map || !mapReady) return;
     fadeSurroundings(map, open);
     if (open) return;
-    const timer = window.setTimeout(() => setSurroundings(map, []), THEME_FADE_MS);
+    const timer = window.setTimeout(() => setSurroundings(map, []), THEME_CHANGE_MS);
     return () => window.clearTimeout(timer);
   }, [mapRef, mapReady, open]);
 
