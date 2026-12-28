@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
 import type { PolygonGeometry } from './lib/geo';
-import { MAX_RADIUS_M, USUAL_RADIUS_M, aroundLot, buildingKey, separateBuildings, type NearBuilding } from './lib/surroundings';
+import { heightTileOf } from './lib/heightTiles';
+import { fetchSurveyed, type SurveyedBuildings } from './lib/net/heights';
+import { MAX_RADIUS_M, USUAL_RADIUS_M, aroundLot, buildingKey, countHeights, separateBuildings, type HeightCount, type NearBuilding } from './lib/surroundings';
 import { buildingSource } from './map/basemap';
 import { addSurroundingsLayer, fadeSurroundings, setSurroundings } from './map/surroundings';
 import { THEME_FADE_MS } from './theme';
@@ -11,15 +13,18 @@ const RADIUS_KEY = 'parti-surroundings-m';
 const BUILDING_MIN_ZOOM = 14;
 const SETTLE_MS = 120;
 
-export interface Surroundings {
+export interface Surroundings extends HeightCount {
   /** 0 when they are off. */
   radiusM: number;
   setRadiusM(radiusM: number): void;
   loading: boolean;
-  shown: number;
-  /** How many of those shown have no height on record. */
-  unknown: number;
+  /** True when the council surveys could not be read, so only OpenStreetMap's heights are shown. */
+  surveysFailed: boolean;
 }
+
+/** `read` is null when they could not be read. */
+type Surveyed = { lot: PolygonGeometry; read: SurveyedBuildings | null; failed: boolean };
+const NONE: SurveyedBuildings = { tiles: new Set(), buildings: [] };
 
 function savedRadius(): number {
   try {
@@ -31,12 +36,19 @@ function savedRadius(): number {
   }
 }
 
-/** The buildings standing around the lot, read from basemap tiles the map has already loaded. */
+/**
+ * The buildings standing around the lot. Where a council survey reaches they are the survey's, and elsewhere they are read
+ * from basemap tiles the map has already loaded.
+ */
 export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady: boolean, lot: PolygonGeometry | null): Surroundings {
   const [radiusM, setRadius] = useState(savedRadius);
+  const [surveyed, setSurveyed] = useState<Surveyed | null>(null);
+  const survey = surveyed && surveyed.lot === lot ? surveyed : null;
   const [found, setFound] = useState<{ lot: PolygonGeometry; buildings: NearBuilding[] } | null>(null);
   const buildings = found && found.lot === lot ? found.buildings : null;
   const within = useMemo(() => (buildings ?? []).filter((b) => radiusM > 0 && b.properties.away <= radiusM), [buildings, radiusM]);
+
+  const count = useMemo(() => countHeights(within), [within]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -44,11 +56,26 @@ export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady:
   }, [mapRef, mapReady]);
 
   useEffect(() => {
+    if (!lot) return;
+    const abort = new AbortController();
+    fetchSurveyed(lot, abort.signal)
+      .then((read) => setSurveyed({ lot, read, failed: false }))
+      .catch((error: unknown) => {
+        if (abort.signal.aborted) return;
+        console.error(error);
+        setSurveyed({ lot, read: null, failed: true });
+      });
+    return () => abort.abort();
+  }, [lot]);
+
+  useEffect(() => {
     const map = mapRef.current;
     const source = map && mapReady ? buildingSource(map) : null;
-    if (!map || !source || !lot) return;
+    if (!map || !source || !lot || !survey) return;
+    const { tiles, buildings: measured } = survey.read ?? NONE;
     const place = aroundLot(lot);
-    const seen = new Map<string, NearBuilding | null>();
+    const seen = new Map<string, NearBuilding | null>(measured.map((b, i) => [`survey ${i}`, place(b)]));
+    let first = true;
     let timer: number | undefined;
     const read = () => {
       if (map.getZoom() < BUILDING_MIN_ZOOM || !map.isSourceLoaded(source)) return;
@@ -57,10 +84,11 @@ export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady:
         if (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon') continue;
         for (const building of separateBuildings({ geometry: f.geometry, properties: f.properties })) {
           const key = buildingKey(building);
-          if (!seen.has(key)) seen.set(key, place(building));
+          if (!seen.has(key)) seen.set(key, tiles.has(heightTileOf(building.geometry)) ? null : place(building));
         }
       }
-      if (seen.size !== before || !before) setFound({ lot, buildings: [...seen.values()].filter((b) => b !== null) });
+      if (seen.size !== before || first) setFound({ lot, buildings: [...seen.values()].filter((b) => b !== null) });
+      first = false;
     };
     const soon = () => {
       window.clearTimeout(timer);
@@ -77,7 +105,7 @@ export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady:
       map.off('sourcedata', onData);
       map.off('moveend', soon);
     };
-  }, [mapRef, mapReady, lot]);
+  }, [mapRef, mapReady, lot, survey]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -102,5 +130,11 @@ export function useSurroundings(mapRef: RefObject<MapLibreMap | null>, mapReady:
       // It still works for this visit.
     }
   };
-  return { radiusM, setRadiusM, loading: buildings === null, shown: within.length, unknown: within.filter((b) => !b.properties.known).length };
+  return {
+    radiusM,
+    setRadiusM,
+    loading: buildings === null,
+    ...count,
+    surveysFailed: survey?.failed ?? false,
+  };
 }

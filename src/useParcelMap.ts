@@ -75,7 +75,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       maxPitch: 70,
       attributionControl: {
         compact: true,
-        customAttribution: 'Contains Vicmap data © State of Victoria (CC BY 4.0)',
+        customAttribution: 'Contains Vicmap data © State of Victoria (CC BY 4.0) | Building heights © City of Melbourne (CC BY 4.0)',
       },
     });
     map.setStyle(BASEMAP_STYLE, { transformStyle: (_, style) => themedStyle(style, 'dark') });

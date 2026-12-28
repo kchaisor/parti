@@ -187,7 +187,8 @@ export function App() {
 
       <footer className="credit">
         Contains Vicmap Property, Address, Planning, Transport, Vegetation and Elevation data © State of Victoria, licensed CC BY 4.0. Basemap ©
-        OpenStreetMap contributors via OpenFreeMap. Parcel accuracy is indicative only.{' '}
+        OpenStreetMap contributors via OpenFreeMap. Inner-city building heights © City of Melbourne, licensed CC BY 4.0, with other outlines there from
+        Overture Maps (OpenStreetMap contributors and Microsoft, ODbL). Parcel accuracy is indicative only.{' '}
         <span className="nav-hint" data-testid="nav-hint" title={NAV_HINT_TITLE}>
           {NAV_HINT_LABEL}
         </span>
