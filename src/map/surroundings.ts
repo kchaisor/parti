@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { NearBuilding } from '../lib/surroundings';
-import { SURROUNDINGS_STYLE, THEME_FADE_MS } from '../theme';
+import { SURROUNDINGS_STYLE, THEME_CHANGE_MS } from '../theme';
 import { EDGE_HIGHLIGHT_CASING_LAYER } from './pullEdge';
 
 const SOURCE = 'surroundings';
@@ -34,7 +34,7 @@ export function setSurroundings(map: MapLibreMap, buildings: NearBuilding[]): vo
 /** They come in over the second half of the map's own fade, and leave in half the time. */
 export function fadeSurroundings(map: MapLibreMap, shown: boolean): void {
   if (!map.getLayer(SURROUNDINGS_LAYER)) return;
-  const half = THEME_FADE_MS / 2;
+  const half = THEME_CHANGE_MS / 2;
   map.setPaintProperty(SURROUNDINGS_LAYER, 'fill-extrusion-opacity-transition', { duration: half, delay: shown ? half : 0 });
   map.setPaintProperty(SURROUNDINGS_LAYER, 'fill-extrusion-opacity', shown ? SURROUNDINGS_STYLE.opacity : 0);
 }

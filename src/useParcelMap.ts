@@ -10,10 +10,12 @@ import type { SiteLookup } from './lib/site';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
 import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers, setParcelTheme } from './map/layers';
 import { addSiteLayers } from './map/siteLayers';
+import { MASS_PLAN_LAYER } from './map/mass';
+import { addSpreadLayer } from './map/themeSpread';
 import { attachParcelHover } from './map/hover';
 import { attachRhinoNav } from './map/rhinoNav';
 import { setBasemapTheme, themedStyle } from './map/basemap';
-import { THEME_FADE_MS, type MapTheme } from './theme';
+import { THEME_CHANGE_MS, type MapTheme } from './theme';
 
 const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const MELBOURNE: [number, number] = [144.9786, -37.7977];
@@ -48,6 +50,11 @@ export interface Selection {
 
 /** What it takes to select a lot, without waiting for its parcels to load. */
 export type LotToOpen = Pick<Selection, 'pfi' | 'geometry' | 'at'>;
+
+const middleOf = (geometry: PolygonGeometry): Position => {
+  const [w, s, e, n] = geometryBounds(geometry);
+  return [(w + e) / 2, (s + n) / 2];
+};
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -196,19 +203,28 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
       setSelection(null);
     };
 
-    const fadeTo = (theme: MapTheme, fadeMs: number) => {
+    let theme: MapTheme = 'dark';
+    /** Spreads the new colours out from `from`, or changes them at once without it. People who ask for less motion get a fade. */
+    const changeTheme = (next: MapTheme, from: PolygonGeometry | null) => {
+      if (next === theme) return;
+      const spread = addSpreadLayer(map, map.getLayer(MASS_PLAN_LAYER) ? MASS_PLAN_LAYER : undefined);
+      let fadeMs = 0;
+      if (!from) spread.stop();
+      else if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !spread.capture(middleOf(from), theme)) fadeMs = THEME_CHANGE_MS;
+      theme = next;
       setBasemapTheme(map, theme, fadeMs);
       setParcelTheme(map, theme, fadeMs);
     };
 
     const select = ({ pfi, geometry, at }: LotToOpen, atOnce = false) => {
+      const lot = store.get(pfi)?.geometry ?? geometry;
+      changeTheme('light', atOnce ? null : lot);
       deselect();
       selectedPfi = pfi;
-      selectedGeometry = store.get(pfi)?.geometry ?? geometry;
+      selectedGeometry = lot;
       selectedNeighbours = store.neighbours(pfi, NEIGHBOUR_MARGIN_DEG);
       lastClick = at;
       map.setFeatureState({ source: PARCEL_SOURCE, id: pfi }, { selected: true });
-      fadeTo('light', atOnce ? 0 : THEME_FADE_MS);
       const [w, s, e, n] = geometryBounds(selectedGeometry);
       map.fitBounds(
         [
@@ -232,6 +248,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     map.on('load', () => {
       addParcelLayers(map);
       addSiteLayers(map);
+      addSpreadLayer(map);
       detachHover = attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
       map.on('click', PARCEL_FILL, (e) => {
         if (selectionLocked.current) return;
@@ -255,8 +272,8 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     });
 
     clearRef.current = () => {
+      changeTheme('dark', selectedGeometry);
       deselect();
-      fadeTo('dark', THEME_FADE_MS);
       map.easeTo({ pitch: 0, duration: 1200 });
     };
     retryRef.current = () => {
