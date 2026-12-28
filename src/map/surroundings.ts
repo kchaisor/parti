@@ -31,10 +31,10 @@ export function setSurroundings(map: MapLibreMap, buildings: NearBuilding[]): vo
   (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: buildings } as Parameters<GeoJSONSource['setData']>[0]);
 }
 
-/** They come in over the second half of the map's own fade, and leave in half the time. */
+/** They come in as the map finishes changing around them, and leave in half the time it takes. */
 export function fadeSurroundings(map: MapLibreMap, shown: boolean): void {
   if (!map.getLayer(SURROUNDINGS_LAYER)) return;
   const half = THEME_CHANGE_MS / 2;
-  map.setPaintProperty(SURROUNDINGS_LAYER, 'fill-extrusion-opacity-transition', { duration: half, delay: shown ? half : 0 });
+  map.setPaintProperty(SURROUNDINGS_LAYER, 'fill-extrusion-opacity-transition', { duration: half, delay: shown ? THEME_CHANGE_MS * 0.8 : 0 });
   map.setPaintProperty(SURROUNDINGS_LAYER, 'fill-extrusion-opacity', shown ? SURROUNDINGS_STYLE.opacity : 0);
 }

@@ -22,6 +22,9 @@ const MELBOURNE: [number, number] = [144.9786, -37.7977];
 const SELECT_PITCH = 60;
 /** How much ground to keep in view around a picked lot, so its neighbours show. */
 const SELECT_MARGIN_M = 30;
+/** These two match the phone rules in styles.css. */
+export const PHONE_MAX_PX = 700;
+export const PHONE_SHEET_SHARE = 0.44;
 const NEIGHBOUR_MARGIN_DEG = 0.0001;
 
 export type Lookup =
@@ -50,6 +53,10 @@ export interface Selection {
 
 /** What it takes to select a lot, without waiting for its parcels to load. */
 export type LotToOpen = Pick<Selection, 'pfi' | 'geometry' | 'at'>;
+
+/** Keeps the lot clear of the cards: beside the panel, or between the cards on a phone. */
+export const viewPadding = ({ clientWidth, clientHeight }: { clientWidth: number; clientHeight: number }) =>
+  clientWidth <= PHONE_MAX_PX ? { top: 130, bottom: Math.round(clientHeight * PHONE_SHEET_SHARE) + 100, left: 20, right: 20 } : { top: 90, bottom: 90, left: 420, right: 90 };
 
 const middleOf = (geometry: PolygonGeometry): Position => {
   const [w, s, e, n] = geometryBounds(geometry);
@@ -233,7 +240,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
         ],
         {
           pitch: SELECT_PITCH,
-          padding: { top: 90, bottom: 90, left: 420, right: 90 },
+          padding: viewPadding(map.getContainer()),
           maxZoom: 20,
           duration: atOnce ? 0 : 2200,
           essential: true,
