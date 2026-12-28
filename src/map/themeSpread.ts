@@ -5,24 +5,40 @@ import { BASEMAP_COLOURS, THEME_CHANGE_MS, type MapTheme } from '../theme';
 import { channels, matrixFrom, mercator, metresToMercator, programOf } from './roofLayer';
 
 export const SPREAD_LAYER = 'theme-spread';
-/** The soft edge, as a share of how far the new colours have spread. */
-const EDGE_SHARE = 0.12;
+/** The blocks the change is made of, on screen. */
+const BLOCK_PX = 22;
+/** How ragged the front is, as a share of how far the new colours have spread. */
+const EDGE_SHARE = 0.4;
+/** The blocks at the corners have their middles on screen, but not quite their far sides. */
+const REACH_SLACK = 1.05;
 
 const VERTEX = `#version 300 es
 uniform mat4 u_now; uniform mat4 u_then; uniform float u_size;
-in vec2 a_corner; out highp vec2 v_ground; out highp vec4 v_then;
+in vec2 a_corner; out highp vec4 v_then;
 void main() {
-  v_ground = a_corner * u_size;
-  v_then = u_then * vec4(v_ground, 0.0, 1.0);
-  gl_Position = u_now * vec4(v_ground, 0.0, 1.0);
+  vec4 ground = vec4(a_corner * u_size, 0.0, 1.0);
+  v_then = u_then * ground;
+  gl_Position = u_now * ground;
 }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D u_picture; uniform vec3 u_ground; uniform float u_inner; uniform float u_outer;
-in highp vec2 v_ground; in highp vec4 v_then; out vec4 colour;
+uniform sampler2D u_picture; uniform vec3 u_ground; uniform float u_spread; uniform float u_edge;
+uniform float u_block; uniform vec2 u_screen; uniform mat3 u_metres;
+in highp vec4 v_then; out vec4 colour;
+float chance(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
 void main() {
-  float a = smoothstep(u_inner, u_outer, length(v_ground));
-  if (a <= 0.0) discard;
+  // The whole block goes by the ground under its middle, plus its own luck.
+  vec2 block = floor(gl_FragCoord.xy / u_block);
+  vec3 ground = u_metres * vec3((block + 0.5) * u_block / u_screen * 2.0 - 1.0, 1.0);
+  float away = length(ground.xy / ground.z);
+  float turn = u_spread * (1.0 - u_edge * chance(block));
+  if (away < turn * 0.9) discard;
+  // Each one is half way for a moment before it changes.
+  float a = away < turn ? 0.5 : 1.0;
   vec2 at = v_then.xy / v_then.w * 0.5 + 0.5;
   vec2 inset = min(at, 1.0 - at);
   float seen = v_then.w > 0.0 ? smoothstep(0.0, 0.04, min(inset.x, inset.y)) : 0.0;
@@ -30,12 +46,21 @@ void main() {
 }`;
 
 /** How far the new colours have spread, in metres, when they must cover `reachM` by the end. Slow at first, so the start can be seen. */
-export const spreadRadiusM = (reachM: number, share: number): number => (reachM / (1 - EDGE_SHARE)) * Math.min(1, Math.max(0, share)) ** 2;
+export const spreadRadiusM = (reachM: number, share: number): number => (reachM / (0.9 * (1 - EDGE_SHARE))) * Math.min(1, Math.max(0, share)) ** 3;
 
 /** How far it is from a point to the furthest ground on screen. */
 export function reachFrom(at: Position, corners: Position[]): number {
   const { project } = localProjector(at);
   return Math.max(...corners.map((c) => Math.hypot(...project(c))));
+}
+
+/** Turns a place on screen, from -1 to 1 each way, into metres east and south of the origin of `m`. Column by column, for the graphics card. */
+export function screenToMetres(m: ArrayLike<number>, perM: number): number[] {
+  const [a, b, c, d, e, f, g, h, i] = [m[0] * perM, m[4] * perM, m[12], m[1] * perM, m[5] * perM, m[13], m[3] * perM, m[7] * perM, m[15]];
+  const inverse = [e * i - f * h, f * g - d * i, d * h - e * g, c * h - b * i, a * i - c * g, b * g - a * h, b * f - c * e, c * d - a * f, a * e - b * d];
+  // Only the ratios count, so there is no need to divide by the determinant, just to keep the numbers small.
+  const most = Math.max(...inverse.map(Math.abs));
+  return inverse.map((n) => n / most);
 }
 
 interface Spread {
@@ -128,16 +153,19 @@ class SpreadLayer implements CustomLayerInterface {
     }
     const { clientWidth: w, clientHeight: h } = this.map.getCanvas();
     const seen = ([[0, 0], [w, 0], [0, h], [w, h]] as [number, number][]).map((p) => this.map.unproject(p)).map((p): Position => [p.lng, p.lat]);
-    const reach = reachFrom(spread.at, seen);
-    const outer = spreadRadiusM(reach, share);
+    const reach = reachFrom(spread.at, seen) * REACH_SLACK;
+    const here = matrixFrom(matrix, mercator(spread.at));
     const perM = metresToMercator(spread.at[1]);
     const at = (name: string) => gl.getUniformLocation(program, name);
     gl.useProgram(program);
-    gl.uniformMatrix4fv(at('u_now'), false, matrixFrom(matrix, mercator(spread.at)));
+    gl.uniformMatrix4fv(at('u_now'), false, here);
     gl.uniformMatrix4fv(at('u_then'), false, spread.then);
     gl.uniform1f(at('u_size'), reach * 1.5 * perM);
-    gl.uniform1f(at('u_inner'), outer * (1 - EDGE_SHARE) * perM);
-    gl.uniform1f(at('u_outer'), Math.max(outer, 0.01) * perM);
+    gl.uniform1f(at('u_spread'), spreadRadiusM(reach, share));
+    gl.uniform1f(at('u_edge'), EDGE_SHARE);
+    gl.uniform1f(at('u_block'), Math.round((BLOCK_PX * gl.drawingBufferWidth) / w));
+    gl.uniform2f(at('u_screen'), gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.uniformMatrix3fv(at('u_metres'), false, screenToMetres(here, perM));
     gl.uniform3fv(at('u_ground'), channels(BASEMAP_COLOURS[spread.from].ground));
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.picture);
