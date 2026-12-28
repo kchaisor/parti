@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { at } from '../lib/sketch/testGeo';
-import { reachFrom, screenToMetres, spreadRadiusM } from './themeSpread';
+import { blockPx, frontAt, reachFrom, screenToMetres } from './themeSpread';
 
 describe('the spread from dark to white', () => {
-  it('starts at the lot, only ever grows, and has passed the furthest ground, its slowest blocks included, by the end', () => {
-    expect(spreadRadiusM(500, 0)).toBe(0);
-    const radii = [0, 0.25, 0.5, 0.75, 1].map((t) => spreadRadiusM(500, t));
-    expect([...radii].sort((a, b) => a - b)).toEqual(radii);
-    expect(radii[4] * 0.9 * (1 - 0.4)).toBeCloseTo(500, 6);
-    expect(spreadRadiusM(500, 1.4)).toBe(radii[4]);
+  it('starts at the lot, only ever grows, and has cleared the slowest block in the furthest corner by the end', () => {
+    expect(frontAt(0)).toBeLessThan(0);
+    const fronts = [0, 0.25, 0.5, 0.75, 1].map(frontAt);
+    expect([...fronts].sort((a, b) => a - b)).toEqual(fronts);
+    // A share of 1 away, held back by all its luck, then through its own tones.
+    expect(fronts[4]).toBeCloseTo(1 + 0.3 + 0.3, 6);
+    expect(frontAt(1.4)).toBe(fronts[4]);
+  });
+
+  it('makes blocks that read as pixels on a phone, a tablet and a desktop', () => {
+    expect([blockPx(390, 760), blockPx(820, 1180), blockPx(1440, 900)]).toEqual([26, 41, 45]);
   });
 
   it('measures to the furthest corner on screen', () => {
