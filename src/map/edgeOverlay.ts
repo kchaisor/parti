@@ -69,9 +69,7 @@ function create(part: Part): HTMLElement {
   }
   if (part === 'delta') return pill(PULL_DELTA_TESTID, EDGE_HIGHLIGHT_COLOURS.deltaPillBackground);
   if (part === 'boundary') {
-    const el = pill(AT_BOUNDARY_TESTID, EDGE_HIGHLIGHT_COLOURS.boundaryPillBackground);
-    el.textContent = AT_BOUNDARY_TEXT;
-    return el;
+    return pill(AT_BOUNDARY_TESTID, EDGE_HIGHLIGHT_COLOURS.boundaryPillBackground);
   }
   const el = base(EDGE_HANDLE_TESTID);
   const d = handleScale() * EDGE_HIGHLIGHT_STYLE.handleDiameterPx;
@@ -193,7 +191,7 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
   const vertexPull = pull && pull.kind !== 'parallel' ? pull : undefined;
   const hinge = pull?.kind === 'hinge' ? pull : undefined;
   const moving = vertexPull ? screen?.[vertexPull.vertex] : undefined;
-  const boundary = pull?.clamped === 'boundary';
+  const boundary = pull?.clamped === 'boundary' || pull?.clamped === 'setback';
 
   const bright = new Set<number>();
   if (show && edge !== undefined) {
@@ -240,6 +238,7 @@ export function syncEdgeOverlay(map: MapLibreMap, state: SketchState): void {
   }
   const pillEl = place(map, 'boundary', !!spot);
   if (pillEl && spot && screen) {
+    pillEl.textContent = pull?.limit ?? AT_BOUNDARY_TEXT;
     const dir = towardCentroid(screen, spot);
     const gap = EDGE_HIGHLIGHT_STYLE.atBoundaryOffsetPx;
     pillEl.style.transform = `translate(${spot.x + dir.x * gap}px, ${spot.y + dir.y * gap}px) translate(${-50 + dir.x * 50}%, ${-50 + dir.y * 50}%)`;

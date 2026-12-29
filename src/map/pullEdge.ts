@@ -4,6 +4,7 @@ import { editCursor } from '../lib/sketch/edgeScreen';
 import { editHitKey, hitTestEdit, type EditHit } from '../lib/sketch/editHit';
 import { canPushPullEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
+import type { SetbackLot } from '../lib/sketch/pullLimits';
 import { setParcelHoverLocked } from './hover';
 import { setOverlayHoverVertex } from './edgeOverlay';
 import type { DirectGesture } from './touchInput';
@@ -109,6 +110,8 @@ export interface PullEdgeOptions {
   map: PullMap;
   getState: () => SketchState;
   getParcel: () => PolygonGeometry | null;
+  /** What the setbacks depend on. Left out, a pull stops only at the boundary and other buildings. */
+  getSetbacks?: () => SetbackLot;
   dispatch: (action: SketchAction) => void;
   win?: Target;
   /** Skip mouse events the browser makes up after a finger or Pencil touch. */
@@ -124,7 +127,7 @@ export interface PullEdgeHandle {
   hits: (point: { x: number; y: number }, touch: boolean) => boolean;
 }
 
-export function attachPullEdge({ map, getState, getParcel, dispatch, win = window, ignoreMouse = () => false }: PullEdgeOptions): PullEdgeHandle {
+export function attachPullEdge({ map, getState, getParcel, getSetbacks, dispatch, win = window, ignoreMouse = () => false }: PullEdgeOptions): PullEdgeHandle {
   let hover: EditHit | null = null;
   let pulling = false;
   let direct = false;
@@ -190,7 +193,7 @@ export function attachPullEdge({ map, getState, getParcel, dispatch, win = windo
   const moveTo = (x: number, y: number) => {
     const ll = map.unproject([x, y]);
     if (!Number.isFinite(ll.lng) || !Number.isFinite(ll.lat)) return;
-    dispatch({ type: 'pullMove', point: [ll.lng, ll.lat], parcel: getParcel() });
+    dispatch({ type: 'pullMove', point: [ll.lng, ll.lat], parcel: getParcel(), ...(getSetbacks ? { setbacks: getSetbacks() } : {}) });
   };
   const begin = (at: { x: number; y: number }): DirectGesture | null => {
     const ll = map.unproject([at.x, at.y]);

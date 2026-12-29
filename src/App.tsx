@@ -38,13 +38,13 @@ export function App() {
   useEffect(() => {
     if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
   }, [mapRef, mapReady, geometry, site, siteShown]);
-  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges);
+  const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
+  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges, zones);
   const surroundings = useSurroundings(mapRef, mapReady, geometry);
   const [searched, setSearched] = useState<AddressHit | null>(null);
   const designs = useSavedDesigns(mapReady, selection, openLot, sketch.state, sketch.settled, sketch.dispatch, searched);
   const [comparing, setComparing] = useState(false);
   const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, sketch.apartments?.heads, sketch.others, geometry, lotsNear, tileStatus);
-  const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
   const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.apartments?.heads, sketch.others, zones, geometry, edges);
   const current = useMemo(
     () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),

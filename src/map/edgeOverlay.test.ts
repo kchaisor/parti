@@ -173,6 +173,16 @@ describe('At boundary pill', () => {
     expect(find(m, PULL_DELTA_TESTID)).not.toBeNull();
   });
 
+  it('names the setback that holds the wall instead, and goes back to the boundary', () => {
+    const m = fakeMap();
+    const held = pulling(300) as Extract<SketchState, { kind: 'closed' }>;
+    syncEdgeOverlay(m as never, { ...held, pull: { ...held.pull!, clamped: 'setback', limit: '4.5 m setback' } });
+    expect(find(m, AT_BOUNDARY_TESTID)!.textContent).toBe('4.5 m setback');
+    expect(find(m, PULL_DELTA_TESTID)).toBeNull();
+    syncEdgeOverlay(m as never, held);
+    expect(find(m, AT_BOUNDARY_TESTID)!.textContent).toBe(AT_BOUNDARY_TEXT);
+  });
+
   it('goes away when the pull ends', () => {
     const m = fakeMap();
     syncEdgeOverlay(m as never, pulling(300));
