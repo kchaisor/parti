@@ -1,12 +1,3 @@
-/* Registered so the whole page can fade with the map when a lot is picked. */
-@property --ink { syntax: '<color>'; inherits: true; initial-value: #1b2430; }
-@property --muted { syntax: '<color>'; inherits: true; initial-value: #5d6b7a; }
-@property --surface { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
-@property --line { syntax: '<color>'; inherits: true; initial-value: #d3dae2; }
-@property --rule { syntax: '<color>'; inherits: true; initial-value: #E3E6EA; }
-@property --hover { syntax: '<color>'; inherits: true; initial-value: #eef3f8; }
-@property --accent { syntax: '<color>'; inherits: true; initial-value: #1c7ed6; }
-@property --error { syntax: '<color>'; inherits: true; initial-value: #b42318; }
 :root {
   --ink: #1b2430;
   --muted: #5d6b7a;
@@ -24,19 +15,20 @@
 * { box-sizing: border-box; }
 html, body, #root, .app { height: 100%; margin: 0; }
 body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
-.app { position: relative; overflow: hidden; color: var(--ink); --turn: calc(var(--fade) / 6) calc(var(--fade) * 0.33); --flip: calc(var(--fade) / 8) calc(var(--fade) * 0.35); transition: --surface var(--turn), --line var(--turn), --rule var(--turn), --hover var(--turn), --ink var(--flip), --muted var(--flip), --accent var(--flip), --error var(--flip); }
-/* The cards change over quickly as the spread goes past, so they don't sit in mid grey, and their text flips halfway. */
+.app { position: relative; overflow: hidden; color: var(--ink); }
 .app[data-theme='dark'] { --ink: #e6ebf0; --muted: #9aa7b4; --surface: #1d232a; --line: #36404b; --rule: #2d353e; --hover: #2a323b; --accent: #6cb2f5; --error: #ff9a8c; }
 /* What shows until the map has its first frame. */
 .map { background: #15191e; }
 .maplibregl-ctrl.maplibregl-ctrl-group, .maplibregl-ctrl.maplibregl-ctrl-attrib { background: var(--surface); color: var(--ink); }
 .maplibregl-ctrl-attrib a { color: inherit; }
 .maplibregl-ctrl.maplibregl-ctrl-group button + button { border-top-color: var(--line); }
-.maplibregl-ctrl-group .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button { transition: filter var(--turn); }
 .app[data-theme='dark'] :is(.maplibregl-ctrl-group .maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button) { filter: invert(1); }
 .map { position: absolute; inset: 0; -webkit-user-select: none; user-select: none; }
-/* MapLibre hands touches back to the browser while its drag pan is off, which would end a Pencil stroke. */
+/* The old page while the circle takes it away: the map, then the cards and controls. */
 .theme-spread { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.app.theme-old { position: fixed; inset: 0; height: auto; pointer-events: none; }
+.theme-old .map { background: none; }
+/* MapLibre hands touches back to the browser while its drag pan is off, which would end a Pencil stroke. */
 .map .maplibregl-canvas-container, .map .maplibregl-canvas { touch-action: none !important; }
 .topbar, .panel, .status, .credit {
   position: absolute;
@@ -410,7 +402,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .compare-columns .row { display: flex; gap: 8px; grid-row: -2; padding-top: 8px; border-top: 1px solid var(--line); }
 .compare-columns .row button:first-child { flex: 1 1 auto; }
 
-/* On a phone the picked lot has the screen to itself until the map has changed. Then the panel comes up from the bottom. */
+/* On a phone the panel sits along the bottom, and the search box and credit step aside for a picked lot. */
 @media (max-width: 700px) {
   .topbar { left: 8px; top: 8px; width: calc(100% - 16px); }
   .status { top: 112px; left: 8px; right: auto; max-width: calc(100% - 16px); }
@@ -423,11 +415,3 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   .app[data-theme='dark'] .maplibregl-ctrl-bottom-right { bottom: 132px; }
   .app[data-theme='dark'] .panel { bottom: 210px; }
 }
-@media (max-width: 700px) {
-  .app[data-theme='light'] :is(.panel, .cards, .maplibregl-ctrl-bottom-right) { animation: arrive 0.35s ease-out calc(var(--fade) * 0.85) both; }
-}
-@media (max-width: 700px) and (prefers-reduced-motion: reduce) {
-  .app[data-theme='light'] :is(.panel, .cards, .maplibregl-ctrl-bottom-right) { animation-name: appear; }
-}
-@keyframes arrive { from { opacity: 0; transform: translateY(24px); visibility: hidden; } }
-@keyframes appear { from { opacity: 0; visibility: hidden; } }

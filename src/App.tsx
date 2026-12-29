@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BuildingToolbar } from './BuildingToolbar';
 import { EntranceMarkers } from './EntranceMarkers';
 import { LayoutGrips } from './LayoutGrips';
@@ -20,7 +20,6 @@ import { SunCard } from './SunCard';
 import { useSun } from './useSun';
 import { SurroundingsCard } from './SurroundingsCard';
 import { useSurroundings } from './useSurroundings';
-import { THEME_CHANGE_MS } from './theme';
 import { useParcelMap } from './useParcelMap';
 import { NAV_HINT_LABEL, NAV_HINT_TITLE } from './map/rhinoNav';
 import type { AddressHit } from './lib/net/address';
@@ -74,7 +73,7 @@ export function App() {
   }, [selection, sketch.state, sketch.measure, sketch.footprint, sketch.apartments, standards, notesOpen, designs.options, designs.notice]);
 
   return (
-    <div className="app" data-theme={selection ? 'light' : 'dark'} style={{ '--fade': `${THEME_CHANGE_MS}ms` } as CSSProperties}>
+    <div className="app" data-theme={selection ? 'light' : 'dark'}>
       <div ref={container} className="map" />
       <header className="topbar">
         <h1>Parti</h1>
