@@ -181,7 +181,3 @@ export const SURROUNDINGS_STYLE = {
   /** See-through enough to find the lot behind a tall neighbour. */
   opacity: 0.5,
 };
-
-/** Red, green and blue, 0 to 255, and back again. */
-export const rgbOf = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-export const cssOf = (colour: number[]): string => `rgb(${colour.map(Math.round).join(' ')})`;
