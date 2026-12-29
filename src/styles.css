@@ -26,7 +26,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .map { position: absolute; inset: 0; -webkit-user-select: none; user-select: none; }
 /* The old page while the circle takes it away: the map, then the cards and controls. */
 .theme-spread { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.app.theme-old { position: fixed; inset: 0; height: auto; pointer-events: none; }
+.app.theme-old { position: fixed; inset: 0; z-index: 100; height: auto; pointer-events: none; }
 .theme-old .map { background: none; }
 /* MapLibre hands touches back to the browser while its drag pan is off, which would end a Pencil stroke. */
 .map .maplibregl-canvas-container, .map .maplibregl-canvas { touch-action: none !important; }
