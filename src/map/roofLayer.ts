@@ -33,12 +33,12 @@ const NEARER = 0.004;
 const LIGHT = [-0.45, 0.35, 0.82];
 const DARKEST = 0.62;
 
-export const mercator = ([lng, lat]: Position): [number, number] => [(lng + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)];
+const mercator = ([lng, lat]: Position): [number, number] => [(lng + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)];
 const EARTH_M = 2 * Math.PI * 6371008.8;
-export const metresToMercator = (lat: number) => 1 / (EARTH_M * Math.cos((lat * Math.PI) / 180));
+const metresToMercator = (lat: number) => 1 / (EARTH_M * Math.cos((lat * Math.PI) / 180));
 
 type Vec = [number, number, number];
-export const channels = (hex: string): Vec => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec;
+const channels = (hex: string): Vec => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec;
 
 const FACE_FLOATS = 7;
 const LINE_FLOATS = 12;
@@ -106,7 +106,7 @@ void main() {
   colour = vec4(v_colour * a, a);
 }`;
 
-export function programOf(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
+function programOf(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
     const shader = gl.createShader(type)!;

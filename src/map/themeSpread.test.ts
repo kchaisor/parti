@@ -1,35 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { at } from '../lib/sketch/testGeo';
-import { blockPx, frontAt, reachFrom, screenToMetres } from './themeSpread';
+import { ageOf, blockPx, squareAt } from './themeSpread';
 
-describe('the spread from dark to white', () => {
-  it('starts at the lot, only ever grows, and has cleared the slowest block in the furthest corner by the end', () => {
-    expect(frontAt(0)).toBeLessThan(0);
-    const fronts = [0, 0.25, 0.5, 0.75, 1].map(frontAt);
-    expect([...fronts].sort((a, b) => a - b)).toEqual(fronts);
-    // A share of 1 away, held back by all its luck, then through its own tones.
-    expect(fronts[4]).toBeCloseTo(1 + 0.3 + 0.3, 6);
-    expect(frontAt(1.4)).toBe(fronts[4]);
+describe('the wave of squares between dark and white', () => {
+  it.each(['out', 'in'] as const)('has not begun at the start and has cleared every square by the end, flowing %s', (flow) => {
+    for (const far of [0, 0.5, 1]) for (const luck of [0, 1]) {
+      expect(ageOf(0, far, luck, flow)).toBeLessThanOrEqual(0);
+      expect(ageOf(1, far, luck, flow)).toBeGreaterThanOrEqual(1 - 1e-9);
+    }
   });
 
-  it('makes blocks that read as pixels on a phone, a tablet and a desktop', () => {
+  it('flows out from the lot when it opens and in to the lot when it closes', () => {
+    expect(ageOf(0.5, 0.1, 0.5, 'out')).toBeGreaterThan(ageOf(0.5, 0.9, 0.5, 'out'));
+    expect(ageOf(0.5, 0.1, 0.5, 'in')).toBeLessThan(ageOf(0.5, 0.9, 0.5, 'in'));
+  });
+
+  it('grows each square over the old map, then shrinks it off the new one', () => {
+    expect(squareAt(0.1)).toEqual({ old: true, size: 0 });
+    expect(squareAt(0.4).old).toBe(true);
+    expect(squareAt(0.4).size).toBeCloseTo(0.5, 6);
+    expect(squareAt(0.55).old).toBe(false);
+    expect(squareAt(0.55).size).toBeCloseTo(1, 6);
+    expect(squareAt(1)).toEqual({ old: false, size: 0 });
+  });
+
+  it('makes squares that read as pixels on a phone, a tablet and a desktop', () => {
     expect([blockPx(390, 760), blockPx(820, 1180), blockPx(1440, 900)]).toEqual([26, 41, 45]);
-  });
-
-  it('measures to the furthest corner on screen', () => {
-    expect(reachFrom(at(0, 0), [at(30, 40), at(-10, 0), at(0, 20), at(5, 5)])).toBeCloseTo(50, 1);
-  });
-
-  it('finds the ground under a place on screen, in perspective', () => {
-    const perM = 0.01;
-    // Columns, as the graphics card takes them.
-    const m = [2, 0.3, 0, 0.1, -0.2, 1.5, 0, 0.6, 0, 0, 1, 0, 0.4, -0.1, 0, 1];
-    const [x, y] = [12, -30];
-    const clip = [0, 1, 3].map((row) => m[row] * x * perM + m[4 + row] * y * perM + m[12 + row]);
-    const [sx, sy] = [clip[0] / clip[2], clip[1] / clip[2]];
-    const back = screenToMetres(m, perM);
-    const [gx, gy, gw] = [0, 1, 2].map((row) => back[row] * sx + back[3 + row] * sy + back[6 + row]);
-    expect(gx / gw).toBeCloseTo(x, 6);
-    expect(gy / gw).toBeCloseTo(y, 6);
   });
 });
