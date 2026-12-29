@@ -242,7 +242,7 @@ Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each 
 8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
 9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
 
-### Smarter floor plans (draft PR, not merged)
+### Smarter floor plans (draft PR #40, not merged)
 Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this down tight and with a much smarter planning logic. I wan't no mistakes", on a screenshot of an L-shaped building with grey areas, homes with no corridor and repeated numbers. Read as the apartment layout, not planning rules.
 1. The corridors are planned for the whole floor at once. Parti compares several joined-up networks and keeps the one that wastes least. Upper floors use the part of the same network that is inside them, so corridors stack.
 2. From 20 m deep a wing can have a pair of corridors, with homes on the outside and lifts, stairs and storage in the dark middle.
