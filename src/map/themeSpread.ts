@@ -1,36 +1,39 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { BASEMAP_COLOURS, THEME_CHANGE_MS, cssOf, rgbOf, type MapTheme } from '../theme';
+import { BASEMAP_COLOURS, THEME_CHANGE_MS, type MapTheme } from '../theme';
 
 /*
- * A plain canvas over the map holds a picture of the old map. Squares take it away in a wave: out from the lot when it
+ * A plain canvas over the map holds a picture of the old map. Fine squares take it away in a wave: out from the lot when it
  * opens, back in to it when it closes. It is not drawn with WebGL, so it does not depend on how a phone's graphics behave.
  */
-/** Shares of the whole wave: how uneven its edge is, and how long each square lasts. */
-const RAGGED = 0.14;
-const LIFE = 0.4;
+/** Shares of the whole wave: how far the squares scatter at its edge, and how long each one lasts. */
+const RAGGED = 0.32;
+const LIFE = 0.36;
+/** The part of its life a square takes to turn to the new ground. The new map comes through it in the rest. */
+const FILLED = 0.5;
 /** A phone that stalls while the lot loads plays the rest of the wave instead of skipping it. */
 const LONGEST_FRAME_MS = 50;
 
 export type Flow = 'out' | 'in';
 
-/** The squares get bigger with the screen, so they read as pixels on a phone and on a desktop. */
-export const blockPx = (width: number, height: number): number => Math.max(26, Math.round(Math.min(width, height) / 20));
+/** Small enough to look fine, big enough to read as pixels on a phone and on a desktop. */
+export const blockPx = (width: number, height: number): number => Math.max(11, Math.round(Math.min(width, height) / 45));
+
+const eased = (t: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, t)))) / 2;
 
 /** How far through its own change a square is, from below 0 (not begun) to 1 (gone). `far` is 0 at the lot and 1 in the furthest corner. */
 export function ageOf(share: number, far: number, luck: number, flow: Flow): number {
   const turn = flow === 'out' ? far : 1 - far;
-  return (share * (1 + RAGGED + LIFE) - turn - RAGGED * luck) / LIFE;
+  return (eased(share) * (1 + RAGGED + LIFE) - turn - RAGGED * luck) / LIFE;
 }
 
-/** What to draw for a square: the old map as one flat colour, and a square of the new tone over it that grows, then shrinks. */
-export function squareAt(age: number): { old: boolean; size: number } {
-  if (age < 0.25) return { old: true, size: 0 };
-  if (age < 0.55) return { old: true, size: (age - 0.25) / 0.3 };
-  return { old: false, size: Math.max(0, Math.min(1, (1 - age) / 0.45)) };
+/** How solid a square of the new ground is, and whether it still lies over the old map or already over the new one. */
+export function squareAt(age: number): { over: 'old' | 'new'; solid: number } {
+  if (age < FILLED) return { over: 'old', solid: Math.max(0, age / FILLED) };
+  return { over: 'new', solid: 1 - eased((age - FILLED) / (1 - FILLED)) };
 }
 
-interface Square { x: number; y: number; far: number; luck: number; old: string; tone: string; done: boolean }
+interface Square { x: number; y: number; far: number; luck: number; solid: number; done: boolean }
 
 const running = new WeakMap<MapLibreMap, { canvas: HTMLCanvasElement; frame: number }>();
 
@@ -52,14 +55,9 @@ export function startSpread(map: MapLibreMap, at: Position, from: MapTheme, flow
   const ctx = canvas.getContext('2d');
   const block = blockPx(w, h);
   const [cols, rows] = [Math.ceil(w / block), Math.ceil(h / block)];
-  const small = document.createElement('canvas');
-  small.width = cols;
-  small.height = rows;
-  const mosaic = small.getContext('2d', { willReadFrequently: true });
-  if (!ctx || !mosaic || !w || !h) return false;
+  if (!ctx || !w || !h) return false;
 
-  const ground = BASEMAP_COLOURS[from].ground;
-  ctx.fillStyle = ground;
+  ctx.fillStyle = BASEMAP_COLOURS[from].ground;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   // The picture is only there to copy in the same turn as it was drawn.
   map.redraw();
@@ -70,30 +68,18 @@ export function startSpread(map: MapLibreMap, at: Position, from: MapTheme, flow
   stopSpread(map);
 
   const scale = canvas.width / w;
-  mosaic.imageSmoothingQuality = 'high';
-  mosaic.drawImage(canvas, 0, 0, cols * block * scale, rows * block * scale, 0, 0, cols, rows);
-  const { data } = mosaic.getImageData(0, 0, cols, rows);
   const lot = map.project(at);
   const farthest = Math.max(...[[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => Math.hypot(x - lot.x, y - lot.y)));
-  const [dark, light] = [rgbOf(ground), rgbOf(BASEMAP_COLOURS[from === 'dark' ? 'light' : 'dark'].ground)];
   const squares = Array.from({ length: cols * rows }, (_, i): Square => {
     const [x, y] = [i % cols, Math.floor(i / cols)];
-    const mix = 0.55 + 0.4 * Math.random();
-    const [r, g, b, a] = data.subarray(i * 4, i * 4 + 4);
-    return {
-      x,
-      y,
-      far: Math.min(1, Math.hypot((x + 0.5) * block - lot.x, (y + 0.5) * block - lot.y) / farthest),
-      luck: Math.random(),
-      old: a === 255 ? cssOf([r, g, b]) : ground,
-      tone: cssOf(dark.map((c, k) => c + (light[k] - c) * mix)),
-      done: false,
-    };
+    const far = Math.min(1, Math.hypot((x + 0.5) * block - lot.x, (y + 0.5) * block - lot.y) / farthest);
+    return { x, y, far, luck: Math.random(), solid: 0, done: false };
   });
 
   canvas.className = 'theme-spread';
   canvas.setAttribute('aria-hidden', 'true');
   source.after(canvas);
+  ctx.fillStyle = BASEMAP_COLOURS[from === 'dark' ? 'light' : 'dark'].ground;
   const edge = (n: number) => Math.round(n * block * scale);
   let [last, played] = [performance.now(), 0];
   const draw = () => {
@@ -107,15 +93,12 @@ export function startSpread(map: MapLibreMap, at: Position, from: MapTheme, flow
       if (s.done || age < 0) continue;
       const [x, y] = [edge(s.x), edge(s.y)];
       const [sw, sh] = [edge(s.x + 1) - x, edge(s.y + 1) - y];
-      const { old, size } = squareAt(age);
-      ctx.clearRect(x, y, sw, sh);
-      if (old) {
-        ctx.fillStyle = s.old;
-        ctx.fillRect(x, y, sw, sh);
-      }
-      const [iw, ih] = [Math.round(sw * size), Math.round(sh * size)];
-      ctx.fillStyle = s.tone;
-      ctx.fillRect(x + ((sw - iw) >> 1), y + ((sh - ih) >> 1), iw, ih);
+      const { over, solid } = squareAt(age);
+      if (over === 'new') ctx.clearRect(x, y, sw, sh);
+      // Over the old map each frame adds to the last, so only the difference is laid on.
+      ctx.globalAlpha = over === 'new' ? solid : (solid - s.solid) / (1 - s.solid);
+      ctx.fillRect(x, y, sw, sh);
+      s.solid = solid;
       s.done = age >= 1;
     }
     running.set(map, { canvas, frame: requestAnimationFrame(draw) });

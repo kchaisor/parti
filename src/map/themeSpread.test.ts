@@ -14,16 +14,16 @@ describe('the wave of squares between dark and white', () => {
     expect(ageOf(0.5, 0.1, 0.5, 'in')).toBeLessThan(ageOf(0.5, 0.9, 0.5, 'in'));
   });
 
-  it('grows each square over the old map, then shrinks it off the new one', () => {
-    expect(squareAt(0.1)).toEqual({ old: true, size: 0 });
-    expect(squareAt(0.4).old).toBe(true);
-    expect(squareAt(0.4).size).toBeCloseTo(0.5, 6);
-    expect(squareAt(0.55).old).toBe(false);
-    expect(squareAt(0.55).size).toBeCloseTo(1, 6);
-    expect(squareAt(1)).toEqual({ old: false, size: 0 });
+  it('fills each square with the new ground over the old map, then lets the new map through', () => {
+    expect(squareAt(0)).toEqual({ over: 'old', solid: 0 });
+    expect(squareAt(0.2).over).toBe('old');
+    expect(squareAt(0.2).solid).toBeGreaterThan(squareAt(0.1).solid);
+    expect(squareAt(0.5)).toEqual({ over: 'new', solid: 1 });
+    expect(squareAt(0.8).solid).toBeLessThan(squareAt(0.6).solid);
+    expect(squareAt(1).solid).toBeCloseTo(0, 6);
   });
 
   it('makes squares that read as pixels on a phone, a tablet and a desktop', () => {
-    expect([blockPx(390, 760), blockPx(820, 1180), blockPx(1440, 900)]).toEqual([26, 41, 45]);
+    expect([blockPx(390, 760), blockPx(820, 1180), blockPx(1440, 900)]).toEqual([11, 18, 20]);
   });
 });
