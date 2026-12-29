@@ -210,7 +210,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     };
 
     let theme: MapTheme = 'dark';
-    /** Squares carry the new colours out from `from`, or back in to it on closing. Without it they change at once. */
+    /** Spreads the new colours out from `from`, or back in to it on closing. Without it they change at once. */
     const changeTheme = (next: MapTheme, from: PolygonGeometry | null) => {
       if (next === theme) return;
       let fadeMs = 0;
