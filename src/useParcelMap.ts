@@ -10,8 +10,7 @@ import type { SiteLookup } from './lib/site';
 import { MAX_TILES_PER_VIEW, PARCEL_MIN_ZOOM, tilesForBounds } from './lib/tiles';
 import { PARCEL_FILL, PARCEL_SOURCE, addParcelLayers, setParcelTheme } from './map/layers';
 import { addSiteLayers } from './map/siteLayers';
-import { MASS_PLAN_LAYER } from './map/mass';
-import { addSpreadLayer } from './map/themeSpread';
+import { startSpread, stopSpread } from './map/themeSpread';
 import { attachParcelHover } from './map/hover';
 import { attachRhinoNav } from './map/rhinoNav';
 import { setBasemapTheme, themedStyle } from './map/basemap';
@@ -211,13 +210,12 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     };
 
     let theme: MapTheme = 'dark';
-    /** Spreads the new colours out from `from`, or changes them at once without it. People who ask for less motion get a fade. */
+    /** Squares carry the new colours out from `from`, or back in to it on closing. Without it they change at once. */
     const changeTheme = (next: MapTheme, from: PolygonGeometry | null) => {
       if (next === theme) return;
-      const spread = addSpreadLayer(map, map.getLayer(MASS_PLAN_LAYER) ? MASS_PLAN_LAYER : undefined);
       let fadeMs = 0;
-      if (!from) spread.stop();
-      else if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !spread.capture(middleOf(from), theme)) fadeMs = THEME_CHANGE_MS;
+      if (!from) stopSpread(map);
+      else if (!startSpread(map, middleOf(from), theme, next === 'light' ? 'out' : 'in')) fadeMs = THEME_CHANGE_MS;
       theme = next;
       setBasemapTheme(map, theme, fadeMs);
       setParcelTheme(map, theme, fadeMs);
@@ -255,7 +253,6 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     map.on('load', () => {
       addParcelLayers(map);
       addSiteLayers(map);
-      addSpreadLayer(map);
       detachHover = attachParcelHover(map, PARCEL_SOURCE, PARCEL_FILL);
       map.on('click', PARCEL_FILL, (e) => {
         if (selectionLocked.current) return;
@@ -291,6 +288,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     };
 
     return () => {
+      stopSpread(map);
       window.clearTimeout(moveTimer);
       tileAbort.abort();
       lookupAbort.abort();
