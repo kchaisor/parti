@@ -181,3 +181,6 @@ export const SURROUNDINGS_STYLE = {
   /** See-through enough to find the lot behind a tall neighbour. */
   opacity: 0.5,
 };
+
+/** Rubs out a drawing by this much, from 0 to 1. Only the strength counts, not the colour. */
+export const maskOf = (strength: number): string => `rgb(0 0 0 / ${strength.toFixed(4)})`;

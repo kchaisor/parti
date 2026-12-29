@@ -25,7 +25,7 @@
 html, body, #root, .app { height: 100%; margin: 0; }
 body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .app { position: relative; overflow: hidden; color: var(--ink); --turn: calc(var(--fade) / 6) calc(var(--fade) * 0.33); --flip: calc(var(--fade) / 8) calc(var(--fade) * 0.35); transition: --surface var(--turn), --line var(--turn), --rule var(--turn), --hover var(--turn), --ink var(--flip), --muted var(--flip), --accent var(--flip), --error var(--flip); }
-/* The cards change over quickly as the squares go past, so they don't sit in mid grey, and their text flips halfway. */
+/* The cards change over quickly as the spread goes past, so they don't sit in mid grey, and their text flips halfway. */
 .app[data-theme='dark'] { --ink: #e6ebf0; --muted: #9aa7b4; --surface: #1d232a; --line: #36404b; --rule: #2d353e; --hover: #2a323b; --accent: #6cb2f5; --error: #ff9a8c; }
 /* What shows until the map has its first frame. */
 .map { background: #15191e; }
