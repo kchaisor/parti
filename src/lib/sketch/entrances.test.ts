@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from '../geo';
-import { planApartments } from './apartments';
+import { planApartments, type FloorPlan } from './apartments';
 import { apartmentStats } from './apartmentStats';
 import { designReducer, initialDesign, type Design, type DesignAction } from './design';
 import { entranceAt, flipped, openEntrances, withEndsOpen, withOneMore } from './entrances';
@@ -116,7 +116,10 @@ describe('ground floor uses', () => {
     expect(area(ground)).toBeCloseTo(m2, 0);
     // Stairs and lifts still run straight down, and nothing above changes.
     expect(ground.cores).toEqual(above.cores);
-    expect(above.homes).toEqual(plain.floors[plain.floors.length - 1].homes);
+    const unnumbered = (f: FloorPlan) => f.homes.map(({ number: _, ...home }) => home);
+    expect(unnumbered(above)).toEqual(unnumbered(plain.floors[plain.floors.length - 1]));
+    const numbers = opened.floors.flatMap((f) => [...f.homes, ...f.premises].map((u) => u.number));
+    expect(new Set(numbers).size).toBe(numbers.length);
   });
 
   it('puts two-storey townhouses on the bottom two floors, each counted once', () => {

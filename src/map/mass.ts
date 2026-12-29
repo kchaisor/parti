@@ -241,7 +241,7 @@ export function apartmentCollection(floors: FloorPlan[], heights: FloorHeights, 
     for (let n = plan.from; n <= Math.min(plan.to, top); n++) {
       const add = (ring: Position[], tints: readonly string[], i = 0) =>
         features.push({ type: 'Feature', properties: { colour: tints[(n + i) % 2], base: topOf(heights, n - 1), height: topOf(heights, n) }, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
-      plan.spare.forEach((s) => add(s.ring, PLAN_COLOURS.spare));
+      plan.spare.forEach((s) => add(s.ring, s.storage ? PLAN_COLOURS.storage : PLAN_COLOURS.spare));
       plan.corridors.forEach((ring) => add(ring, PLAN_COLOURS.corridor));
       plan.lobbies.forEach((ring) => add(ring, PLAN_COLOURS.corridor));
       plan.homes.forEach((h, i) => add(h.ring, HOME_COLOURS[h.kind], i));

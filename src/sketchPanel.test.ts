@@ -93,7 +93,7 @@ describe('apartments box', () => {
     const html = box(plan);
     const each = plan.floors[0].homes.length;
     expect(html).toContain(`data-testid="homes">${each * 4}<`);
-    expect(html).toContain('Double loaded</strong>, 18.0 m deep');
+    expect(html).toContain('Double loaded</strong>, wing 18.0 m deep');
     expect(html).toContain(`data-testid="stairs">${plan.stairs}<`);
     expect(html).toContain(`data-testid="lifts">${plan.lifts}<`);
     expect(html).toMatch(/data-testid="efficiency">\d\d%</);

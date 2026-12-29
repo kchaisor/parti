@@ -5,6 +5,8 @@ import { HOME_SIZES, type HomeKind, type HomeSize } from './apartmentRules';
 export interface CorePin {
   at: Position;
   lift: boolean;
+  /** The highest floor it reaches. Left out, it goes as high as the building does there. */
+  to?: number;
 }
 
 /** A home held as it is: a point inside each end of it, half way out from the corridor. */

@@ -7,6 +7,7 @@ import { heightsOf, topOf, type FloorHeights, type UseRule } from './floors';
 import type { Layout } from './layout';
 import type { Suggestions } from './mass';
 import { localProjector, type Metres } from './projection';
+import { EFFORT } from './stairs';
 
 /** A shape this close to its bounding rectangle is laid out as one. A small notch is not worth a cut. */
 const NEARLY_RECTANGLE = 0.9;
@@ -56,6 +57,8 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
 
   const sizes = [SIZES.noStair, SIZES.oneStair, SIZES.twoStairs][stairs];
 
+  /** A block that needs more stairs than its height calls for is a misfit, so there is no point finding out how many. */
+  const effort = { ...EFFORT.draft, mostStairs: Math.max(1, stairs) };
   const boxes = new Map<string, number>();
   /** How good a plain rectangle is as a block. */
   const boxScore = (length: number, depth: number): number => {
@@ -64,7 +67,7 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
     let score = boxes.get(key);
     if (score === undefined) {
       const ring = ([[0, 0], [w, 0], [w, d], [0, d]] as Metres[]).map(local.unproject);
-      const plan = planApartments(ring, [{ path: '', ring, storeys }], heights, minM2 && { minM2 });
+      const plan = planApartments(ring, [{ path: '', ring, storeys }], heights, minM2 && { minM2 }, effort);
       const homes = plan.kind === 'ok' ? plan.floors[0].homes.reduce((sum, h) => sum + h.areaM2, 0) : 0;
       score = homes - COST.block - (plan.kind === 'ok' && plan.stairs <= stairs && plan.floors.every((f) => f.escapes) ? 0 : COST.misfit);
       boxes.set(key, score);

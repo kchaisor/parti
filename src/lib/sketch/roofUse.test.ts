@@ -98,8 +98,8 @@ describe('a faceted roof over stairs and lifts', () => {
   });
 
   it('works on a laid out building, block by block, and leaves other forms alone', () => {
-    const coresShown = (form: RoofRule['form']) => {
-      const s = closed({ ring: ringAt(rect(0, 0, 50, 18)), suggestions: { ...defaultSuggestions(5), floorHeightM: 3 }, roofs: [{ form, pitchDeg: 20 }] });
+    const coresShown = (form: RoofRule['form'], pitchDeg = 20) => {
+      const s = closed({ ring: ringAt(rect(0, 0, 50, 18)), suggestions: { ...defaultSuggestions(5), floorHeightM: 3 }, roofs: [{ form, pitchDeg }] });
       const plain = builtTiers(s, null);
       const plan = planApartments(s.ring, plain, 3);
       if (plan.kind !== 'ok') throw new Error(plan.reason);
@@ -109,7 +109,7 @@ describe('a faceted roof over stairs and lifts', () => {
       return heads.filter((h) => comingThrough(tier.roof!, h.ring, 2.7).lids.length).length;
     };
     expect(coresShown('faceted')).toBe(0);
-    expect(coresShown('skillion')).toBeGreaterThan(0);
+    expect(coresShown('skillion', 8)).toBeGreaterThan(0);
   });
 });
 

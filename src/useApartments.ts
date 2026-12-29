@@ -90,7 +90,7 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
     const storeys = Math.max(0, ...(tiers ?? []).filter((t) => insideRing(pickAt, t.ring)).map((t) => t.storeys));
     const on = opened.plan.floors.find((f) => f.from <= Math.min(storeys, floor) && f.to >= Math.min(storeys, floor));
     const home = on && homeAt(on, pickAt);
-    return home ? { home, number: on.homes.indexOf(home) + 1, floor: on } : null;
+    return home ? { home, number: home.number, floor: on } : null;
   }, [pickAt, arranging, shown, opened, tiers, floor]);
   return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n > tallest ? null : n === tallest ? Infinity : Math.max(1, n)), roof, arranging, heads }, [opened, chosen, streetDeg, layout, shown, floor, tallest, pickedHome, roof, arranging, heads]);
 }

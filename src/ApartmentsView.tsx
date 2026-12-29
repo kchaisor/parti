@@ -23,7 +23,7 @@ const PREMISES = [
   { use: 'townhouses', word: 'townhouse', kinds: ['town2', 'town3'] },
 ] as const;
 
-function Table({ of, wall, rows }: { of: string; wall: string; rows: { type: string; areaM2: number; wallM: number }[] }) {
+function Table({ of, wall, rows }: { of: string; wall: string; rows: { number: number; type: string; areaM2: number; wallM: number }[] }) {
   return (
     <details>
       <summary>Each {of}</summary>
@@ -37,9 +37,9 @@ function Table({ of, wall, rows }: { of: string; wall: string; rows: { type: str
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td>{i + 1}</td>
+          {rows.map((r) => (
+            <tr key={r.number}>
+              <td>{r.number}</td>
               <td>{r.type}</td>
               <td>{m2(r.areaM2)}</td>
               <td>{m1(r.wallM)}</td>
@@ -52,7 +52,8 @@ function Table({ of, wall, rows }: { of: string; wall: string; rows: { type: str
 }
 
 function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null }) {
-  const spare = plan.spare.reduce((sum, s) => sum + s.areaM2, 0);
+  const [stored, spare] = [true, false].map((storage) => plan.spare.reduce((sum, s) => sum + (s.storage === storage ? s.areaM2 : 0), 0));
+  const wings = plan.wings.filter((w) => !w.link);
   const parts = PREMISES.map((p) => ({ ...p, units: plan.premises.filter((u) => (p.kinds as readonly string[]).includes(u.kind)) })).filter((p) => p.units.length);
   const inside = plan.homes.length > 0 || plan.uses.includes('offices');
   const counts = [...(plan.homes.length || !parts.length ? [counted(plan.homes.length, 'apartment')] : []), ...parts.map((p) => counted(p.units.length, p.word))];
@@ -66,11 +67,11 @@ function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null 
         </span>
       </div>
       {(inside || !parts.length) &&
-        plan.wings.map((w, i) =>
+        wings.map((w, i) =>
           w.loading === 'none' && parts.length ? null : (
             <p key={i} data-loading={w.loading}>
-              {plan.wings.length > 1 ? `Wing ${i + 1}: ` : ''}
-              <strong>{LOADING[w.loading]}</strong>, {m1(w.depthM)} deep
+              {wings.length > 1 ? `Corridor ${i + 1}: ` : ''}
+              <strong>{LOADING[w.loading]}</strong>, wing {m1(w.depthM)} deep{w.twin ? ', one of a pair with lifts, stairs and storage between' : ''}
             </p>
           ),
         )}
@@ -88,11 +89,12 @@ function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null 
             </p>
           );
         })}
+      {stored >= 1 && <p data-testid="stored">{m2(stored)} for storage and services, where no window reaches.</p>}
       {spare >= 1 && <p>{m2(spare)} left over{parts.length ? ' on each floor.' : ': too far from a window or too small for a home.'}</p>}
       {plan.homes.length > 0 && !plan.escapes && <p className="error">Some front doors are too far from a fire stair. Check the escape paths by hand.</p>}
-      {plan.homes.length > 0 && <Table of="apartment" wall="Window wall" rows={plan.homes.map((h) => ({ type: homeSize(h.kind).short, areaM2: h.areaM2, wallM: h.windowWallM }))} />}
+      {plan.homes.length > 0 && <Table of="apartment" wall="Window wall" rows={plan.homes.map((h) => ({ number: h.number, type: homeSize(h.kind).short, areaM2: h.areaM2, wallM: h.windowWallM }))} />}
       {parts.map((p) => (
-        <Table key={p.use} of={p.word} wall="Outside wall" rows={p.units.map((u) => ({ type: premisesSize(u.kind).short, areaM2: u.areaM2, wallM: u.frontageM }))} />
+        <Table key={p.use} of={p.word} wall="Outside wall" rows={p.units.map((u) => ({ number: u.number, type: premisesSize(u.kind).short, areaM2: u.areaM2, wallM: u.frontageM }))} />
       ))}
     </div>
   );

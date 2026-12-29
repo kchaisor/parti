@@ -80,6 +80,7 @@ export const PLAN_COLOURS = {
   corridor: ['#FFFDF5', '#F4EFE0'],
   core: ['#5E6A77', '#536070'],
   spare: ['#C9CED4', '#BCC2C9'],
+  storage: ['#DCD7E6', '#D0CADD'],
   line: '#36414D',
   coreLine: '#FFFFFF',
   selected: '#1A73E8',
