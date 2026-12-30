@@ -171,7 +171,7 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
   if (!view) return '';
   const blocks = shownTiers(s, top);
   const rings = blocks.map((b) => b.ring.map(view.project));
-  const hidden = hiddenBy(map, buildings.filter((b) => b !== building).map((b) => b.form), top);
+  const hidden = hiddenBy(map, s, buildings.filter((b) => b !== building).map((b) => b.form), top);
   const lone = blocks.length === 1 && buildings.length === 1;
   /** The highest tier over this spot, or -1. */
   const ownerOf = (m: Metres) => rings.reduce((best, r, i) => (insideRing(m, r) && (best < 0 || blocks[i].storeys > blocks[best].storeys) ? i : best), -1);

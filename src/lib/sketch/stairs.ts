@@ -1,10 +1,11 @@
-import { EGRESS, HOMES_PER_CORE, LIFT, MIN_HOME_DEPTH_M, STAIR, TYPICAL_HOME_M2, liftsFor, type Program } from './apartmentRules';
-import { EPS, acrossOf, alongOf, corridorRect, junction, overlap, pointOf, rectOf, type Corridor } from './corridors';
+import { EGRESS, HOMES_PER_CORE, LIFT, MIN_HOME_DEPTH_M, TYPICAL_HOME_M2, liftsFor, type Program } from './apartmentRules';
+import { EPS, acrossOf, alongOf, corridorRect, junction, overlap, pointOf, rectOf, type Axis, type Corridor } from './corridors';
 import { topOf, type FloorHeights } from './floors';
 import { storeysAt, type FloorPlate } from './floorPlate';
+import type { CoreTurn } from './layout';
 import type { Metres } from './projection';
 import { seamCuts } from './unfold';
-import { COST, MIN_DOOR_WALL_M, MIN_ROOM_M, SAME_SPOT_M, coreRect, fillRow, lineOf, onStrip, rowKey, unitArea, ventShort, type Core, type Filled, type Stretch, type Strip } from './rows';
+import { COST, MIN_DOOR_WALL_M, MIN_ROOM_M, SAME_SPOT_M, coreParts, coreRect, coreWidth, fillRow, lineOf, onStrip, rowKey, stairSize, unitArea, ventShort, type Core, type Filled, type Stretch, type Strip } from './rows';
 
 export const CORE_STEP_M = 1.5;
 /** Finer steps for a stair the person drags. */
@@ -57,8 +58,10 @@ export const apart = (p: Doors, q: Doors, walk: Walk) => p.reduce((best, d) => M
 
 /** Every corridor a stair opens onto. */
 export function doorsOf(c: Core, corridors: Corridor[]): Doors {
-  const { axis, side, line } = c.strip;
-  const r = rectOf(axis, c.a0, c.a0 + STAIR.widthM, ...((side > 0 ? [line, line + c.depth] : [line - c.depth, line]) as [number, number]));
+  const { axis } = c.strip;
+  // The stair, out to the back of the core.
+  const [a0, a1] = alongOf(axis, coreParts(c).stair);
+  const r = rectOf(axis, a0, a1, ...acrossOf(axis, coreRect(c)));
   return corridors.flatMap((k, corridor): Stop[] => {
     const [c0, c1] = acrossOf(k.axis, r);
     if (Math.abs(c0 - k.c1) > 0.01 && Math.abs(c1 - k.c0) > 0.01) return [];
@@ -115,7 +118,14 @@ export interface Pin {
   /** The highest floor it reaches. */
   to: number;
   landed: boolean;
+  turn?: CoreTurn;
 }
+/** A core's direction on the map, whichever way the plan runs. */
+export const turnOf = (plate: FloorPlate, core: Core): CoreTurn => ({ liftDeg: plate.facingDeg(pointOf(core.strip.axis, core.turn?.flip ? -1 : 1, 0), coreMiddle(core)), ...(core.turn?.along ? { along: true } : {}) });
+/** Whether lifts this way from the stair are nearer the start of the corridor than its end, for a core at this point. */
+const liftsFirst = (plate: FloorPlate, axis: Axis, liftDeg: number, at: Metres) => Math.cos(((plate.facingDeg(pointOf(axis, 1, 0), at) - liftDeg) * Math.PI) / 180) < -0.01;
+/** A core turned along the corridor stands the usual way if that keeps it this much nearer. */
+const TURN_SHIFT_M = 3;
 export const coreMiddle = (c: Core): Metres => {
   const r = coreRect(c);
   return [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2];
@@ -166,7 +176,7 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
   const fill = (cores: Core[]) =>
     mine.map((s, i) => {
       const k = corridors[s.corridor];
-      const key = `${rowKeys[i]}|${cores.filter((c) => reaches(c)[i]).map((c) => `${c.strip.side},${c.a0.toFixed(2)},${c.a1.toFixed(2)}`).join('|')}`;
+      const key = `${rowKeys[i]}|${cores.filter((c) => reaches(c)[i]).map((c) => `${c.strip.side},${c.a0.toFixed(2)},${c.a1.toFixed(2)}${c.turn?.along ? ',along' : ''}`).join('|')}`;
       let f = memo.get(key);
       if (!f) memo.set(key, (f = fillRow(s, k, cores, homes, stretches.get(s))));
       return f;
@@ -194,8 +204,9 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
 
   const floorM2 = [...members].reduce((sum, i) => sum + overlap(corridorRect(corridors[i]), corridors[i].wing), 0) + mine.reduce((sum, s) => sum + s.bays.reduce((n, b) => n + (b.a1 - b.a0) * b.depth, 0), 0);
   const wanted = liftsFor(level, floorM2);
-  const candidates = (lifts: number, step = effort.stepM, placed?: Metres): Core[] => {
-    const width = STAIR.widthM + lifts * LIFT.widthM;
+  const candidates = (lifts: number, step = effort.stepM, placed?: Metres, turn?: CoreTurn): Core[] => {
+    const width = coreWidth(lifts, turn?.along);
+    const { depthM } = stairSize(!!turn?.along);
     const found = mine.flatMap((s) => {
       const k = corridors[s.corridor];
       const bays = s.bays.filter((b) => !b.beyond && b.depth >= MIN_HOME_DEPTH_M - EPS);
@@ -204,6 +215,8 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
         for (const a of [b.a0, b.a1 - width, b.a1, b.a0 - width]) starts.add(a);
         for (let a = b.a0 + step; a < b.a1; a += step) starts.add(a);
       }
+      // A turned core has a new width, so the usual steps would nudge it along.
+      if (turn && placed) starts.add(placed[k.axis] - width / 2);
       const taken = stretches.get(s) ?? [];
       for (const t of taken) for (const a of [t.a0 - width, t.a1]) starts.add(a);
       return [...starts].flatMap((a0): Core[] => {
@@ -211,8 +224,8 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
         if (a0 < k.a0 - EPS || a1 > k.a1 + EPS) return [];
         const under = bays.filter((b) => b.a1 > a0 + EPS && b.a0 < a1 - EPS);
         if (under.reduce((sum, b) => sum + Math.min(b.a1, a1) - Math.max(b.a0, a0), 0) < width - EPS) return [];
-        const spareDepth = Math.min(...under.map((b) => b.depth)) - STAIR.depthM;
-        const core: Core = { strip: { axis: k.axis, side: s.side, line: lineOf(k, s.side) }, a0, a1, depth: spareDepth < MIN_ROOM_M ? STAIR.depthM + spareDepth : STAIR.depthM, lifts };
+        const spareDepth = Math.min(...under.map((b) => b.depth)) - depthM;
+        const core: Core = { strip: { axis: k.axis, side: s.side, line: lineOf(k, s.side) }, a0, a1, depth: spareDepth < MIN_ROOM_M ? depthM + spareDepth : depthM, lifts, ...(turn ? { turn: { flip: liftsFirst(plate, k.axis, turn.liftDeg, pointOf(k.axis, (a0 + a1) / 2, lineOf(k, s.side))), along: !!turn.along } } : {}) };
         // Between two corridors it can open onto either.
         const across = corridors.find((o) => o.axis === k.axis && under.every((b) => !b.lit && Math.abs(lineOf(k, s.side) + s.side * b.depth - lineOf(o, s.side > 0 ? -1 : 1)) < EPS) && a0 >= o.a0 - EPS && a1 <= o.a1 + EPS);
         const facing: Core[] = across ? [{ ...core, strip: { axis: k.axis, side: s.side > 0 ? -1 : 1, line: lineOf(across, s.side > 0 ? -1 : 1) } }] : [];
@@ -236,10 +249,17 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
   for (const pin of pins) {
     if (pin.landed || pin.to < level || (!lowest && storeysAt(plate, pin.at) < level)) continue;
     const off = (c: Core) => Math.hypot(coreMiddle(c)[0] - pin.at[0], coreMiddle(c)[1] - pin.at[1]);
-    let spots = candidates(pin.lift ? share : 0, PIN_STEP_M, pin.at);
+    const nearest = (list: Core[]) => list.reduce((best, c) => Math.min(best, off(c)), Infinity);
+    const spotsFor = (lifts: number): Core[] => {
+      const spots = candidates(lifts, PIN_STEP_M, pin.at, pin.turn);
+      if (!pin.turn?.along || nearest(spots) < 0.05) return spots;
+      const usual = candidates(lifts, PIN_STEP_M, pin.at, { ...pin.turn, along: false });
+      return nearest(spots) > nearest(usual) + TURN_SHIFT_M ? usual : spots;
+    };
+    let spots = spotsFor(pin.lift ? share : 0);
     // One Parti made smaller to fit goes back as it was.
     for (let fewer = share - 1; pin.lift && fewer > 0 && !spots.some((c) => off(c) < 0.05); fewer--) {
-      const same = candidates(fewer, PIN_STEP_M, pin.at).filter((c) => !spots.length || off(c) < 0.05);
+      const same = spotsFor(fewer).filter((c) => !spots.length || off(c) < 0.05);
       if (same.length) spots = same;
     }
     // Another part of the building may be nearer.

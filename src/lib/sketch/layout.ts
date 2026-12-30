@@ -1,12 +1,22 @@
 import type { Position } from '../geo';
 import { HOME_SIZES, type HomeKind, type HomeSize } from './apartmentRules';
 
+/** Which way round a core stands. Its doors stay on the corridor whichever it is. */
+export interface CoreTurn {
+  /** Compass direction from the stair to its lifts, in degrees. */
+  liftDeg: number;
+  /** The stair runs along the corridor instead of away from it. */
+  along?: boolean;
+}
+
 /** A stair, with the lifts beside it if `lift`. `at` is its middle. */
 export interface CorePin {
   at: Position;
   lift: boolean;
   /** The highest floor it reaches. Left out, it goes as high as the building does there. */
   to?: number;
+  /** Set once the person has turned it. */
+  turn?: CoreTurn;
 }
 
 /** A home held as it is: a point inside each end of it, half way out from the corridor. */

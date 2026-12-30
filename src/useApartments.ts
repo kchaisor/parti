@@ -4,7 +4,7 @@ import { planApartments, type ApartmentPlan } from './lib/sketch/apartments';
 import type { Position } from './lib/geo';
 import type { FloorPlan, Home } from './lib/sketch/apartments';
 import { insideRing } from './lib/sketch/clip';
-import { homeAt } from './lib/sketch/places';
+import { homeAt, turnedCore } from './lib/sketch/places';
 import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
@@ -43,6 +43,10 @@ export interface Apartments {
   layout: Layout | undefined;
   /** Shows a layout while something is being dragged. null goes back to the real one. */
   preview: (layout: Layout | null) => void;
+  /** The layout with a stair or lift core turned to the next way round that fits, or null when none does. */
+  turnCore: (index: number) => Pick<Layout, 'cores' | 'corridors' | 'kept'> | null;
+  /** The core that was just found to have no room to turn. */
+  stuckCore: number | null;
   /** The apartment picked while arranging. */
   pickedHome: Picked | null;
   pick: (at: Position | null) => void;
@@ -71,10 +75,19 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   const steps = building?.steps;
   const openings = building?.openings;
   const layout = (building && draft) ?? building?.layout;
-  const plan = useMemo((): ApartmentPlan | null => {
+  const planWith = useMemo(() => {
     if (!ring || !tiers || heights === null) return null;
-    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights, layout, undefined, cutoutsOf(ring, openings));
-  }, [ring, openings, split, steps, floors, trimmed, layout]);
+    return (layout: Layout | undefined): ApartmentPlan => (trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights, layout, undefined, cutoutsOf(ring, openings)));
+  }, [ring, openings, split, steps, floors, trimmed]);
+  const plan = useMemo(() => planWith && planWith(layout), [planWith, layout]);
+  const [stuck, setStuck] = useState<{ plan: ApartmentPlan; index: number } | null>(null);
+  const stuckCore = stuck && stuck.plan === plan ? stuck.index : null;
+  const turnCore = (index: number) => {
+    if (!planWith || plan?.kind !== 'ok') return null;
+    const places = turnedCore(plan, layout, index, planWith);
+    setStuck(places ? null : { plan, index });
+    return places;
+  };
   const chosen = building?.entrances;
   const uses = building?.uses;
   const opened = useMemo(() => {
@@ -94,5 +107,5 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
     const home = on && homeAt(on, pickAt);
     return home ? { home, number: home.number, floor: on } : null;
   }, [pickAt, arranging, shown, opened, tiers, floor]);
-  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n > tallest ? null : n === tallest ? Infinity : Math.max(1, n)), roof, arranging, heads }, [opened, chosen, streetDeg, layout, shown, floor, tallest, pickedHome, roof, arranging, heads]);
+  return useMemo(() => opened && { ...opened, picked: !!chosen, streetDeg, layout, preview: setDraft, pickedHome, pick: setPickAt, turnCore, stuckCore, shown, setShown, floor, tallest, setFloor: (n: number) => setCut(n > tallest ? null : n === tallest ? Infinity : Math.max(1, n)), roof, arranging, heads }, [opened, planWith, stuckCore, chosen, streetDeg, layout, shown, floor, tallest, pickedHome, roof, arranging, heads]);
 }

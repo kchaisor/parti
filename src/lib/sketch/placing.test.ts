@@ -152,14 +152,14 @@ describe('moving floors and apartment layouts', () => {
     const { rows, homes } = first;
     const home = homes[1];
     const row = rows[home.row];
-    const b: Building = { ...plain, layout: { cores: [{ at: at(20, 19), lift: true }, { at: at(42, 19), lift: false }], corridors: [at(30, 20)], kept: [[row.at(home.a0 + 0.3), row.at(home.a1 - 0.3)]], mix: { two: 50 } } };
+    const b: Building = { ...plain, layout: { cores: [{ at: at(20, 19), lift: true, turn: { liftDeg: 270 } }, { at: at(42, 19), lift: false }], corridors: [at(30, 20)], kept: [[row.at(home.a0 + 0.3), row.at(home.a1 - 0.3)]], mix: { two: 50 } } };
     const summary = (x: Building) => plan(x).floors.map((f) => f.homes.map((h) => [h.kind, Math.round(h.areaM2), !!h.kept]));
     expect(summary(b).flat().some(([, , kept]) => kept)).toBe(true);
     const moved = moveBuilding(b, { shift: [25, -6], turnDeg: 0, about: plate[0] });
     expect(summary(moved)).toEqual(summary(b));
     const turned = moveBuilding(b, { shift: [0, 0], turnDeg: 30, about: plate[0] });
     const spin = moverOf({ shift: [0, 0], turnDeg: 30, about: plate[0] });
-    expect(turned.layout).toEqual({ cores: b.layout!.cores!.map((c) => ({ ...c, at: spin(c.at) })), corridors: b.layout!.corridors!.map(spin), kept: b.layout!.kept!.map((k) => k.map(spin)), mix: { two: 50 } });
+    expect(turned.layout).toEqual({ cores: b.layout!.cores!.map((c) => ({ ...c, at: spin(c.at), ...(c.turn ? { turn: { liftDeg: 240 } } : {}) })), corridors: b.layout!.corridors!.map(spin), kept: b.layout!.kept!.map((k) => k.map(spin)), mix: { two: 50 } });
   });
 });
 

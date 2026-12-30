@@ -3,9 +3,11 @@ import { BENT_STAIRS, planApartments, type ApartmentPlan } from './apartments';
 import { autoSplit } from './autoSplit';
 import { bandRing } from './bandLine';
 import { addCut, blocksOf, cornerCuts, type Split } from './blocks';
+import type { Position } from '../geo';
+import type { Layout } from './layout';
 import { selfIntersects, signedAreaM } from './clip';
 import { openEntrances, withOneMore } from './entrances';
-import { locked, wallMover, besideHome } from './places';
+import { besideHome, locked, turnedCore, wallMover } from './places';
 import { pointSegmentDistance, polygonAreaM2 } from './measure';
 import { localProjector, type Metres } from './projection';
 import { faultsOf, partsOf } from './testAudit';
@@ -139,6 +141,24 @@ describe('wings that meet at an angle', () => {
       expect(h.front!.widthM).toBeCloseTo(Math.hypot(a[0] - b[0], a[1] - b[1]), 1);
       expect(walls.some((w) => [a, b].every((q) => pointSegmentDistance(q, w) < 0.05))).toBe(true);
     }
+  });
+
+  it.each([['the zigzag', zigzag], ['a sharp bend', band([[40, 0], [40, 110]])]])('turns every stair and lift the way its own wing runs, in %s', (_, ring) => {
+    const planWith = (layout?: Layout) => planApartments(ring, blocksOf(ring, whole(4)), 3, layout);
+    const middle = (r: Position[]) => r.map(project).reduce((sum, p) => [sum[0] + p[0] / r.length, sum[1] + p[1] / r.length], [0, 0]);
+    const start = built(planWith());
+    start.cores.forEach((core, i) => {
+      if (!core.lift) return;
+      const liftsAt = (plan: Built) => { const c = plan.floors[0].cores[i]; const [s, l] = [middle(c.stair), middle(c.lifts[0])]; return Math.atan2(l[0] - s[0], l[1] - s[1]); };
+      const turned = built(planWith(turnedCore(start, undefined, i, planWith)!));
+      expect(Math.cos(liftsAt(turned) - liftsAt(start))).toBeLessThan(0);
+      expect(turned.lifts).toBe(start.lifts);
+      expect(turned.floors.flatMap(faultsOf).filter((f) => !f.includes('too far from a stair'))).toEqual([]);
+      const { liftDeg } = turned.cores[i].turn!;
+      expect(Math.cos((liftDeg * Math.PI) / 180 - liftsAt(turned))).toBeGreaterThan(0.8);
+      // Laying the building out again keeps it.
+      expect(Math.cos(liftsAt(built(planWith({ cores: turned.cores }))) - liftsAt(turned))).toBeGreaterThan(0.99);
+    });
   });
 
   it('says so when homes around stairs are asked for', () => {

@@ -1,4 +1,4 @@
-import { CROSS_VENTILATION, HOME_SIZES, MIN_HOME_DEPTH_M, PROGRAMS, TYPICAL_HOME_M2, type FloorUse, type HomeKind, type HomeSize, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
+import { CROSS_VENTILATION, HOME_SIZES, LIFT, MIN_HOME_DEPTH_M, PROGRAMS, STAIR, TYPICAL_HOME_M2, type FloorUse, type HomeKind, type HomeSize, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
 import { EPS, acrossOf, corridorRect, overlap, rectOf, type Axis, type Corridor, type Rect } from './corridors';
 import type { FloorPlate } from './floorPlate';
 import type { Metres } from './projection';
@@ -74,6 +74,8 @@ export interface Core {
   a1: number;
   depth: number;
   lifts: number;
+  /** The person turned it. `flip` puts the lifts at the a0 end, and `along` runs the stair along the corridor. */
+  turn?: { flip: boolean; along: boolean };
 }
 export interface Slice {
   a0: number;
@@ -233,6 +235,18 @@ export function emptyBlocks(plate: FloorPlate, level: number, rows: { strip: Str
 export const crossedBy = (s: Strip) => s.bays.reduce((sum, b) => sum + b.crossed, 0);
 
 export const coreRect = (c: Core): Rect => rectOf(c.strip.axis, c.a0, c.a1, ...(c.strip.side > 0 ? [c.strip.line, c.strip.line + c.depth] : [c.strip.line - c.depth, c.strip.line]) as [number, number]);
+/** Room a stair takes along the corridor, and out from it. */
+export const stairSize = (along: boolean) => (along ? { widthM: STAIR.depthM, depthM: STAIR.widthM } : STAIR);
+export const coreWidth = (lifts: number, along = false) => stairSize(along).widthM + lifts * LIFT.widthM;
+/** The stair and each lift inside a core. */
+export function coreParts({ strip: { axis, side, line }, a0, a1, lifts, turn }: Core): { stair: Rect; lifts: Rect[] } {
+  const part = (from: number, widthM: number, depth: number) => {
+    const start = turn?.flip ? a1 - from - widthM : a0 + from;
+    return rectOf(axis, start, start + widthM, ...((side > 0 ? [line, line + depth] : [line - depth, line]) as [number, number]));
+  };
+  const { widthM, depthM } = stairSize(!!turn?.along);
+  return { stair: part(0, widthM, depthM), lifts: Array.from({ length: lifts }, (_, i) => part(widthM + i * LIFT.widthM, LIFT.widthM, LIFT.depthM)) };
+}
 export const onStrip = (c: Core, k: Corridor, side: 1 | -1) => c.strip.axis === k.axis && c.strip.side === side && Math.abs(c.strip.line - lineOf(k, side)) < 0.01;
 
 export function slicesOf(strip: Strip, corridor: Corridor, cores: Core[], { maxDepthM }: Program, extra: number[] = []): Slice[] {

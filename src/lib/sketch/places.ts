@@ -2,6 +2,8 @@ import type { Position } from '../geo';
 import { insideRing } from './clip';
 import type { ApartmentPlan, CorridorGrip, FloorPlan, Home } from './apartments';
 import type { KeptHome, Layout } from './layout';
+import type { Core } from './rows';
+import { coreMiddle, turnOf } from './stairs';
 
 type Built = Extract<ApartmentPlan, { kind: 'ok' }>;
 type Places = Pick<Layout, 'cores' | 'corridors' | 'kept'>;
@@ -18,6 +20,33 @@ export const movedCore = (plan: Built, layout: Layout | undefined, index: number
   corridors: layout?.corridors,
   kept: layout?.kept,
 });
+
+/** Other ways round for a core, in the order a tap goes through them: lifts at the other end, then the stair along the corridor. */
+function waysRound({ lifts, turn }: Core): { flip: boolean; along: boolean }[] {
+  const { flip, along } = turn ?? { flip: false, along: false };
+  if (!lifts) return [{ flip, along: !along }];
+  const all = [{ flip: false, along: false }, { flip: true, along: false }, { flip: true, along: true }, { flip: false, along: true }];
+  const now = all.findIndex((w) => w.flip === flip && w.along === along);
+  return [1, 2, 3].map((n) => all[(now + n) % all.length]);
+}
+/** How far a core's middle may move as it turns, so it never jumps to another part of the building. */
+const MAX_TURN_SHIFT_M = 4.5;
+
+/** The next way round a core fits where it stands, or null when there is none. Nothing else moves, and no locked home is lost. */
+export function turnedCore(plan: Built, layout: Layout | undefined, index: number, planWith: (layout: Layout) => ApartmentPlan): Places | null {
+  const { plate, cores } = plan.ground;
+  const core = cores[index];
+  const gap = (p: Core, q: Core) => { const [a, b] = [coreMiddle(p), coreMiddle(q)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  for (const way of waysRound(core)) {
+    const places: Places = { cores: plan.cores.map((c, i) => (i === index ? { ...c, turn: turnOf(plate, { ...core, turn: way }) } : c)), corridors: layout?.corridors, kept: layout?.kept };
+    const after = planWith({ ...layout, ...places });
+    if (after.kind !== 'ok' || after.dropped > plan.dropped || after.cores.length !== cores.length) continue;
+    const now = after.ground.cores;
+    const same = (c: Core) => c.strip.axis === core.strip.axis && c.lifts === core.lifts && !!c.turn && c.turn.along === way.along && (!c.lifts || c.turn.flip === way.flip) && gap(c, core) <= MAX_TURN_SHIFT_M;
+    if (now.some(same) && cores.every((c) => c === core || now.some((o) => o.lifts === c.lifts && gap(o, c) < 0.1))) return { ...places, cores: after.cores };
+  }
+  return null;
+}
 
 /** 'both', or the side (0 or 1) that keeps its homes. */
 export type Side = 'both' | 0 | 1;

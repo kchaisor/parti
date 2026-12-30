@@ -133,6 +133,13 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
     if (drag?.id !== e.pointerId) return;
     stop();
     if (drag.layout) dispatch({ type: 'setPlaces', places: { cores: drag.layout.cores, corridors: drag.layout.corridors, kept: drag.layout.kept } });
+    else turn(drag.grip);
+  };
+  /** A tap on a stair or lift core turns it. */
+  const turn = (i: number) => {
+    if (grips[i]?.kind !== 'core') return;
+    const places = apartments.turnCore(i - plan.corridors.length);
+    if (places) dispatch({ type: 'setPlaces', places });
   };
   return (
     <>
@@ -147,8 +154,9 @@ export function LayoutGrips({ mapRef, state, apartments, dispatch }: Props) {
           data-testid={`grip-${g.kind}`}
           data-kind={g.kind}
           data-dragging={dragging === i}
-          aria-label={`${g.label}. Drag to move.`}
-          title={`${g.label}: drag to move`}
+          aria-label={`${g.label}. Drag to move${g.kind === 'core' ? ', press to rotate' : ''}.`}
+          title={`${g.label}: drag to move${g.kind === 'core' ? ', tap to rotate' : ''}`}
+          onClick={(e) => e.detail === 0 && turn(i)}
           onPointerDown={(e) => onDown(e, i)}
           onPointerMove={onMove}
           onPointerUp={onUp}

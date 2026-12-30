@@ -293,12 +293,12 @@ The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
 6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, but a wide building can have a courtyard cut into it, and a U or a C works. Not tried on a real iPad.
 
-### Plans on angled wings (draft PR, not merged)
+### Plans on angled wings (merged to main 30 Dec 2026, PR #49)
 Kelvin (30 Dec 2026): "why can't i see any floor plans or block splits. i used the line tool to draw this", with a zigzag whose short middle wing turned about 66 degrees. Any wall more than 12 degrees off square used to stop the plans and Auto split for the whole building. Kelvin picked "Lay out plans on angled wings".
 1. Straight wings can meet at any angle up to about 120 degrees. Each wing gets homes, a corridor, stairs and lifts square to its own walls. The outline is never changed.
 2. The wall between homes at a bend runs from the inner corner to the outer corner. No home, stair or lobby crosses it. The corridor turns there.
 3. Auto split cuts along the bends as well as at square corners, and a cut drawn by hand near a bend lands on it.
-4. It works with raised blocks, Arrange, locked homes, moved walls, entrances, home widths, and walls or corners that have been pulled.
+4. It works with raised blocks, Arrange, rotated cores, locked homes, moved walls, entrances, home widths, and walls or corners that have been pulled.
 5. How it works: `src/lib/sketch/bends.ts` finds the bends. `unfold.ts` swings the wings out straight, the usual planner lays out the straight building, and the result is folded back. Floor lost on the inside of a bend and gained on the outside is counted.
 6. When a corner is dragged and tilts a wall by less than 12 degrees, the wing is planned square and its outer walls then meet the tilted wall.
 7. Limits. Curved walls and walls that slant within a wing are still refused, and the side bar says so. Around stairs is not available on angled wings yet. A courtyard or notch must be square to the wing it is in. After a corner is dragged on a building that is also split, up to about 0.5% of a floor can go unaccounted for beside the bend, and the wall between homes there can sit up to about 1 m off the line between blocks. Roofs treat the building as before. Not tried on a real iPad.
@@ -314,7 +314,7 @@ Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build:
 7. Limits. Openings are rectangles, square to the building's longest wall, and the same on every floor. Setbacks are measured to the full outline, so a notch does not count as extra setback. Auto split picks its cuts without looking at openings. "Around stairs" needs slim wings on every side of an opening. Suggest one took about 16 seconds in a test browser. On a phone the Courtyard button can sit behind the map credit: Draw one in the side bar does the same. Not tried on a real iPad.
 8. How it works: `openings.ts` cuts the floors, `suggestOpenings.ts` and `openingWorker.ts` look for places, `openingOverlay.ts` draws the outlines.
 
-### Widths on the plans (draft PR, not merged)
+### Widths on the plans (merged to main 30 Dec 2026, PR #47, squash 4518460)
 Kelvin (30 Dec 2026): "i'd also like the floor plans to show width dimensions, make sure graphically they are not too imposing", on a screenshot of the plan drawn on a building.
 1. Every home, shop, office and townhouse shows its width in metres, written small and grey along the inside of its outside wall. No dimension lines: the walls between homes mark the ends.
 2. The width is read along the wing, on the longest straight piece of outside wall, to the middle of the walls between homes. At a corner it is the width along the home's own corridor. A home with only an end wall outside is measured on that.
@@ -344,6 +344,15 @@ Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving th
 3. Once a stair is moved, added or removed, all of them stay where they are. Parti never adds one by itself after that. It says when a front door is too far from a stair. The last lift can't be removed.
 4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
 5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
+
+### Rotating stairs and lifts (merged to main 30 Dec 2026, PR #48)
+Kelvin (30 Dec 2026): "it would be good if the cores can rotate, lets say i want the lift to be on the left side where the entry lobby is".
+1. In Arrange, tap the handle of a stair or lift core to rotate it. Rotate in the side bar does the same. Dragging still moves it.
+2. A core with lifts has four ways round: the lifts at either end, and the stair running away from the corridor or along it. The first tap puts the lifts at the other end. A fire stair on its own has two.
+3. Doors always stay on the corridor, so a core never turns its back on it. Homes and shops rearrange round the new shape. Other cores, locked homes and the number of lifts stay as they are.
+4. A way round that does not fit is skipped. When none fits, Parti says there is no room to rotate it there.
+5. The way round is kept as a compass direction, so it holds when the core is dragged or the building is moved or turned. It is saved with the building and can be undone.
+6. Limits. A core with its stair along the corridor is wider, so it can push a lobby beside it along. Every floor has the core the same way round. A core with its stair along the corridor goes back to the usual way if it is dragged where only that fits. Parti does not rotate cores by itself to suit a lobby. Not with homes around stairs. Not tried on a real iPad.
 
 ### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
 Third item of the same "Do all 6" list.
@@ -395,7 +404,7 @@ Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, 
 6. Trees are drawn at their mapped canopy size. The panel counts those on the lot and says when the building stands on one. A tree at least 5 m high with a 4 m canopy is "large": removing one can need a permit in the residential zones (Clause 52.37).
 7. Easement lines are dashed. The panel warns when the building sits over one.
 8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
-9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. The building still stands on flat ground, and heights are not measured from the slope. Easements are lines only, with no purpose or width.
+9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. Easements are lines only, with no purpose or width.
 10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
 
 ## Save and compare options (merged to main 26 Dec 2026, PR #22)
@@ -408,6 +417,18 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list that included "Save and compare o
 6. For anyone adding to what a building holds: `src/lib/sketch/savedBuilding.ts` won't compile until it has a check for the new field. This covers the fields of a building and of the lot (`others`, `slot`, `option`). Make new fields optional, so older saved designs still open; a test holds one from 26 Dec 2026 to prove it. A design that can't be read is reported and left alone, not deleted.
 7. Limits. Saved in one browser on one device: no account, no syncing, no file to share. Safari can delete a site's saved data after 7 days of use without a visit. Options belong to one lot, so two lots can't be compared. After Redraw on a lot with one building, the old one is kept until a new one is drawn.
 
+## Contoured 3D ground (merged to main 30 Dec 2026, PR #50)
+Kelvin (30 Dec 2026): "i think we can't have the ground plane as flat moving forward, buildings should conform to the contoured 3d surface. lets start building that with the smallest possible contours which i think are 1m contours".
+1. Once a lot is picked and the zoom has stopped, the ground takes its real shape, from Vicmap's finest contours (1 m in the places checked) and its spot heights, for about 600 m around the lot. Streets, lots, trees, shadows and the sketch drape over it. Closing the lot flattens the map again.
+2. Contours show across that ground, fainter away from the lot. "Show trees, easements and contours" turns them off.
+3. A building keeps level floors. Its ground floor sits halfway between the lowest and highest ground at its walls (a guess), so it digs in uphill, and a grey base fills the gap downhill. It finds its level again as it is drawn, dragged, moved or turned. Each building on a lot has its own level.
+4. The panel gives the ground on the lot and the ground floor in metres above sea level (Vicmap heights are AHD), and how far the ground falls along the walls.
+5. The height limit, the side and rear setbacks, Fit and the stops on a dragged wall count height from the lowest ground at each block's walls, not from the ground floor. This is on the safe side: the roof may not be highest right over the lowest ground.
+6. Surrounding buildings stand on the ground too, each at the ground under its middle.
+7. Where Vicmap has no fine contours, the ground stays flat and the panel says so. The next contours Vicmap has are 10 to 20 m apart, too coarse to stand a building on. If the download fails, the panel says so, the ground stays flat, and Retry tries again.
+8. How it works: `src/lib/ground.ts` stretches a smooth sheet between the contours on a 4 m grid. `src/map/groundLayer.ts` hands it to MapLibre as height tiles made in the browser, so there is no new host or package. MapLibre lifts each shape by the ground under its own middle, which would break a building's floors up room by room, so on shaped ground the floors are drawn by the roof layer (`standingOn` in `src/map/mass.ts`).
+9. Limits. Not a survey. Between contours the shape is an estimate, and retaining walls and cuts are smoothed. Sun and shadow still works shadows out as if the ground were level, and says so. A 3D sketch is read as if drawn level with the middle of the lot, then stood on its own ground. The ground floor can't be set by hand yet, and blocks of one building can't step down a slope. Compare still draws options on flat ground, but its standards count the slope. The mass figure "Height" is from the ground floor. While height tiles are still arriving, far ground can show a step for a moment. Tested in Chromium with software graphics only, not on a real iPad, so its speed there is unknown.
+
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
 
@@ -416,7 +437,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 - Vicmap Address: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Address/FeatureServer/0
 - Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
 - Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
-- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1. Queried on click only.
+- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1 (contours) and /0 (spot heights, for the 3D ground). Queried on click only.
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
 - Basemap POI icons hidden (Kelvin, 1 Dec). Street and suburb names stay.
 - Building heights in the City of Melbourne: 2023 Building Footprints, https://data.melbourne.vic.gov.au/explore/dataset/2023-building-footprints (CC BY 4.0), kept in `public/heights`.
@@ -438,7 +459,7 @@ Kelvin (26 Dec 2026): "change it to a dark theme map, and then when I click on a
 5. What stands on the lot is left out to make way for the design. The tiles join buildings that touch, so a terrace running across the lot loses only the part on it.
 6. If part of the basemap fails to load, the card says buildings may be missing.
 7. How it works: `src/map/basemap.ts` gives each basemap layer one plain colour per theme, from `BASEMAP_COLOURS`, because MapLibre can only fade plain colours. Relief shading, patterns, road shields and one-way arrows are dropped, as they can't change colour. `src/lib/surroundings.ts` measures and picks the buildings.
-8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs, flat ground. A joined terrace is counted once and comes in whole. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.
+8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs. A joined terrace is counted once and comes in whole. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.
 
 ## Measured heights around a lot (merged to main 28 Dec 2026, PR #31, squash 83b174f)
 Kelvin (28 Dec 2026): "Build both", to a draft with free council height surveys, the suburbs staying grey.
@@ -447,5 +468,5 @@ Kelvin (28 Dec 2026): "Build both", to a draft with free council height surveys,
 3. The card says how many of the buildings shown were measured, and by whom. The pieces of one building count once.
 4. If the files fail to load, the card says so and OpenStreetMap's buildings are used.
 5. How it works: `pipeline/build_heights.py` makes `public/heights`, one small file per zoom-17 tile (about 240 m), from the survey that `pipeline/fetch_surveys.py` downloads. A tile listed in `index.json` replaces the basemap's buildings there. Picking a lot reads the files within 500 m, from Parti's own site, so there is no new host. `src/lib/heightTiles.ts` unpacks them.
-6. Limits. Buildings put up or pulled down since the survey can be wrong. Heights are above the lowest ground at each building, and the ground is drawn flat. At the council's edge a joined-up basemap shape can overlap a surveyed one. Files change only when the script is run again.
+6. Limits. Buildings put up or pulled down since the survey can be wrong. Heights are above the lowest ground at each building, and on sloping ground each neighbour stands at the ground under its middle. At the council's edge a joined-up basemap shape can overlap a surveyed one. Files change only when the script is run again.
 7. Not yet: the City of Yarra's 2015 survey, which would cover Fitzroy. data.gov.au, which holds it, is closed until 4 Jan 2027.
