@@ -1,9 +1,11 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
 import { homeSize, premisesSize } from '../lib/sketch/apartmentRules';
-import type { FloorPlan } from '../lib/sketch/apartments';
+import type { FloorPlan, Home } from '../lib/sketch/apartments';
 import { frontAt } from '../lib/sketch/blocks';
 import { insideRing } from '../lib/sketch/clip';
+import { formatEdgeM } from '../lib/sketch/edgeLabels';
+import type { Front } from '../lib/sketch/fronts';
 import type { Metres } from '../lib/sketch/projection';
 import { topOf } from '../lib/sketch/floors';
 import type { Form } from '../lib/sketch/state';
@@ -16,6 +18,11 @@ const SVG = 'http://www.w3.org/2000/svg';
 const STAIR_TREADS = 6;
 const MIN_SAMPLES = 10;
 const LINE_PX = 13;
+const WIDTH_TEXT_PX = 9.5;
+/** From the outside wall in to the middle of its width. */
+const WIDTH_INSET_PX = 8;
+/** A name may move this far from the wall to let the width in. */
+const MAX_NUDGE_PX = 10;
 
 interface Px {
   x: number;
@@ -27,6 +34,7 @@ interface Overlay {
   symbols: SVGPathElement;
   selected: SVGPathElement;
   labels: SVGGElement;
+  widths: SVGGElement;
 }
 
 const overlays = new WeakMap<MapLibreMap, Overlay>();
@@ -49,10 +57,16 @@ function overlayFor(map: MapLibreMap): Overlay {
   const walls = path(PLAN_COLOURS.line, 1.25);
   const symbols = path(PLAN_COLOURS.coreLine, 1);
   const selected = path(PLAN_COLOURS.selected, 3);
-  const labels = document.createElementNS(SVG, 'g');
-  for (const [name, value] of Object.entries({ 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif', 'font-size': '11', fill: PLAN_COLOURS.text, stroke: PLAN_COLOURS.halo, 'stroke-width': '3', 'stroke-linejoin': 'round', 'paint-order': 'stroke' })) labels.setAttribute(name, value);
-  svg.append(labels);
-  const overlay = { svg, walls, symbols, selected, labels };
+  const text = (attributes: Record<string, string>) => {
+    const el = document.createElementNS(SVG, 'g');
+    for (const [name, value] of Object.entries({ 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif', ...attributes })) el.setAttribute(name, value);
+    svg.append(el);
+    return el;
+  };
+  // Widths are for a second look: smaller and greyer than the names, with no halo.
+  const widths = text({ 'font-size': String(WIDTH_TEXT_PX), fill: PLAN_COLOURS.width });
+  const labels = text({ 'font-size': '11', fill: PLAN_COLOURS.text, stroke: PLAN_COLOURS.halo, 'stroke-width': '3', 'stroke-linejoin': 'round', 'paint-order': 'stroke' });
+  const overlay = { svg, walls, symbols, selected, labels, widths };
   overlays.set(map, overlay);
   map.getContainer().querySelector('.maplibregl-canvas-container')?.after(svg);
   return overlay;
@@ -78,9 +92,65 @@ interface Label {
   lines: string[];
   /** Turned to run along a corridor. */
   angleDeg?: number;
+  /** Shown only with this label. */
+  dimension?: WidthLabel;
+  /** The outline of the home on screen. */
+  ring?: Px[];
   /** Room on screen. */
   width: number;
   height: number;
+}
+
+/** The width of a home, written along the inside of its outside wall. */
+interface WidthLabel {
+  at: Px;
+  text: string;
+  angleDeg: number;
+  /** One pixel away from the wall. */
+  inward: Px;
+}
+interface Box {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+const upright = (deg: number) => (deg > 90 ? deg - 180 : deg < -90 ? deg + 180 : deg);
+const textPx = (text: string) => text.length * WIDTH_TEXT_PX * 0.56;
+
+/** null when the wall is too short on screen. */
+function widthLabel({ wall, widthM }: Front, label: Position, px: (p: Position) => Px): WidthLabel | null {
+  const [a, b, inside] = [px(wall[0]), px(wall[1]), px(label)];
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const length = Math.hypot(dx, dy);
+  const text = formatEdgeM(widthM);
+  if (length < textPx(text) + 10) return null;
+  const side = dx * (inside.y - a.y) - dy * (inside.x - a.x) < 0 ? -1 : 1;
+  const inward = { x: (-dy * side) / length, y: (dx * side) / length };
+  return { at: { x: (a.x + b.x) / 2 + inward.x * WIDTH_INSET_PX, y: (a.y + b.y) / 2 + inward.y * WIDTH_INSET_PX }, inward, text, angleDeg: upright((Math.atan2(dy, dx) * 180) / Math.PI) };
+}
+
+const boxAt = ({ x, y }: Px, wide: number, tall: number): Box => ({ x0: x - wide / 2, x1: x + wide / 2, y0: y - tall / 2, y1: y + tall / 2 });
+const overlaps = (p: Box, q: Box) => p.x0 < q.x1 && p.x1 > q.x0 && p.y0 < q.y1 && p.y1 > q.y0;
+function widthBox({ at, text, angleDeg }: WidthLabel): Box {
+  const turn = (angleDeg * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [w, h] = [textPx(text), WIDTH_TEXT_PX];
+  return boxAt(at, w * cos + h * sin, w * sin + h * cos);
+}
+
+/** Where a name goes so the width of its home fits too. It stays put when there is no room to move inside the home. */
+function clearOf(width: WidthLabel, name: Px, wide: number, tall: number, ring: Px[]): Px {
+  const taken = widthBox(width);
+  const room = ring.map((p): Metres => [p.x, p.y]);
+  for (let by = 0; by <= MAX_NUDGE_PX; by++) {
+    const at = { x: name.x + width.inward.x * by, y: name.y + width.inward.y * by };
+    const box = boxAt(at, wide, tall);
+    if (overlaps(box, taken)) continue;
+    return by === 0 || [box.x0, box.x1].every((x) => [box.y0, box.y1].every((y) => insideRing([x, y], room))) ? at : name;
+  }
+  return name;
 }
 
 const LOADING_LABEL = { double: 'Double loaded', single: 'Single loaded' } as const;
@@ -167,8 +237,9 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       if (!at) return;
       const [m, n] = [px(from), px(to)];
       const angle = (Math.atan2(n.y - m.y, n.x - m.x) * 180) / Math.PI;
-      labels.push({ at: px(at), lines: [LOADING_LABEL[w.loading]], angleDeg: angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle, width: Math.hypot(n.x - m.x, n.y - m.y), height: LINE_PX });
+      labels.push({ at: px(at), lines: [LOADING_LABEL[w.loading]], angleDeg: upright(angle), width: Math.hypot(n.x - m.x, n.y - m.y), height: LINE_PX });
     });
+    const dimension = ({ front, label }: Pick<Home, 'front' | 'label'>) => (front && seen(between(between(...front.wall, 0.5), label, 0.1)) ? (widthLabel(front, label, px) ?? undefined) : undefined);
     plan.lobbies.forEach((ring) => {
       const at = between(ring[0], ring[2], 0.5);
       if (seen(at)) labels.push({ at: px(at), lines: ['Lobby'], ...room(ring) });
@@ -177,10 +248,10 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       if (seen(s.label)) labels.push({ at: px(s.label), lines: ['Storage', `${Math.round(s.areaM2)} m²`], ...room(s.ring) });
     });
     plan.premises.forEach((p) => {
-      if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${p.number}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], ...room(p.ring) });
+      if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${p.number}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], dimension: dimension(p), ring: p.ring.map(px), ...room(p.ring) });
     });
     plan.homes.forEach((h) => {
-      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${h.number}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²${h.kept ? ', locked' : ''}`], ...room(h.ring) });
+      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${h.number}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²${h.kept ? ', locked' : ''}`], dimension: dimension(h), ring: h.ring.map(px), ...room(h.ring) });
     });
   }
   // Tiers are listed from the ground up, so the last is the block's top roof.
@@ -208,15 +279,18 @@ export function syncApartments(map: MapLibreMap, buildings: PlannedBuilding[], t
   o.symbols.setAttribute('d', paths.symbols);
   o.selected.setAttribute('d', selected);
 
-  const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const dimensions: WidthLabel[] = [];
+  const placed: Box[] = [];
   o.labels.replaceChildren(
-    ...labels.flatMap(({ at, lines, angleDeg, width, height }) => {
+    ...labels.flatMap(({ at: middle, lines, angleDeg, dimension, ring, width, height }) => {
       const wide = Math.max(...lines.map((l) => l.length)) * 6.2;
       const tall = lines.length * LINE_PX;
       if (width < wide || height < tall) return [];
-      const box = { x0: at.x - wide / 2, x1: at.x + wide / 2, y0: at.y - tall / 2, y1: at.y + tall / 2 };
-      if (angleDeg === undefined && placed.some((p) => p.x0 < box.x1 && p.x1 > box.x0 && p.y0 < box.y1 && p.y1 > box.y0)) return [];
+      const at = dimension && ring ? clearOf(dimension, middle, wide, tall, ring) : middle;
+      const box = boxAt(at, wide, tall);
+      if (angleDeg === undefined && placed.some((p) => overlaps(p, box))) return [];
       if (angleDeg === undefined) placed.push(box);
+      if (dimension) dimensions.push(dimension);
       return lines.map((line, i) => {
         const text = document.createElementNS(SVG, 'text');
         text.setAttribute('x', at.x.toFixed(1));
@@ -226,6 +300,20 @@ export function syncApartments(map: MapLibreMap, buildings: PlannedBuilding[], t
         text.textContent = line;
         return text;
       });
+    }),
+  );
+  // Names come first, so a width only shows where it leaves every one of them clear.
+  o.widths.replaceChildren(
+    ...dimensions.flatMap((width) => {
+      const box = widthBox(width);
+      if (placed.some((p) => overlaps(p, box))) return [];
+      const { at, text, angleDeg } = width;
+      const el = document.createElementNS(SVG, 'text');
+      el.setAttribute('x', at.x.toFixed(1));
+      el.setAttribute('y', (at.y + WIDTH_TEXT_PX * 0.35).toFixed(1));
+      el.setAttribute('transform', `rotate(${angleDeg.toFixed(1)} ${at.x.toFixed(1)} ${at.y.toFixed(1)})`);
+      el.textContent = text;
+      return [el];
     }),
   );
 }

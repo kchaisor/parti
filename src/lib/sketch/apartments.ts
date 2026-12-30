@@ -6,6 +6,7 @@ import { EPS, acrossOf, alongOf, areaOf, corridorRect, overlap, pointOf, rectOf,
 import type { FloorHeights } from './floors';
 import { floorPlate, type FloorPlate } from './floorPlate';
 import { sizesFor, targetsOf, type CorePin, type Layout } from './layout';
+import { frontOf, type Front } from './fronts';
 import { fitMix, type MixStrip } from './mix';
 import { corridorsOn, groupsOf, likelyNetworks, withPlaced, type Network } from './network';
 import type { Metres } from './projection';
@@ -21,6 +22,7 @@ export interface Home {
   areaM2: number;
   /** Outside wall it has for windows. */
   windowWallM: number;
+  front: Front | null;
   label: Position;
   /** Which of the floor's rows it is in, and where along it. */
   row: number;
@@ -49,6 +51,7 @@ export interface Premises {
   areaM2: number;
   floors: number;
   frontageM: number;
+  front: Front | null;
   /** The ways its outside walls face, in degrees from north. */
   facingDeg: number[];
   label: Position;
@@ -262,12 +265,13 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
       const deepest = open[Math.floor(open.length / 2)];
       const centre = pointOf(k.axis, (a0 + a1) / 2, lineOf(k, strip.side) + (strip.side * (deepest.inner + deepest.outer)) / 2);
       const label = plate.toMap(centre);
-      if (isHome(kind)) homes.push({ number: 0, kind, ring: toMap(ring), areaM2, windowWallM: wall, label, row, a0: u.slices[0].a0, a1: u.slices[u.slices.length - 1].a1, crossVentilated: crossVentilated(u.slices), kept: u.held !== undefined });
+      const front = frontOf(plate, to, ring, k.axis);
+      if (isHome(kind)) homes.push({ number: 0, kind, ring: toMap(ring), areaM2, windowWallM: wall, front, label, row, a0: u.slices[0].a0, a1: u.slices[u.slices.length - 1].a1, crossVentilated: crossVentilated(u.slices), kept: u.held !== undefined });
       else {
         const floors = use === 'townhouses' ? TOWNHOUSE_FLOORS : 1;
         const [first, last] = [u.slices[0], u.slices[u.slices.length - 1]];
         const ways = [u.slices.some((s) => s.lit) && pointOf(k.axis, 0, strip.side), first.startWall > 0 && pointOf(k.axis, -1, 0), last.endWall > 0 && pointOf(k.axis, 1, 0)];
-        premises.push({ number: 0, kind, ring: toMap(ring), areaM2: areaM2 * floors, floors, frontageM: wall, facingDeg: ways.flatMap((w) => (w ? [plate.facingDeg(w)] : [])), label });
+        premises.push({ number: 0, kind, ring: toMap(ring), areaM2: areaM2 * floors, floors, frontageM: wall, front, facingDeg: ways.flatMap((w) => (w ? [plate.facingDeg(w)] : [])), label });
       }
       if (PROGRAMS[use].door === 'corridor') homesOn.add(`${strip.corridor}|${strip.side}`);
     }

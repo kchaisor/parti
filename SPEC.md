@@ -293,7 +293,7 @@ The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
 6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, but a wide building can have a courtyard cut into it, and a U or a C works. Not tried on a real iPad.
 
-### Courtyards and notches (draft PR, not merged)
+### Courtyards and notches (merged to main 30 Dec 2026, PR #46, squash d927afd)
 Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build: cut openings into deep buildings to bring in light and air, for some floor area.
 1. Courtyard, beside the building, starts it. Drag a box on the roof, or tap for 9 x 9 m. Inside the building it is a courtyard. Within 2 m of a wall it runs out through that wall and is a notch.
 2. Drag an opening to move it, or type its size in the side bar under Courtyards and notches. Remove is in both places. Every step can be undone. Up to 12 openings a building, each side 3 m or more.
@@ -303,6 +303,13 @@ Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build:
 6. Guesses: 9 m across, which Clause 57.02 asks between buildings of 4 to 6 storeys and Parti uses inside one. Narrower openings get a "check by hand" note. A suggestion must gain 1% of home floor or 5 points of air, and may cost up to 12% of home floor for air.
 7. Limits. Openings are rectangles, square to the building's longest wall, and the same on every floor. Setbacks are measured to the full outline, so a notch does not count as extra setback. Auto split picks its cuts without looking at openings. "Around stairs" needs slim wings on every side of an opening. Suggest one took about 16 seconds in a test browser. On a phone the Courtyard button can sit behind the map credit: Draw one in the side bar does the same. Not tried on a real iPad.
 8. How it works: `openings.ts` cuts the floors, `suggestOpenings.ts` and `openingWorker.ts` look for places, `openingOverlay.ts` draws the outlines.
+
+### Widths on the plans (draft PR, not merged)
+Kelvin (30 Dec 2026): "i'd also like the floor plans to show width dimensions, make sure graphically they are not too imposing", on a screenshot of the plan drawn on a building.
+1. Every home, shop, office and townhouse shows its width in metres, written small and grey along the inside of its outside wall. No dimension lines: the walls between homes mark the ends.
+2. The width is read along the wing, on the longest straight piece of outside wall, to the middle of the walls between homes. At a corner it is the width along the home's own corridor. A home with only an end wall outside is measured on that.
+3. Names come first. A name moves up to 10 px off the wall to let the width in, and never out of its home. If there is still no room the width is left out until you zoom in. It never shows without the name.
+4. Only widths, not depths. They are not in the side bar.
 
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".

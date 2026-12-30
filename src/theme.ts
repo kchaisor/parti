@@ -89,6 +89,7 @@ export const PLAN_COLOURS = {
   selected: '#1A73E8',
   text: '#1B2430',
   halo: '#FFFFFF',
+  width: '#4A5563',
 } as const;
 
 export const MASS_STYLE = {

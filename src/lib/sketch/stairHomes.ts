@@ -11,6 +11,7 @@ import { topOf, type FloorHeights } from './floors';
 import { storeysAt, type FloorPlate } from './floorPlate';
 import type { Targets } from './layout';
 import type { Metres } from './projection';
+import { frontOf } from './fronts';
 import { COST, MAX_DARK_SHARE, coreRect, isHome, plainCost, sizeCost, sorted, type Core, type Strip, type UnitKind } from './rows';
 
 const STEP_M = 0.5;
@@ -363,11 +364,12 @@ function drawFloor({ plate, groups, from, to, useOf, lobbies, homes: program }: 
       const [ring, areaM2] = [toMap(outline), drawnArea(outline)];
       const { faces, openings, ways } = facesOf(plate, rects);
       const wall = faces.reduce((sum, f) => sum + f, 0);
+      const front = frontOf(plate, to, outline, group.landing.axis);
       const label = middle(rects.reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a)));
       areaFor.set(use, (areaFor.get(use) ?? 0) + areaM2);
       const kind: UnitKind = size.kind;
-      if (isHome(kind)) homes.push({ number: 0, kind, ring, areaM2, windowWallM: wall, label, row: homes.length, a0: 0, a1: 1, crossVentilated: airCrosses(openings), kept: false });
-      else premises.push({ number: 0, kind, ring, areaM2, floors: 1, frontageM: wall, facingDeg: ways.map((w) => plate.facingDeg(w)), label });
+      if (isHome(kind)) homes.push({ number: 0, kind, ring, areaM2, windowWallM: wall, front, label, row: homes.length, a0: 0, a1: 1, crossVentilated: airCrosses(openings), kept: false });
+      else premises.push({ number: 0, kind, ring, areaM2, floors: 1, frontageM: wall, front, facingDeg: ways.map((w) => plate.facingDeg(w)), label });
     }
     for (const r of left) spare.push({ ring: toMap(box(r)), areaM2: drawnArea(box(r)), storage: false });
   }

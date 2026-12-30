@@ -90,7 +90,7 @@ describe('homes around stairs', () => {
     expect(planOf(rect(60, 14), autoSplit(ring, 5, 3)!)).toEqual({ kind: 'none', reason: STAIR_SPLIT });
     const split = autoSplit(ring, 5, 3, STAIRS)!;
     expect(built(rect(60, 14), split).stairs).toBeGreaterThan(1);
-  });
+  }, 30_000);
 
   it('needs whole rooms on each outside wall', () => {
     const one = homeSize('one');

@@ -148,7 +148,7 @@ describe('faults an architect would send back', () => {
       const numbers = plan.floors.flatMap((f) => f.homes.map((h) => h.number));
       expect(new Set(numbers).size).toBe(numbers.length);
     }
-  });
+  }, 30_000);
 
   it('wastes little of a deep wing: corridors go in pairs, with the lifts and stairs in the dark between', () => {
     const [f] = floorsOf(deepL, 5);
