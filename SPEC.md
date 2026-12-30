@@ -240,7 +240,7 @@ Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each 
 6. Lifts and stairs run straight down through lower blocks. Where blocks have different heights, each range of floors has its own plan.
 7. The side bar shows apartments, net area, net to gross, lifts, stairs, the mix with sizes, and for each range of floors the loading, depth, leftover floor and a table of every apartment, numbered as on the building. "Showing floor" lifts floors off to look inside.
 8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
-9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies or rooms. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
 
 ### Smarter floor plans (merged to main 30 Dec 2026, PR #40)
 Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this down tight and with a much smarter planning logic. I wan't no mistakes", on a screenshot of an L-shaped building with grey areas, homes with no corridor and repeated numbers. Read as the apartment layout, not planning rules.
