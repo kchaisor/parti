@@ -118,7 +118,7 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
           {building.splitting ? (
             <>
               <span className="tool-note" role="status">{bestWhole === ring ? 'Parti finds no better split. You can still draw one.' : 'Draw a line across the building'}</span>
-              {canArrange && (
+              {(canArrange || building.layout?.access) && (
                 <button type="button" data-testid="split-auto" onClick={autoCut}>
                   Auto
                 </button>
@@ -169,7 +169,7 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
               <button type="button" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
                 Split
               </button>
-              {canArrange && (
+              {canArrange && !building.layout?.access && (
                 <button type="button" data-testid="arrange" onClick={() => dispatch({ type: 'startArrange' })}>
                   Arrange
                 </button>

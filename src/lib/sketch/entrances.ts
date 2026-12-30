@@ -177,11 +177,13 @@ export interface OpenedPlan {
 }
 
 /** Puts the entrances and the uses into the plan. `chosen` left out means Parti picks. */
-export function openEntrances({ ground, floors, ranges }: Built, chosen: Position[] | undefined, streetDeg: number | null, uses?: readonly UseRule[]): OpenedPlan {
+const STAIR_TOWNHOUSES = 'Townhouses need the corridor layout for now, so the bottom floors stay as apartments.';
+
+export function openEntrances({ access, ground, floors, ranges }: Built, chosen: Position[] | undefined, streetDeg: number | null, uses?: readonly UseRule[]): OpenedPlan {
   const spots = distinct(chosen ? chosen.flatMap((p) => nearest(ground, p) ?? []) : usual(ground, streetDeg));
   const lobbies = spots.filter((s) => s.kind === 'side' && s.depth > 0).map((s) => lobbyOf(ground, s));
   const wantsTownhouses = useAt(uses, 1) === 'townhouses';
-  const useProblem = wantsTownhouses ? townhouseProblem(ground.lowestStoreys, ranges[ranges.length - 1].to) : null;
+  const useProblem = wantsTownhouses ? (access === 'stairs' ? STAIR_TOWNHOUSES : null) ?? townhouseProblem(ground.lowestStoreys, ranges[ranges.length - 1].to) : null;
   const townhouses = wantsTownhouses && !useProblem;
   const useOn = (floor: number) => (block: string) => {
     if (townhouses && floor <= TOWNHOUSE_FLOORS) return 'townhouses';

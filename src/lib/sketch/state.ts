@@ -156,6 +156,7 @@ export type SketchAction =
   | { type: 'endArrange' }
   /** Where stairs, lifts and corridors go. Anything left out goes back to Parti's pick. */
   | { type: 'setPlaces'; places: Pick<Layout, 'cores' | 'corridors' | 'kept'> }
+  | { type: 'setAccess'; access: Layout['access'] }
   | { type: 'setMix'; mix: Pick<Layout, 'mix' | 'minM2'> }
   /** Buildings are counted from 0, in the order of buildingsOf. */
   | { type: 'selectBuilding'; index: number }
@@ -594,6 +595,12 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'closed' && state.arranging ? withoutSplitting(state) : state;
     case 'setPlaces':
       return isResting(state) ? withLayout(state, { cores: undefined, corridors: undefined, kept: undefined, ...action.places }) : state;
+    case 'setAccess': {
+      if (!isResting(state) || state.layout?.access === action.access) return state;
+      // Ways in were placed for the other layout. Every stair needs its own.
+      const { entrances: _entrances, ...rest } = withoutTools(state);
+      return withLayout(rest, { access: action.access });
+    }
     case 'setMix':
       return isResting(state) ? withLayout(state, { mix: undefined, minM2: undefined, ...action.mix }) : state;
     case 'selectBuilding': {

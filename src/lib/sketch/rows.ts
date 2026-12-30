@@ -244,6 +244,9 @@ export const sliceArea = (s: Slice) => (s.a1 - s.a0) * Math.max(0, s.outer - s.i
 
 export const plainCost = (kind: string) => COST.kind[kind as UnitKind];
 
+/** What a home of this size costs, against the size its kind aims for. */
+export const sizeCost = (size: UnitSize, area: number) => (area < size.minM2 - EPS || area > size.idealM2 * MAX_OVERSIZE ? Infinity : COST.oversize * area * (area / size.idealM2 - 1) ** 2);
+
 /** What the last call to bestKind would cost. Kept outside so the packer's inner loop makes no objects. */
 let kindCostNow = Infinity;
 /** The best kind of home for this much floor and window wall, or null. */

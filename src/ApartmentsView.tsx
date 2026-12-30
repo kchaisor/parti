@@ -1,6 +1,6 @@
 import type { Dispatch } from 'react';
 import { CORE_RISE_M, CORRIDOR_M, CROSS_VENTILATION, homeSize, premisesSize } from './lib/sketch/apartmentRules';
-import { LayoutControls } from './LayoutControls';
+import { AccessChoice, LayoutControls } from './LayoutControls';
 import type { FloorPlan } from './lib/sketch/apartments';
 import type { SketchAction } from './lib/sketch/state';
 import { facesStreet, flipped, withEndsOpen, withOneMore } from './lib/sketch/entrances';
@@ -102,7 +102,7 @@ function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null 
   );
 }
 
-export type Dispatcher = Dispatch<Extract<SketchAction, { type: 'setEntrances' | 'setPlaces' | 'setMix' }>>;
+export type Dispatcher = Dispatch<Extract<SketchAction, { type: 'setEntrances' | 'setPlaces' | 'setAccess' | 'setMix' }>>;
 
 function Entrances({ plan, entrances, picked, shut, dispatch }: Apartments & { dispatch: Dispatcher }) {
   if (plan.kind !== 'ok') return null;
@@ -162,6 +162,7 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
         <p className="muted" data-testid="apartments-none">
           {plan.reason}
         </p>
+        {props.layout?.access && <AccessChoice layout={props.layout} dispatch={props.dispatch} />}
       </div>
     );
   }
@@ -205,7 +206,7 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
           <dd data-testid="stairs">{plan.stairs}</dd>
         </div>
         <div>
-          <dt>Corridor</dt>
+          <dt>{plan.access === 'stairs' ? 'Landing' : 'Corridor'}</dt>
           <dd>{m1(CORRIDOR_M)}</dd>
         </div>
         {stats.homes > 0 && (
@@ -217,7 +218,7 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
       </dl>
       {stats.homes > 0 && stats.crossVentilated < CROSS_VENTILATION.share - 1e-6 && (
         <p className="muted" data-testid="vent-short">
-          Victoria asks for {CROSS_VENTILATION.share * 100}% of homes with air from two sides. More corners would help: a notch, a courtyard or a shorter wing.
+          Victoria asks for {CROSS_VENTILATION.share * 100}% of homes with air from two sides. More corners would help: a notch, a courtyard or a shorter wing.{plan.access === 'corridor' ? ' So would homes around stairs, if the wings are slim enough.' : ''}
         </p>
       )}
       <ul className="mix" data-testid="mix">
