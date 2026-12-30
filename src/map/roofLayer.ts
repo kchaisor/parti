@@ -17,6 +17,8 @@ export interface RoofFace {
   still?: boolean;
   /** Part of a storey, not a roof. Lit more evenly, so the colours of the rooms still read in the shade. */
   even?: boolean;
+  /** Lit so that sides turned away from the light still differ from each other, for a building of one colour. */
+  modelled?: boolean;
   /** The level it rises from. Left out, 0. */
   footM?: number;
 }
@@ -38,6 +40,9 @@ const NEARER = 0.004;
 const LIGHT = [-0.45, 0.35, 0.82];
 const DARKEST = 0.62;
 const EVEN_DARKEST = 0.84;
+/** From further west, so no two sides of a square building get the same light. */
+const MODELLED_LIGHT = [-0.55, 0.15, 0.82];
+const MODELLED_DARKEST = 0.66;
 
 const mercator = ([lng, lat]: Position): [number, number] => [(lng + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)];
 const EARTH_M = 2 * Math.PI * 6371008.8;
@@ -59,12 +64,13 @@ export function roofBuffers({ faces, lines }: RoofDrawing): { origin: [number, n
     const [x, y] = mercator(at);
     return [x - origin[0], y - origin[1], z * perM];
   };
-  const faceData = faces.flatMap(({ points, colour, still, even, footM = 0 }) => {
+  const faceData = faces.flatMap(({ points, colour, still, even, modelled, footM = 0 }) => {
     const placed = points.map(place);
     // Mercator runs south, so turn it back to get a normal that points up.
     const n = facingOf(placed.map(([x, y, z]) => [x / perM, -y / perM, z / perM]));
-    const darkest = even ? EVEN_DARKEST : DARKEST;
-    const light = darkest + (1 - darkest) * Math.max(0, n.reduce((sum, v, i) => sum + v * LIGHT[i], 0));
+    const facing = n.reduce((sum, v, i) => sum + v * (modelled ? MODELLED_LIGHT : LIGHT)[i], 0);
+    const darkest = modelled ? MODELLED_DARKEST : even ? EVEN_DARKEST : DARKEST;
+    const light = darkest + (1 - darkest) * (modelled ? (1 + facing) / 2 : Math.max(0, facing));
     const tint = channels(colour).map((c) => c * light);
     return placed.slice(2).flatMap((p, i) => [placed[0], placed[i + 1], p].flatMap((v) => [...v, ...tint, still ? 1 : 0, footM * perM]));
   });

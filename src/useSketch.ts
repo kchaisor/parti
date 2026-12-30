@@ -35,6 +35,7 @@ import { removeEdgeOverlay } from './map/edgeOverlay';
 import { useApartments } from './useApartments';
 import { builtBlocks, builtFootprint, builtTiers, hideCores, useOthers, type BuiltBlock, type BuiltTier } from './useOthers';
 import { useAutoSplit } from './useAutoSplit';
+import { useWhiteView } from './useWhiteView';
 import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
 import { attachTouchInput, type DirectGesture, type DirectKind, type TouchInputHandle } from './map/touchInput';
@@ -109,6 +110,7 @@ export function useSketch(
   // This building has no floors to lift off, so there would be no way to put them back on the others.
   else if (state.kind === 'closed' && !state.pull && !state.drag) homesView.current = { ...homesView.current, top: Infinity, roof: true };
   const { shown: homesShown, top, roof } = homesView.current;
+  const { white, setWhite } = useWhiteView(roof && top === Infinity, apartments);
   const planned: PlannedBuilding[] = useMemo(() => {
     const rest = others.map((o) => ({ form: o.building, floors: homesShown ? o.floors : null }));
     return state.kind === 'closed' ? [{ form: state, floors: homes, selectedBlock: state.selectedBlock, picked: pickedRing }, ...rest] : rest;
@@ -610,14 +612,14 @@ export function useSketch(
       ground && form.stepped ? standingBlocks(b, own, (path) => onMap(blockFooting(ground, form, path), ground)) : [{ ...b, footing: footingAt(form.ring) }];
     const standing = others.flatMap((o) => stood(o.building, o.blocks, { parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
     if (preview) {
-      setMassData(map, [{ footing: form ? footingAt(form.ring) : undefined, parts: [preview], heights: preview.floorHeightM, bare: true }, ...standing], top, roof);
+      setMassData(map, [{ footing: form ? footingAt(form.ring) : undefined, parts: [preview], heights: preview.floorHeightM, bare: true }, ...standing], top, roof, white);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
-      setMassData(map, [...stood(state, blocks ?? [], { parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }), ...standing], top, roof);
+      setMassData(map, [...stood(state, blocks ?? [], { parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }), ...standing], top, roof, white);
     } else {
-      setMassData(map, standing, top, roof);
+      setMassData(map, standing, top, roof, white);
     }
-  }, [mapRef, mapReady, state, footprint, blocks, tiers, preview, form, homes, heads, top, roof, others, homesShown, ground]);
+  }, [mapRef, mapReady, state, footprint, blocks, tiers, preview, form, homes, heads, top, roof, white, others, homesShown, ground]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';
@@ -631,5 +633,5 @@ export function useSketch(
 
   useAutoSplit(state, justDrawn || design.lastEdit === 'buildForm', ground, groundLoading, dispatch);
 
-  return { state, settled: design.settled, dispatch, measure, footprint, blocks, tiers, others, apartments, streetDeg, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
+  return { state, settled: design.settled, dispatch, measure, footprint, blocks, tiers, others, apartments, streetDeg, frame, white, setWhite, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

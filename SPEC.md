@@ -456,6 +456,14 @@ Kelvin (30 Dec 2026): "the buildings doesn't deal the slopping terrain well, ide
 8. Guesses, not confirmed: 2 m³ of earth for each metre of step, a 5 m shortest block front to back, the 0.3 m least step, the 6.6 m home, and, in apartments, a cubic metre of earth weighing as much as 0.25 m² of homes on a floor and each metre past the 1 m limit as much as 300 m².
 9. Limits. Cuts don't follow a building as it moves, so use "Split again". Levels can't be set by hand. Compare, and Sun and shadow, still take the ground as level, so they show no steps. Not tried on a real iPad.
 
+## White view (draft PR)
+Kelvin (31 Dec 2026): "I would like another view mode where the whole building is white so I can see the form properly".
+1. "White", beside Undo and Redo, draws every building on the lot in plain white: no home colours, storey bands or dark stairs and lifts. A block that is picked keeps only its blue outline. Press it again for the colours.
+2. Light and shade alone show the form. Each side of a square building, and each slope of a roof, gets its own shade, so no two sides that meet look the same. Roof edges are a soft grey.
+3. The plan keeps its colours. "Roof off", lifting floors, Arrange and looking straight down show it as before, and the white comes back with the roof. Pressing "White" with the roof off puts the roof on.
+4. How it works: `whiteDrawing` in `src/map/mass.ts` hands the whole building to the roof layer, so one light falls on walls and roof alike, on flat and shaped ground. `src/useWhiteView.ts` keeps the choice.
+5. Limits. It is not remembered after a reload. Compare keeps its colours. The shading is fixed and does not follow Sun and shadow.
+
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
 
