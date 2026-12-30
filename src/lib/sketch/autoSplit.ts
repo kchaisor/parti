@@ -4,7 +4,7 @@ import { EGRESS } from './apartmentRules';
 import { planApartments } from './apartments';
 import { MAX_BLOCKS, ccw, chordsOf, cornerChords, cross, cutRing, dot, minus, unit, type Chord, type Split } from './blocks';
 import { signedAreaM } from './clip';
-import { earthwork } from './earthwork';
+import { DIG_M, earthwork } from './earthwork';
 import { heightsOf, topOf, type FloorHeights, type UseRule } from './floors';
 import type { Layout } from './layout';
 import type { Suggestions } from './mass';
@@ -22,8 +22,9 @@ const SHALLOW_M = 15;
 const SIZES = { oneStair: { stepM: 0.5, maxM: 30, shallowMaxM: 40 }, twoStairs: { stepM: 2, maxM: 60, shallowMaxM: 60 }, noStair: { stepM: 1, maxM: Infinity, shallowMaxM: Infinity } };
 /** Outlines with more inner corners than this are left for the person to cut. */
 const MAX_SHAPES = 400;
-/** In square metres of homes on one floor. A block that can't stand alone is a last resort, and a cut has to earn its keep. */
-const COST = { misfit: 10_000, block: 5, digM3: 0.25 };
+/** In square metres of homes on one floor. A block that can't stand alone is a last resort, and a cut has to earn its keep.
+ * `tooDeepM` is for each metre past DIG_M: a guess, large enough to cut a shorter block if one can still hold its lift and stair. */
+const COST = { misfit: 10_000, block: 5, digM3: 0.25, tooDeepM: 300 };
 
 export type Tree = null | { chord: Chord; left: Tree; right: Tree };
 interface Best {
@@ -107,7 +108,9 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
         const whole = j - i === n;
         if (!whole && (size < MIN_BLOCK_M || size > maxM)) continue;
         // A run longer than its stairs can serve is a misfit, with no need to lay it out.
-        const score = best[i].score - (dug ? COST.digM3 * dug(i * step, j * step).m3 : 0) + (size > maxM ? -COST.misfit : boxScore(size, depth));
+        const stand = dug?.(i * step, j * step);
+        const earth = stand ? COST.digM3 * stand.m3 + COST.tooDeepM * Math.max(0, stand.digM - DIG_M) : 0;
+        const score = best[i].score - earth + (size > maxM ? -COST.misfit : boxScore(size, depth));
         if (score > best[j].score) best[j] = { score, from: i };
       }
     }

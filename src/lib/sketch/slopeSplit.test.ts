@@ -6,11 +6,12 @@ import { planApartments } from './apartments';
 import { blocksOf, hitAt, type Block, type BlockView } from './blocks';
 import { insideRing } from './clip';
 import { designReducer, initialDesign, type Design, type DesignAction } from './design';
+import { DIG_M } from './earthwork';
 import { dropUnder, footingsOf } from './levels';
 import { polygonAreaM2 } from './measure';
 import { localProjector, type Metres } from './projection';
 import { readDesign } from './savedBuilding';
-import { DIG_M, HOME_STEP_M, INSIDE_STEP_M, LEAST_STEP_M, TOWNHOUSE_M, slopeSplit } from './slopeSplit';
+import { HOME_STEP_M, INSIDE_STEP_M, LEAST_STEP_M, TOWNHOUSE_M, slopeSplit } from './slopeSplit';
 import { designOf, tiersIn, type Closed } from './state';
 import { ORIGIN, ringAt } from './testGeo';
 import { rotate } from './testShapes';
@@ -131,6 +132,15 @@ describe('apartments on a slope', () => {
     // Taken apart for the map, nothing is lost and nothing is drawn twice.
     const split = standingBlocks({ parts: [], heights: 3, homes: plan.floors }, blocks, () => undefined);
     for (const key of ['homes', 'cores', 'corridors', 'spare'] as const) expect(split.reduce((n, b) => n + b.homes![0][key].length, 0)).toBe(floor[key].length);
+  });
+});
+
+describe('apartments on steeper ground', () => {
+  // The limit is weighed against homes lost, so a few centimetres past it are allowed.
+  it.each([0.1, 0.15])('are cut so no block digs in or stands up more than about a metre on a slope of %s', (fall) => {
+    const ground = slope(fall);
+    const s = closed(step(drawn('multi-storey-apartment', rect(62, 17)), ground));
+    expect(Math.max(...falls(s, ground)) / 2).toBeLessThan(DIG_M + 0.05);
   });
 });
 

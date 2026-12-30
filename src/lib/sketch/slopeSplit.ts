@@ -6,7 +6,7 @@ import { autoSplitOf, countBlocks, cutAcross, frameOf, splitFrom, type Tree } fr
 import { MAX_BLOCKS, blocksOf, ccw, cornerChords, cutRing, type Split } from './blocks';
 import { findBuildingType, type BuildingKind } from './buildingTypes';
 import { insideRing } from './clip';
-import { earthwork, type Frame } from './earthwork';
+import { DIG_M, earthwork, type Frame } from './earthwork';
 import { heightsOf } from './floors';
 import { footingsOf } from './levels';
 import { localProjector, type Metres } from './projection';
@@ -19,12 +19,10 @@ const STEP_M3_PER_M = 2;
 export const LEAST_STEP_M = 0.3;
 /** Guess. The shallowest block when a building is cut from front to back. */
 const MIN_BLOCK_M = 5;
-/** The most the ground floors of two homes side by side should differ. From a NSW pattern design for terraces, read second hand. */
+/** The most the ground floors of two homes side by side should differ. From a NSW pattern design for terraces, read second hand: no Victorian figure was found. */
 export const HOME_STEP_M = 0.6;
 /** The most a floor should step inside a home. NSW's design guide for low-rise housing, read second hand. */
 export const INSIDE_STEP_M = 1.5;
-/** The deepest a block should dig in or build up. Cardinia's slope guidelines and Camden's controls both use a metre. */
-export const DIG_M = 1;
 /** What each metre past one of those costs, in cubic metres: they give way only where the ground is too steep to keep them. */
 const PAST_LIMIT = 1000;
 const CUT_EVERY_M = 0.5;

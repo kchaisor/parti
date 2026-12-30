@@ -10,10 +10,17 @@ export interface Frame {
   depth: number;
 }
 
+/**
+ * The furthest a block's ground floor should be dug in or raised: Victoria's Apartment Design Guidelines (2021, page 73) say
+ * no more than a metre. Wodonga's guidelines for sloping land say 0.9 m, and Cardinia's want staggered walls past 1 m.
+ */
+export const DIG_M = 1;
+
 const ALONG_M = 1;
 const ACROSS_M = 2;
 /** Samples sit this far in from the edges, so they are inside the walls. */
 const INSET = 0.02;
+const EDGE = 0.001;
 
 export interface Stand {
   /** Cubic metres dug out and built up. */
@@ -31,20 +38,21 @@ export function earthwork(at: (m: Metres) => number, ring: Metres[], { u, a0, c0
   const columns = Math.max(1, Math.round(length / ALONG_M));
   const rows = Math.max(2, Math.round(depth / ACROSS_M) + 1);
   const cellM2 = (length / columns) * (depth / rows);
-  const heights = Array.from({ length: columns }, (_, i) => {
-    const a = a0 + ((i + 0.5) / columns) * length;
-    return Array.from({ length: rows }, (__, j) => c0 + depth * (INSET + (1 - 2 * INSET) * (j / (rows - 1)))).flatMap((c) => {
+  const heightsAlong = (a: number, inset: number) =>
+    Array.from({ length: rows }, (_, j) => c0 + depth * (inset + (1 - 2 * inset) * (j / (rows - 1)))).flatMap((c) => {
       const p: Metres = [u[0] * a - u[1] * c, u[1] * a + u[0] * c];
       return insideRing(p, ring) ? [at(p)] : [];
     });
-  });
-  const lows = heights.map((h) => Math.min(...h));
-  const highs = heights.map((h) => Math.max(...h));
+  const heights = Array.from({ length: columns }, (_, i) => heightsAlong(a0 + ((i + 0.5) / columns) * length, INSET));
+  // A block's floor comes from the ground at its walls, so the lowest and highest are looked for right out at the edges.
+  const edges = Array.from({ length: columns + 1 }, (_, i) => heightsAlong(a0 + length * (EDGE + (1 - 2 * EDGE) * (i / columns)), EDGE));
+  const lows = edges.map((h) => Math.min(...h));
+  const highs = edges.map((h) => Math.max(...h));
   return (from, to) => {
     const first = Math.min(columns - 1, Math.floor((from / length) * columns + 1e-6));
     const last = Math.max(first + 1, Math.min(columns, Math.round((to / length) * columns)));
     let [low, high] = [Infinity, -Infinity];
-    for (let i = first; i < last; i++) [low, high] = [Math.min(low, lows[i]), Math.max(high, highs[i])];
+    for (let i = first; i <= last; i++) [low, high] = [Math.min(low, lows[i]), Math.max(high, highs[i])];
     if (low === Infinity) return { m3: 0, floorM: 0, digM: 0 };
     const floor = (low + high) / 2;
     let sum = 0;
