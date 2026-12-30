@@ -280,7 +280,7 @@ export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = I
     ...buildings.filter((b) => (roof || !b.homes) && !b.bare).map((b) => lifted(roofDrawing(b), b.footing?.baseM ?? 0)),
   ];
   syncMassView(map);
-  setRoofs(map, { faces: roofs.flatMap((r) => r.faces), lines: roofs.flatMap((r) => r.lines) });
+  setRoofs(map, { faces: roofs.flatMap((r) => r.faces), lines: roofs.flatMap((r) => r.lines), open: !roof || Number.isFinite(top) || buildings.some((b) => b.bare) });
 }
 
 interface RoomFeature {

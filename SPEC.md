@@ -198,7 +198,7 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buil
 5. Tap a building, on the map or in the list, to work on it. The list shows each one's storeys and footprint, whether it misses a housing standard, and totals for footprint, GFA and apartments.
 6. Site coverage, Fit, the shadow and the tree and easement warnings count every building. For 4 to 6 storeys, Clause 57 asks for 9 m between buildings where a main window or balcony looks across, so a smaller gap says "Check by hand". The other codes give no figure, so there the 9 m copy distance is Parti's guess.
 7. How it is stored: the sketch state is still the building being worked on. The rest are `others`, and `slot` is its place among them. `buildingsOf` in `src/lib/sketch/state.ts` lists them all.
-8. Limits. One building is edited at a time. Each is checked at its own height, and the shadow is not drawn on the other buildings. Tested with a mouse and a simulated Pencil, not on a real iPad.
+8. Limits. One building is edited at a time. Each is checked at its own height, and shadows fall on the other buildings (see Shadows and Compare on slopes). Tested with a mouse and a simulated Pencil, not on a real iPad.
 
 ### Sun and shadow (merged to main 26 Dec 2026, PR #17)
 Kelvin (25 Dec 2026) picked this first from the design tools list (https://claude.ai/artifact/J2oTuRKcBEeeS2WLz5r4TW).
@@ -206,7 +206,7 @@ Kelvin (25 Dec 2026) picked this first from the design tools list (https://claud
 2. The card lists the lots the shadow falls on between 9 am and 3 pm, longest first: which side of the site, for how long, and the largest share of the lot shaded at once. Tapping a row outlines that lot.
 3. How it works: the sun's position is calculated, and the shadow is exact geometry for each block's height. The list samples every quarter hour. Lots come from parcels already loaded, with no network call. Lots stacked on the same land are counted once. If the shadow reaches ground whose lots have not loaded, the card says so.
 4. Both days are outside daylight saving, so times are Victorian standard time.
-5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Where the ground has no contours it is taken as level. Only the buildings drawn in Parti, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
+5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Where the ground has no contours it is taken as level. Only the buildings drawn in Parti, with no fences, trees or neighbouring buildings. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
 
 ### Next iPad slices (proposed, not built)
 2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save (done, see Save and compare options). 4. More editability: roof drag for height, upper-storey step-backs. 5. Draft C.
@@ -462,7 +462,10 @@ Kelvin (31 Dec 2026) said "Yes go" to "Sun and shadow and Compare still treat th
 2. Compare draws each option on the sloping lot, with the contours that cross it, blocks at their own levels, and the grey base where a floor stands clear of the ground. What is dug in is hidden. All options still share one scale. A "Ground floor" row gives the levels.
 3. How it works: `castShadow` in `src/lib/sketch/shadow.ts` stretches each corner of the building until it meets the ground, and adds corners where a straight edge bends by more than 0.25 m. `axoOf` in `axo.ts` cuts walls off at the ground.
 4. Two older faults fixed on the way. Zoomed in close on shaped ground, MapLibre kept showing old drawings of anything flat, so shadows and the lot outline could be missing. Sources drawn flat now use `DRAPED` (`src/map/draped.ts`). In Compare the last figures were printed on top of each other.
-5. Limits. The shade a hill casts by itself is not shown or counted. The shadow is as good as the 1 m contours. It is still drawn on the ground only, not on lower blocks. Small drawings under Saved designs stay flat, because the ground isn't loaded there. Tested in Chromium with software graphics on the Barry Street lot, not on a real iPad.
+5. Kelvin (31 Dec 2026) replied "Fixnit" to "Shadows still don't fall on lower blocks, and shade from the hills isn't shown", read as "fix it":
+   - Shadows fall on the roofs and walls of lower blocks and of the other buildings drawn on the lot, on sloping and flat ground. Walls and roofs turned from the sun are shaded too. `src/lib/sketch/faceShade.ts` works out the patches exactly and `roofLayer.ts` lays them over the faces. They hide while the roof is off or floors are cut away.
+   - The hills' own shade is drawn on the ground within about 500 m, wherever the ground is more than 0.1 m under the sun's rays. It shows only when the sun is lower than a slope is steep. The list of lots in shadow leaves it out, so it still shows what the building adds.
+6. Limits. The hills' shade is not drawn on the buildings, and shadows are not drawn on surrounding buildings. Shadows are as good as the 1 m contours. Small drawings under Saved designs stay flat, because the ground isn't loaded there. Tested in Chromium with software graphics on the Barry Street lot, not on a real iPad.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

@@ -1,6 +1,8 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
+import { localProjector } from '../lib/sketch/projection';
 import { facingOf } from '../lib/sketch/roofs';
+import { SHADOW_COLOURS, SHADOW_STYLE } from '../theme';
 import { riseShare } from './massRise';
 
 export const ROOF_LAYER = 'roofs';
@@ -28,6 +30,8 @@ export interface RoofLine {
   footM?: number;
 }
 export interface RoofDrawing {
+  /** Roofs are off or floors are cut away, so shade worked out for the whole building would hang in the air. */
+  open?: boolean;
   faces: RoofFace[];
   lines: RoofLine[];
 }
@@ -50,7 +54,7 @@ const FACE_FLOATS = 8;
 const LINE_FLOATS = 13;
 
 /** Everything as triangles, placed from one corner so the numbers stay small enough for the graphics card. */
-export function roofBuffers({ faces, lines }: RoofDrawing): { origin: [number, number]; faces: Float32Array<ArrayBuffer>; lines: Float32Array<ArrayBuffer> } | null {
+export function roofBuffers({ faces, lines }: RoofDrawing, lit = true): { origin: [number, number]; faces: Float32Array<ArrayBuffer>; lines: Float32Array<ArrayBuffer> } | null {
   const first = faces[0]?.points[0] ?? lines[0]?.ends[0];
   if (!first) return null;
   const origin = mercator(first.at);
@@ -65,7 +69,7 @@ export function roofBuffers({ faces, lines }: RoofDrawing): { origin: [number, n
     const n = facingOf(placed.map(([x, y, z]) => [x / perM, -y / perM, z / perM]));
     const darkest = even ? EVEN_DARKEST : DARKEST;
     const light = darkest + (1 - darkest) * Math.max(0, n.reduce((sum, v, i) => sum + v * LIGHT[i], 0));
-    const tint = channels(colour).map((c) => c * light);
+    const tint = channels(colour).map((c) => (lit ? c * light : c));
     return placed.slice(2).flatMap((p, i) => [placed[0], placed[i + 1], p].flatMap((v) => [...v, ...tint, still ? 1 : 0, footM * perM]));
   });
   const lineData = lines.flatMap(({ ends, colour, widthPx, still, footM = 0 }) => {
@@ -90,6 +94,10 @@ const FACE_FRAGMENT = `#version 300 es
 precision mediump float;
 in vec3 v_colour; out vec4 colour;
 void main() { colour = vec4(v_colour, 1.0); }`;
+const SHADE_FRAGMENT = `#version 300 es
+precision mediump float;
+in vec3 v_colour; uniform float u_opacity; out vec4 colour;
+void main() { colour = vec4(v_colour * u_opacity, u_opacity); }`;
 const LINE_VERTEX = `#version 300 es
 in vec3 a_pos; in vec3 a_other; in vec3 a_colour; in float a_width; in float a_side; in float a_still; in float a_foot;
 uniform vec2 u_size; uniform float u_nearer;
@@ -151,8 +159,26 @@ function meshOf(gl: WebGL2RenderingContext, program: WebGLProgram, layout: [name
 interface Drawn {
   data: ReturnType<typeof roofBuffers>;
   fresh: boolean;
+  open?: boolean;
 }
 const drawings = new WeakMap<object, Drawn>();
+const shades = new WeakMap<object, Drawn>();
+
+/** Shade lies this far off the face under it, and is pulled a little nearer the eye, so the two don't flicker. */
+const SHADE_OFF_M = 0.03;
+/** Flat roofs are drawn with a skin, which the shade has to clear. */
+const SHADE_OVER_M = 0.13;
+
+/** One see-through patch, as a face in the shadow's colour. */
+export function shadeFace({ points, still, footM }: Omit<RoofFace, 'colour'>): RoofFace {
+  const { project, unproject } = localProjector(points[0].at);
+  const n = facingOf(points.map(({ at, z }) => [...project(at), z]));
+  const off = (p: Point3): Point3 => {
+    const [x, y] = project(p.at);
+    return { at: unproject([x + n[0] * SHADE_OFF_M, y + n[1] * SHADE_OFF_M]), z: p.z + n[2] * SHADE_OVER_M };
+  };
+  return { points: points.map(off), still, footM, colour: SHADOW_COLOURS.shadow };
+}
 
 /** The map matrix, moved to start from `origin`. Worked out in full precision before it goes to the graphics card. */
 export function matrixFrom(m: ArrayLike<number>, [x, y]: [number, number]): Float32Array<ArrayBuffer> {
@@ -165,6 +191,7 @@ export function matrixFrom(m: ArrayLike<number>, [x, y]: [number, number]): Floa
 function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterface {
   let faces: Mesh | null = null;
   let lines: Mesh | null = null;
+  let shade: Mesh | null = null;
   const upload = (gl: WebGL2RenderingContext, mesh: Mesh, data: Float32Array<ArrayBuffer>, floats: number) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
@@ -177,32 +204,36 @@ function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterfac
     onAdd(_map, gl) {
       faces = meshOf(gl, programOf(gl, FACE_VERTEX, FACE_FRAGMENT), [['a_pos', 3], ['a_colour', 3], ['a_still', 1], ['a_foot', 1]], FACE_FLOATS);
       lines = meshOf(gl, programOf(gl, LINE_VERTEX, LINE_FRAGMENT), [['a_pos', 3], ['a_other', 3], ['a_colour', 3], ['a_width', 1], ['a_side', 1], ['a_still', 1], ['a_foot', 1]], LINE_FLOATS);
-      const drawn = drawings.get(map);
-      if (drawn) drawn.fresh = true;
+      shade = meshOf(gl, programOf(gl, FACE_VERTEX, SHADE_FRAGMENT), [['a_pos', 3], ['a_colour', 3], ['a_still', 1], ['a_foot', 1]], FACE_FLOATS);
+      for (const drawn of [drawings.get(map), shades.get(map)]) if (drawn) drawn.fresh = true;
     },
     onRemove(_map, gl) {
-      for (const mesh of [faces, lines]) {
+      for (const mesh of [faces, lines, shade]) {
         if (!mesh) continue;
         gl.deleteBuffer(mesh.buffer);
         gl.deleteVertexArray(mesh.vao);
         gl.deleteProgram(mesh.program);
       }
-      faces = lines = null;
+      faces = lines = shade = null;
     },
     render(gl, { defaultProjectionData, nearZ, farZ }: CustomRenderMethodInput) {
       const drawn = drawings.get(map);
-      if (!drawn?.data || !faces || !lines || hidden()) return;
+      if (!drawn?.data || !faces || !lines || !shade || hidden()) return;
+      const cast = drawn.open ? undefined : shades.get(map);
       if (drawn.fresh) {
         upload(gl, faces, drawn.data.faces, FACE_FLOATS);
         upload(gl, lines, drawn.data.lines, LINE_FLOATS);
         drawn.fresh = false;
       }
-      const matrix = matrixFrom(defaultProjectionData.mainMatrix as ArrayLike<number>, drawn.data.origin);
+      if (cast?.fresh) {
+        upload(gl, shade, cast.data?.faces ?? new Float32Array(), FACE_FLOATS);
+        cast.fresh = false;
+      }
       gl.disable(gl.CULL_FACE);
-      for (const mesh of [faces, lines]) {
-        if (!mesh.count) continue;
+      for (const [mesh, data] of [[faces, drawn.data], [shade, cast?.data], [lines, drawn.data]] as const) {
+        if (!mesh.count || !data) continue;
         gl.useProgram(mesh.program);
-        gl.uniformMatrix4fv(gl.getUniformLocation(mesh.program, 'u_matrix'), false, matrix);
+        gl.uniformMatrix4fv(gl.getUniformLocation(mesh.program, 'u_matrix'), false, matrixFrom(defaultProjectionData.mainMatrix as ArrayLike<number>, data.origin));
         gl.uniform1f(gl.getUniformLocation(mesh.program, 'u_rise'), riseShare(map));
         if (mesh === lines) {
           const { clientWidth, clientHeight } = map.getCanvas();
@@ -211,8 +242,18 @@ function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterfac
           // Their soft sides would hide what is drawn next to them.
           gl.depthMask(false);
         }
+        if (mesh === shade) {
+          gl.uniform1f(gl.getUniformLocation(mesh.program, 'u_opacity'), SHADOW_STYLE.opacity);
+          gl.depthMask(false);
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.polygonOffset(-1, -4);
+        }
         gl.bindVertexArray(mesh.vao);
         gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+        if (mesh === shade) {
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          gl.depthMask(true);
+        }
       }
       gl.bindVertexArray(null);
     },
@@ -226,6 +267,14 @@ export function addRoofLayer(map: MapLibreMap, hidden: () => boolean, beforeId?:
 }
 
 export function setRoofs(map: MapLibreMap, drawing: RoofDrawing): void {
-  drawings.set(map, { data: roofBuffers(drawing), fresh: true });
+  drawings.set(map, { data: roofBuffers(drawing), fresh: true, open: drawing.open });
+  map.triggerRepaint?.();
+}
+
+/** The shade on walls and roofs. An empty list takes it away. */
+export function setShade(map: MapLibreMap, patches: Omit<RoofFace, 'colour'>[]): void {
+  if (!patches.length && !shades.has(map)) return;
+  if (patches.length) shades.set(map, { data: roofBuffers({ faces: patches.map(shadeFace), lines: [] }, false), fresh: true });
+  else shades.delete(map);
   map.triggerRepaint?.();
 }
