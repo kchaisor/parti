@@ -347,8 +347,8 @@ interface Drawing {
 }
 
 function drawFloor({ plate, groups, from, to, useOf, lobbies, homes: program }: Drawing): FloorPlan {
-  const toMap = (ring: Metres[]) => ring.map((p) => plate.toMap(plate.toDrawn(p)));
-  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(ring.map(plate.toDrawn)));
+  const toMap = plate.drawnOnMap;
+  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(plate.toDrawn(ring)));
   const box = (r: Rect) => outlineOf([r]);
   const middle = (r: Rect): Position => plate.toMap([(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]);
   const homes: Home[] = [];
