@@ -275,6 +275,15 @@ Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar 
 7. In tests on slim wings about two thirds of homes get air from two sides, against about 40% off a corridor, with more lifts and stairs. Net floor area was about the same or up to 6 points better. It gives fewer, bigger homes: a 14 m deep L of 5 storeys went from 80 to 59.
 8. Mix, smallest sizes, shops and offices, and Auto split all work with it. Not yet: Arrange, locked homes, townhouses, step-backs, angled or curved walls. Not tried on a real iPad.
 
+### Draw a line, get a building (not merged)
+The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
+1. Line is a drawing mode beside Polyline, Freehand and 3D sketch. Tap or click along the middle of the building and it shows at full width as you go. The width starts at 14 m, can be 5 to 40 m, and can be changed at any time while drawing.
+2. Each leg snaps square to the leg before it, or to the nearest boundary. Hold Alt to draw at any angle.
+3. Tap the last point again, press Enter or press Build to finish. Undo and Backspace take back the last point. With the Pencil, dragging draws the next leg live.
+4. Parti won't build a line that makes the building run into itself, or that bends back by more than 120 degrees, and says so.
+5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
+6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, because a building has one outline with no holes; a U or a C works. Not tried on a real iPad.
+
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
 1. Parti starts with one entrance per separate corridor system, on the side that looks like the street (the boundary with no neighbouring parcel) and near a lift.

@@ -34,7 +34,7 @@ const perHome = (check: Check): Check => matches<Partial<Record<HomeKind, number
 
 const BUILDING: Checks<Building> = {
   buildingType: (v) => typeof v === 'string' && !!findBuildingType(v),
-  mode: oneOf('polyline', 'freehand', 'form'),
+  mode: oneOf('polyline', 'line', 'freehand', 'form'),
   ring: isLine(3),
   suggestions: matches<Suggestions>({
     storeys: isStoreys,
