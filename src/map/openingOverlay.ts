@@ -1,12 +1,11 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { topOf } from '../lib/sketch/floors';
 import { openingCorners, openingFrame, openingName, openingOver, openingSize, type Opening } from '../lib/sketch/openings';
-import { isSplit, type Cut, type Split } from '../lib/sketch/blocks';
-import { solidTiersIn, type Closed, type SketchState } from '../lib/sketch/state';
+import { isSplit, roofOf, type Cut, type Split } from '../lib/sketch/blocks';
+import { type Closed, type SketchState } from '../lib/sketch/state';
 import { insideRing } from '../lib/sketch/clip';
 import { SKETCH_COLOURS } from '../theme';
-import { blockView, fromRoof } from './blockOverlay';
+import { blockView, fromRoof, solidTiersOn } from './blockOverlay';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const OPENINGS_TESTID = 'opening-shapes';
@@ -27,13 +26,13 @@ function overlayFor(map: MapLibreMap): SVGSVGElement {
 /** The cuts of a split building, which openings line up with. */
 export const cutLines = (split: Split | undefined): Cut[] => (isSplit(split) ? [split.cut, ...cutLines(split.left), ...cutLines(split.right)] : []);
 
-/** How high the roof is over a point, as if no opening were cut there. -1 off the building. */
+/** How high the roof is over a point, as if no opening were cut there. -Infinity off the building. */
 function roofM(map: MapLibreMap, s: Closed, at: Position): number {
   const view = blockView(map, s);
-  if (!view) return -1;
+  if (!view) return -Infinity;
   const p = view.project(at);
-  const over = solidTiersIn(s).filter((t) => insideRing(p, t.ring.map(view.project)));
-  return over.length ? (view.flat ? 0 : topOf(view.heights, Math.max(...over.map((t) => t.storeys)))) : -1;
+  const over = solidTiersOn(map, s).filter((t) => insideRing(p, t.ring.map(view.project)));
+  return over.length ? Math.max(...over.map((t) => roofOf(view, t))) : -Infinity;
 }
 
 /** The roof an opening is cut through: the highest at its corners. */
@@ -41,14 +40,16 @@ function openingTopM(map: MapLibreMap, s: Closed, opening: Opening): number {
   const { into, back } = openingFrame(s.ring);
   const corners = openingCorners(s.ring, opening).map(into);
   const mid = [0, 1].map((k) => corners.reduce((sum, p) => sum + p[k], 0) / 4);
-  return Math.max(0, ...corners.map((p) => roofM(map, s, back([p[0] + (mid[0] - p[0]) * 0.02, p[1] + (mid[1] - p[1]) * 0.02]))));
+  const tops = corners.map((p) => roofM(map, s, back([p[0] + (mid[0] - p[0]) * 0.02, p[1] + (mid[1] - p[1]) * 0.02])));
+  const top = Math.max(...tops);
+  return Number.isFinite(top) ? top : 0;
 }
 
 /** The point on the roof at this pixel, with how high it is. Openings count as roof. null off the building. */
 export function roofSpot(map: MapLibreMap, s: Closed, px: Px): { at: Position; heightM: number } | null {
   const view = blockView(map, s);
   if (!view) return null;
-  const heights = [...new Set(solidTiersIn(s).map((t) => (view.flat ? 0 : topOf(view.heights, t.storeys))))].sort((a, b) => b - a);
+  const heights = [...new Set(solidTiersOn(map, s).map((t) => roofOf(view, t)))].sort((a, b) => b - a);
   for (const heightM of heights) {
     const at = fromRoof(map, s, px, heightM);
     if (at && Math.abs(roofM(map, s, at) - heightM) < 0.01) return { at, heightM };

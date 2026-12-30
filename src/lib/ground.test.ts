@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from './geo';
-import { dropUnder, footingOf, groundFrom } from './ground';
+import { footingOf, groundFrom } from './ground';
+import { dropUnder } from './sketch/levels';
 import { localProjector } from './sketch/projection';
 import { ringAt } from './sketch/testGeo';
 import { checkStandards, type StandardsInput } from './sketch/standardChecks';
@@ -46,10 +47,10 @@ describe('a building on the ground', () => {
 
   it('finds how far the ground falls below that floor under each block, and nothing on flat ground', () => {
     const outline = boxAt(0, 0, 40, 15);
-    const drop = dropUnder(ground);
+    const drop = (ring: Position[], block: Position[]) => dropUnder(ground)({ ring }, { ring: block });
     expect(drop(outline, boxAt(0, 0, 20, 15))).toBeCloseTo(1, 1);
     expect(drop(outline, boxAt(20, 0, 40, 15))).toBeCloseTo(0, 1);
-    expect(dropUnder(null)(outline, outline)).toBe(0);
+    expect(dropUnder(null)({ ring: outline }, { ring: outline })).toBe(0);
   });
 
   it('counts that fall in the height limit', () => {

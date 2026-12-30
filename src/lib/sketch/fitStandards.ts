@@ -1,6 +1,6 @@
 import type { PolygonGeometry, Position } from '../geo';
-import type { DropUnder } from '../ground';
 import { blocksOf, isSplit, mapStoreys, maxStoreys, type Split } from './blocks';
+import type { DropUnder } from './levels';
 import type { BuildingKind } from './buildingTypes';
 import { footprintOf, insideRing, joinedFootprint, selfIntersects, signedAreaM } from './clip';
 import { measureSketch, parcelCentre, pointSegmentDistance, polygonAreaM2, segmentDistance } from './measure';
@@ -51,6 +51,8 @@ export interface FitLot {
   others?: OtherBuilding[];
   /** Left out, the ground is flat. */
   dropUnder?: DropUnder;
+  /** Each block stands on a level of its own. */
+  stepped?: true;
 }
 
 export type FitPlan = { kind: 'fit'; form: FittedForm; summary: string } | { kind: 'cannot'; reason: string };
@@ -81,7 +83,7 @@ export function checkForm(form: FittedForm, lot: FitLot): StandardsResult {
   };
   return checkStandards({
     ...lot,
-    blocks: tiers.map((t, i) => ({ ...t, dropM: lot.dropUnder?.(form.ring, t.ring), heights: lot.heights, riseM: over(t.path, roofs[i]?.riseM), wallM: over(t.path, roofs[i]?.wallM) })),
+    blocks: tiers.map((t, i) => ({ ...t, dropM: lot.dropUnder?.({ ...form, stepped: lot.stepped }, t), heights: lot.heights, riseM: over(t.path, roofs[i]?.riseM), wallM: over(t.path, roofs[i]?.wallM) })),
     outline: form.ring,
     footprintM2: footprint.kind === 'ok' ? footprint.areaM2 : 0,
     within: !!measureSketch(form.ring, true, lot.parcel)?.within,
@@ -166,7 +168,7 @@ function pullToSetbacks(start: FittedForm, lot: FitLot, ground: Ground, need: Ne
     const outline = wallsOf(m);
     const blocks = tiersIn(form, lot).map((b) => {
       const ring = b.ring.map(ground.project);
-      return { path: b.path, from: b.from, storeys: b.storeys, heightM: topOf(lot.heights, b.storeys) + (lot.dropUnder?.(form.ring, b.ring) ?? 0), walls: wallsOf(ring), turn: Math.sign(signedAreaM(ring)) };
+      return { path: b.path, from: b.from, storeys: b.storeys, heightM: topOf(lot.heights, b.storeys) + (lot.dropUnder?.({ ...form, stepped: lot.stepped }, b) ?? 0), walls: wallsOf(ring), turn: Math.sign(signedAreaM(ring)) };
     });
     const allWalls = blocks.filter((b) => b.from === 1).flatMap((b) => b.walls);
     let worst: { e: ParcelEdge; block: (typeof blocks)[number]; wall: Wall; cos: number; needM: number; shortM: number } | null = null;

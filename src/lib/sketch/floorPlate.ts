@@ -20,6 +20,8 @@ export interface FloorPlate {
   storeys: number[][];
   /** The block each cell belongs to, by path, and that block's full storeys, whatever steps back above it. */
   owner: ({ path: string; storeys: number } | null)[][];
+  /** The blocks stand on different levels, so nothing runs from one into the next. */
+  apart: boolean;
   /** Where wings meet at an angle. The plate has them swung out straight. */
   bends: Fold[];
   /** A shape on the plate with its walls where they were drawn, in metres on the ground. */
@@ -178,6 +180,7 @@ export function floorPlate(outline: Position[], blocks: Block[], cutouts: Positi
       ys: gy,
       storeys,
       owner,
+      apart: blocks.some((b) => b.apart),
       bends,
       toDrawn,
       drawnOnMap: (shape) => toDrawn(shape).map(local.unproject),

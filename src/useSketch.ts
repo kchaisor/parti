@@ -6,8 +6,9 @@ import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys'
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, streetFacingDeg, type ParcelEdge, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
-import { lineOutline, placesPoints, ringsOf, slotOf, type SketchState } from './lib/sketch/state';
-import { dropUnder, footingOf, type Ground } from './lib/ground';
+import { lineOutline, placesPoints, ringsOf, slotOf, type Form, type SketchState } from './lib/sketch/state';
+import { footingOf, type Footing, type Ground } from './lib/ground';
+import { blockFooting, dropUnder } from './lib/sketch/levels';
 import type { SetbackLot } from './lib/sketch/pullLimits';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
@@ -25,6 +26,7 @@ import { drawnOpening, movedOpening, usualOpening, type Opening } from './lib/sk
 import { cutsBetween, fromRoof, pickBlock, pickBuilding, planPoint, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
 import { removeApartments, syncApartments, type PlannedBuilding } from './map/apartmentOverlay';
 import { attachMassView, setMassData, type MassBuilding } from './map/mass';
+import { standingBlocks } from './map/standingBlocks';
 import { finishRise, startRise } from './map/massRise';
 import { onTurnHandle, removePlacing, syncPlacing } from './map/placeOverlay';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
@@ -61,6 +63,8 @@ export function useSketch(
   edges: ParcelEdge[],
   zones: string[] | null,
   ground: Ground | null,
+  /** The ground is still loading, so it is too soon to say how a building should meet it. */
+  groundLoading: boolean,
 ) {
   const [design, dispatch] = useReducer(designReducer, initialDesign);
   const state = design.sketch;
@@ -599,21 +603,21 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const partsOf = (all: BuiltTier[], selected?: string) => all.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, path: b.path, storeys: b.storeys, from: b.from, selected: b.path === selected, roof: b.roof }] : []));
-    const footingAt = (ring: Position[]): MassBuilding['footing'] => {
-      if (!ground) return undefined;
-      const { floorM, lowM } = footingOf(ground, ring);
-      return { baseM: floorM - ground.datumM, lowM: lowM - ground.datumM };
-    };
-    const standing = others.map((o): MassBuilding => ({ footing: footingAt(o.building.ring), parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
+    const onMap = ({ floorM, lowM }: Footing, { datumM }: Ground) => ({ baseM: floorM - datumM, lowM: lowM - datumM });
+    const footingAt = (ring: Position[]) => (ground ? onMap(footingOf(ground, ring), ground) : undefined);
+    /** On its own level, or taken apart into blocks where it steps down the slope. */
+    const stood = (form: Form, own: BuiltBlock[], b: MassBuilding): MassBuilding[] =>
+      ground && form.stepped ? standingBlocks(b, own, (path) => onMap(blockFooting(ground, form, path), ground)) : [{ ...b, footing: footingAt(form.ring) }];
+    const standing = others.flatMap((o) => stood(o.building, o.blocks, { parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
     if (preview) {
       setMassData(map, [{ footing: form ? footingAt(form.ring) : undefined, parts: [preview], heights: preview.floorHeightM, bare: true }, ...standing], top, roof);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
-      setMassData(map, [{ footing: footingAt(state.ring), parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }, ...standing], top, roof);
+      setMassData(map, [...stood(state, blocks ?? [], { parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }), ...standing], top, roof);
     } else {
       setMassData(map, standing, top, roof);
     }
-  }, [mapRef, mapReady, state, footprint, tiers, preview, form, homes, heads, top, roof, others, homesShown, ground]);
+  }, [mapRef, mapReady, state, footprint, blocks, tiers, preview, form, homes, heads, top, roof, others, homesShown, ground]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';
@@ -625,7 +629,7 @@ export function useSketch(
     return () => finishRise(map);
   }, [mapRef, mapReady, justDrawn]);
 
-  useAutoSplit(state, justDrawn || design.lastEdit === 'buildForm', dispatch);
+  useAutoSplit(state, justDrawn || design.lastEdit === 'buildForm', ground, groundLoading, dispatch);
 
   return { state, settled: design.settled, dispatch, measure, footprint, blocks, tiers, others, apartments, streetDeg, frame, penOnly, setPenOnly, canUndo: canUndo(design), canRedo: canRedo(design) };
 }

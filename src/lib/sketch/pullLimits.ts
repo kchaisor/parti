@@ -1,7 +1,7 @@
 import type { PolygonGeometry, Position } from '../geo';
-import type { DropUnder } from '../ground';
 import type { BuildingKind } from './buildingTypes';
 import { heightsOf, topOf } from './floors';
+import type { DropUnder } from './levels';
 import { parcelCentre, segmentDistance } from './measure';
 import { localProjector } from './projection';
 import { boundaryWallAllowedM, facesSouth, lengthOnBoundary, parcelAreaM2, sameWay, type Wall } from './standardChecks';
@@ -59,7 +59,7 @@ export function setbackGuard(form: Form, kind: BuildingKind, parcel: PolygonGeom
       const m = t.ring.map(project);
       const walls = m.map((p, i): Wall => [p, m[(i + 1) % m.length]]);
       if (t.from === 1) onGround.push(...walls);
-      parts.set(`${t.path}/${t.from}`, { heightM: topOf(heights, t.storeys) + (dropUnder?.(ring, t.ring) ?? 0), walls, away: edges.map((e) => walls.map((w) => segmentDistance(w, [e.a, e.b]))) });
+      parts.set(`${t.path}/${t.from}`, { heightM: topOf(heights, t.storeys) + (dropUnder?.({ ...form, ring }, t) ?? 0), walls, away: edges.map((e) => walls.map((w) => segmentDistance(w, [e.a, e.b]))) });
     }
     return { parts, onBoundaryM: edges.map((e) => (e.street ? 0 : lengthOnBoundary(onGround, e))) };
   };

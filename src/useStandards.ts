@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import type { PolygonGeometry, Position } from './lib/geo';
-import { dropUnder, type Ground } from './lib/ground';
+import type { PolygonGeometry } from './lib/geo';
+import type { Ground } from './lib/ground';
+import { dropUnder, type Standing } from './lib/sketch/levels';
 import { CORE_RISE_M } from './lib/sketch/apartmentRules';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { Footprint } from './lib/sketch/clip';
@@ -25,7 +26,7 @@ const asOther = (o: OtherOnSite): OtherBuilding => ({ ring: o.building.ring, foo
 /** The top of the highest stair or lift above the roof. */
 const coreTop = (heads: Tier[] | undefined, heights: FloorHeights) => (heads?.length ? Math.max(...heads.map((h) => topOf(heights, h.storeys))) : undefined);
 
-const asBlocks = (tiers: BuiltTier[], heights: FloorHeights, outline: Position[], ground: Ground | null): CheckBlock[] => tiers.map((t) => ({ dropM: dropUnder(ground)(outline, t.ring), ring: t.ring, storeys: t.storeys, from: t.from, heights, riseM: t.roof?.riseM, wallM: t.roof?.wallM }));
+const asBlocks = (tiers: BuiltTier[], heights: FloorHeights, building: Standing, ground: Ground | null): CheckBlock[] => tiers.map((t) => ({ dropM: dropUnder(ground)(building, t), ring: t.ring, storeys: t.storeys, from: t.from, heights, riseM: t.roof?.riseM, wallM: t.roof?.wallM }));
 
 /** Checks the drawn building against the housing standards, live. Uses only what is already loaded. */
 export function useStandards(
@@ -54,7 +55,7 @@ export function useStandards(
       zones,
       parcel,
       edges,
-      blocks: closed && tiers ? asBlocks(tiers, heightsOf(state), outline, ground) : [{ ring: outline, storeys, heights: floorHeightM }],
+      blocks: closed && tiers ? asBlocks(tiers, heightsOf(state), state, ground) : [{ ring: outline, storeys, heights: floorHeightM }],
       ...(closed ? { coreTopM: coreTop(heads, heightsOf(state)) } : {}),
       outline,
       ...(closed ? { openings: state.openings } : {}),
@@ -65,14 +66,14 @@ export function useStandards(
   }, [state, measure, footprint, tiers, heads, zones, parcel, edges, around, ground]);
 
   const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag ? state : null;
-  const { ring, split, suggestions, buildingType, uses, steps, roofs, openings } = building ?? {};
+  const { ring, split, suggestions, buildingType, uses, steps, roofs, openings, stepped } = building ?? {};
   const coreRiseM = heads?.length ? CORE_RISE_M : undefined;
   const fit = useMemo(() => {
     const type = buildingType && findBuildingType(buildingType);
     if (!ring || !suggestions || !type || !parcel) return null;
     const { storeys, trim } = suggestions;
-    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, openings, coreRiseM, trim, others: around, dropUnder: dropUnder(ground) });
-  }, [ring, split, suggestions, uses, steps, roofs, openings, coreRiseM, buildingType, zones, parcel, edges, around, ground]);
+    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, openings, stepped, coreRiseM, trim, others: around, dropUnder: dropUnder(ground) });
+  }, [ring, split, suggestions, uses, steps, roofs, openings, stepped, coreRiseM, buildingType, zones, parcel, edges, around, ground]);
 
   return useMemo(() => (result ? { result, fit } : null), [result, fit]);
 }
@@ -89,7 +90,7 @@ export function checkEach(buildings: OtherOnSite[], current: OtherBuilding | nul
         zones,
         parcel,
         edges,
-        blocks: asBlocks(o.tiers, heightsOf(o.building), ring, ground),
+        blocks: asBlocks(o.tiers, heightsOf(o.building), o.building, ground),
         coreTopM: coreTop(o.heads, heightsOf(o.building)),
         outline: ring,
         openings: o.building.openings,

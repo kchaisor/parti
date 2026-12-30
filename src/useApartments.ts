@@ -69,7 +69,7 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   const ring = building?.ring;
   const heights = building && heightsOf(building);
   // Picking a block makes new objects without changing the building.
-  const floors = building && tiers ? JSON.stringify([heights, tiers.map((t) => [t.path, t.from, t.storeys])]) : null;
+  const floors = building && tiers ? JSON.stringify([heights, tiers.map((t) => [t.path, t.from, t.storeys, t.apart])]) : null;
   const trimmed = !!tiers?.some((b) => b.footprint.kind !== 'ok' || b.footprint.trimmed);
   const split = building?.split;
   const steps = building?.steps;

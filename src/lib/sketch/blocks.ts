@@ -18,6 +18,10 @@ export interface Block {
   path: string;
   ring: Position[];
   storeys: number;
+  /** It stands on a level of its own, so no room or corridor runs on into the next block. */
+  apart?: true;
+  /** How far its ground floor is above the building's own level, on ground that slopes. Left out, level with it. */
+  upM?: number;
 }
 
 export interface NewCut {
@@ -225,7 +229,10 @@ export interface BlockView {
   flat: boolean;
 }
 
-const roofOf = (view: BlockView, storeys: number) => (view.flat ? 0 : topOf(view.heights, storeys));
+/** How high the top of a block is above the building's own level. */
+export const topOfBlock = (heights: FloorHeights, b: Pick<Block, 'storeys' | 'upM'>) => (b.upM ?? 0) + topOf(heights, b.storeys);
+/** The same as it is drawn. */
+export const roofOf = (view: Pick<BlockView, 'heights' | 'flat'>, b: Pick<Block, 'storeys' | 'upM'>) => (view.flat ? 0 : topOfBlock(view.heights, b));
 
 /** The block seen at this pixel, roof or wall. Like the functions below, it takes tiers too, where the building steps back. */
 export const blockAt = (blocks: Block[], px: Px, view: BlockView): string | null => frontAt(blocks, px, view)?.path ?? null;
@@ -236,15 +243,14 @@ export const frontAt = <B extends Block>(blocks: B[], px: Px, view: BlockView): 
 /** The same, with how high above the ground the sight line meets it. */
 export function hitAt<B extends Block>(blocks: B[], px: Px, view: BlockView): { block: B; height: number } | null {
   let best: { block: B; height: number } | null = null;
-  const foot = view.cam.atHeight(px, 0);
-  if (!foot) return null;
   for (const b of blocks) {
-    const roof = roofOf(view, b.storeys);
-    const top = view.cam.atHeight(px, roof);
-    if (!top) continue;
+    const roof = roofOf(view, b);
+    const floor = view.flat ? 0 : (b.upM ?? 0);
+    const [top, foot] = [view.cam.atHeight(px, roof), view.cam.atHeight(px, floor)];
+    if (!top || !foot) continue;
     const ring = b.ring.map(view.project);
-    let height = insideRing(top, ring) ? roof : -1;
-    if (height < 0) {
+    let height = insideRing(top, ring) ? roof : -Infinity;
+    if (height === -Infinity) {
       // The sight line comes down through the air from `top` to `foot`; find where it first meets a wall.
       const d = minus(foot, top);
       ring.forEach((a, i) => {
@@ -253,12 +259,12 @@ export function hitAt<B extends Block>(blocks: B[], px: Px, view: BlockView): { 
         if (den === 0) return;
         const t = cross(minus(a, top), e) / den;
         const s = cross(minus(a, top), d) / den;
-        if (t >= 0 && t <= 1 && s >= 0 && s <= 1) height = Math.max(height, roof * (1 - t));
+        if (t >= 0 && t <= 1 && s >= 0 && s <= 1) height = Math.max(height, floor + (roof - floor) * (1 - t));
       });
     }
     // On one sight line, the higher point is the nearer one.
     // Looking straight down everything is at 0, and the taller tier is the one on top.
-    if (height >= 0 && (!best || height > best.height || (height === best.height && b.storeys > best.block.storeys))) best = { block: b, height };
+    if (height > -Infinity && (!best || height > best.height || (height === best.height && b.storeys > best.block.storeys))) best = { block: b, height };
   }
   return best;
 }
@@ -309,7 +315,7 @@ function snapLine(line: Line, ring: Metres[], roof: number, view: BlockView): Li
 export function cutsFromLine(blocks: Block[], from: Px, to: Px, view: BlockView): NewCut[] {
   const roofs = blocks.filter((b) => !blocks.some((o) => o.path === b.path && o.storeys > b.storeys));
   return roofs.flatMap((b): NewCut[] => {
-    const roof = roofOf(view, b.storeys);
+    const roof = roofOf(view, b);
     const [p, q] = [view.cam.atHeight(from, roof), view.cam.atHeight(to, roof)];
     if (!p || !q) return [];
     const ring = ccw(b.ring.map(view.project));
@@ -337,20 +343,21 @@ export function visibleCuts(ring: Position[], split: Split, view: BlockView, blo
     if (!u) return [];
     const lines: Px[][] = [];
     let run: Px[] = [];
-    let level = -1;
+    let level = -Infinity;
     for (let k = 0; k <= SAMPLES; k++) {
       const t = Math.min(0.999, Math.max(0.001, k / SAMPLES));
       const m: Metres = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
       const beside = [1, -1].flatMap((s) => rings.flatMap((r, i) => (insideRing([m[0] - u[1] * s * 0.05, m[1] + u[0] * s * 0.05], r) ? [i] : [])));
-      const storeys = Math.max(0, ...beside.map((i) => blocks[i].storeys));
-      const px = view.cam.project([...m, roofOf(view, storeys)]);
+      const roof = Math.max(...beside.map((i) => topOfBlock(view.heights, blocks[i])));
+      const heightM = view.flat || !beside.length ? 0 : roof;
+      const px = view.cam.project([...m, heightM]);
       const seen = frontAt(blocks, px, view);
-      const shown = storeys > 0 && (seen === null || beside.some((i) => blocks[i] === seen)) && !hides(px, roofOf(view, storeys));
-      if (!shown || storeys !== level) {
+      const shown = beside.length > 0 && (seen === null || beside.some((i) => blocks[i] === seen)) && !hides(px, heightM);
+      if (!shown || roof !== level) {
         if (run.length > 1) lines.push(run);
         run = [];
       }
-      level = storeys;
+      level = roof;
       if (shown) run.push(px);
     }
     if (run.length > 1) lines.push(run);

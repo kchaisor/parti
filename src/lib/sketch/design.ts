@@ -31,7 +31,7 @@ export const canRedo = (d: Design) => (inkOf(d.sketch)?.undone.length ?? 0) > 0 
 
 function sameDesign(a: SketchState, b: SketchState): boolean {
   if (siteOf(a).others !== siteOf(b).others) return false;
-  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.entrances === b.entrances && a.uses === b.uses && a.steps === b.steps && a.roofs === b.roofs && a.openings === b.openings && a.layout === b.layout && a.buildingType === b.buildingType;
+  if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.stepped === b.stepped && a.entrances === b.entrances && a.uses === b.uses && a.steps === b.steps && a.roofs === b.roofs && a.openings === b.openings && a.layout === b.layout && a.buildingType === b.buildingType;
   return a.kind === b.kind;
 }
 

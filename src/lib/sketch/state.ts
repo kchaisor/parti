@@ -6,7 +6,7 @@ import { canPushPullEdge, dragVertexTarget, hingeEdge, moveVertex, pushPullEdge,
 import { addCut, blocksOf, isSplit, mapStoreys, maxStoreys, type NewCut, type Split } from './blocks';
 import { insideRing } from './clip';
 import { useAt, withUse, type UseRule } from './floors';
-import { tiersOf, validStep, type StepBack } from './stepBacks';
+import { tiersOf, validStep, type StepBack, type Tier } from './stepBacks';
 import { roofRuleAt, validPitch, withRoof, type RoofRule } from './roofs';
 import type { FloorUse } from './apartmentRules';
 import type { FittedForm } from './fitStandards';
@@ -75,6 +75,8 @@ export type SketchState =
       pull?: EdgePull;
       /** Set once the building is split into blocks. suggestions.storeys is then the tallest block. */
       split?: Split;
+      /** On a slope, each block's ground floor is set by the ground at its own walls. Left out, the building has one level. */
+      stepped?: true;
       selectedBlock?: string;
       /** Where people come in, on the ground. Left out, Parti picks. */
       entrances?: Position[];
@@ -144,6 +146,8 @@ export type SketchAction =
   | { type: 'addCuts'; cuts: NewCut[] }
   /** Replaces every cut with Parti's own. Heights and uses stay where they were. */
   | { type: 'autoSplit'; split: Split }
+  /** Lets each block find its own level on a slope, or puts them all on one. `split` cuts the building first. */
+  | { type: 'setStepped'; on: boolean; split?: Split }
   | { type: 'startOpening' }
   | { type: 'endOpening' }
   | { type: 'selectOpening'; index: number | null }
@@ -202,11 +206,12 @@ type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 export type Closed = Extract<SketchState, { kind: 'closed' }>;
 
 /** What gives a building its shape. */
-export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'roofs' | 'suggestions' | 'openings'>;
+export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'roofs' | 'suggestions' | 'openings' | 'stepped'>;
 
 export const splitOf = (s: Form): Split => s.split ?? { storeys: s.suggestions.storeys };
+const apartIf = (s: Form, tiers: Tier[]): Tier[] => (s.stepped ? tiers.map((t) => ({ ...t, apart: true })) : tiers);
 /** Every part of the building with its own outline and height. */
-export const tiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps, s.openings);
+export const tiersIn = (s: Form) => apartIf(s, tiersOf(s.ring, splitOf(s), s.steps, s.openings));
 /** The same with no courtyards or notches, for cuts, which run right across a block. */
 export const solidTiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps);
 /** What the courtyards and notches take from a building. */
@@ -527,6 +532,14 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const next = recut(state, action.split);
       return JSON.stringify(next.split) === JSON.stringify(state.split) ? state : next;
     }
+    case 'setStepped': {
+      if (!isEditable(state)) return state;
+      const { stepped, ...rest } = action.split ? recut(state, action.split) : state;
+      // One block has nothing to step from.
+      const on = action.on && isSplit(rest.split);
+      if (!!stepped === on && JSON.stringify(rest.split) === JSON.stringify(state.split)) return state;
+      return on ? { ...rest, stepped: true } : rest;
+    }
     case 'startOpening': {
       if (!isResting(state)) return state;
       const { selectedBlock: _block, ...rest } = withoutTools(withoutSelection(state));
@@ -561,7 +574,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'joinBlocks': {
       if (!isEditable(state) || !state.split) return state;
-      const { split: _split, selectedBlock: _block, uses, roofs, ...rest } = state;
+      const { split: _split, stepped: _stepped, selectedBlock: _block, uses, roofs, ...rest } = state;
       const whole = uses?.filter((u) => !u.block);
       const roof = roofs?.filter((r) => !r.block);
       return { ...rest, ...(whole?.length ? { uses: whole } : {}), ...(roof?.length ? { roofs: roof } : {}) };
