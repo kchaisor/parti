@@ -8,6 +8,7 @@ import { pointSegmentDistance } from './measure';
 import { groupsOf } from './network';
 import type { Metres } from './projection';
 import { coreRect, lineOf, type Core } from './rows';
+import { seamGaps } from './unfold';
 
 type Built = Extract<ApartmentPlan, { kind: 'ok' }>;
 
@@ -55,7 +56,7 @@ function makeSpot(g: GroundFloor, kind: Spot['kind'], corridor: number, way: 1 |
   const k = g.corridors[corridor];
   const dir = kind === 'end' ? pointOf(k.axis, way, 0) : pointOf(k.axis, 0, way);
   const door = kind === 'end' ? pointOf(k.axis, a, (k.c0 + k.c1) / 2) : pointOf(k.axis, a, lineOf(k, way) + way * depth);
-  return { kind, corridor, way, a, depth, door, out: dir, facingDeg: g.plate.facingDeg(dir) };
+  return { kind, corridor, way, a, depth, door, out: dir, facingDeg: g.plate.facingDeg(dir, door) };
 }
 
 /** Corridor ends that meet an outside wall. */
@@ -92,6 +93,8 @@ function sideRanges(g: GroundFloor): SideRange[] {
             return depth > 0 && (way > 0 ? c1 > line + EPS && c0 < line + depth : c0 < line - EPS && c1 > line - depth);
           })
           .map((c) => alongOf(k.axis, coreRect(c)))
+          .concat(seamGaps(g.plate.bends, k.axis, Math.min(lineOf(k, way), lineOf(k, way) + way * depth), Math.max(lineOf(k, way), lineOf(k, way) + way * depth)))
+          .filter(([, c1]) => c1 > a0)
           .sort((p, q) => p[0] - q[0]);
         const out: SideRange[] = [];
         let from = a0;
@@ -151,11 +154,10 @@ const distinct = (spots: Spot[]) => spots.filter((s, i) => !spots.slice(0, i).so
 export const facesStreet = (facingDeg: number, streetDeg: number | null) => streetDeg !== null && turnBetween(facingDeg, streetDeg) <= STREET_WITHIN_DEG;
 
 function describe(g: GroundFloor, s: Spot, streetDeg: number | null): Entrance {
-  const door = g.plate.toDrawn(s.door);
   return {
     kind: s.kind,
-    door: g.plate.toMap(door),
-    outside: g.plate.toMap([door[0] + s.out[0] * OUTSIDE_M, door[1] + s.out[1] * OUTSIDE_M]),
+    door: g.plate.outsideWall(s.door, s.out, 0),
+    outside: g.plate.outsideWall(s.door, s.out, OUTSIDE_M),
     facingDeg: s.facingDeg,
     name: `${compass(s.facingDeg)} ${s.kind}`,
     street: facesStreet(s.facingDeg, streetDeg),

@@ -187,7 +187,7 @@ Kelvin (26 Dec 2026): "can the blocks auto split to the most optimized sizes ins
 5. Apartments no longer run across a cut, whether Parti or the person made it, so every block holds whole apartments. Saved designs with cuts are laid out again this way, so their figures can change a little.
 6. Heights and uses stay where they were when Auto changes the cuts.
 7. How it works: `src/lib/sketch/autoSplit.ts` lays out plain rectangles with the same planner the apartments use and picks the best set of cuts. No AI, no network.
-8. Limits. Apartment buildings with near-square walls only. It sizes blocks at the tallest height, and does not run again by itself after a pull or a storey change. Each block is judged as if it had windows on all sides, but at equal heights the walls between blocks have none. Splitting can cost some apartment area: up to 3% of the floor on the shapes tried. Not tried on a real iPad.
+8. Limits. Apartment buildings only, with near-square walls or straight wings that meet at an angle. It sizes blocks at the tallest height, and does not run again by itself after a pull or a storey change. Each block is judged as if it had windows on all sides, but at equal heights the walls between blocks have none. Splitting can cost some apartment area: up to 3% of the floor on the shapes tried. Not tried on a real iPad.
 
 ### Several buildings on one lot (merged to main 26 Dec 2026, PR #24)
 Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buildings on one lot: copy, rotate and space them.
@@ -292,6 +292,16 @@ The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 4. Parti won't build a line that makes the building run into itself, or that bends back by more than 120 degrees, and says so.
 5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
 6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, but a wide building can have a courtyard cut into it, and a U or a C works. Not tried on a real iPad.
+
+### Plans on angled wings (merged to main 30 Dec 2026, PR #49)
+Kelvin (30 Dec 2026): "why can't i see any floor plans or block splits. i used the line tool to draw this", with a zigzag whose short middle wing turned about 66 degrees. Any wall more than 12 degrees off square used to stop the plans and Auto split for the whole building. Kelvin picked "Lay out plans on angled wings".
+1. Straight wings can meet at any angle up to about 120 degrees. Each wing gets homes, a corridor, stairs and lifts square to its own walls. The outline is never changed.
+2. The wall between homes at a bend runs from the inner corner to the outer corner. No home, stair or lobby crosses it. The corridor turns there.
+3. Auto split cuts along the bends as well as at square corners, and a cut drawn by hand near a bend lands on it.
+4. It works with raised blocks, Arrange, rotated cores, locked homes, moved walls, entrances, home widths, and walls or corners that have been pulled.
+5. How it works: `src/lib/sketch/bends.ts` finds the bends. `unfold.ts` swings the wings out straight, the usual planner lays out the straight building, and the result is folded back. Floor lost on the inside of a bend and gained on the outside is counted.
+6. When a corner is dragged and tilts a wall by less than 12 degrees, the wing is planned square and its outer walls then meet the tilted wall.
+7. Limits. Curved walls and walls that slant within a wing are still refused, and the side bar says so. Around stairs is not available on angled wings yet. A courtyard or notch must be square to the wing it is in. After a corner is dragged on a building that is also split, up to about 0.5% of a floor can go unaccounted for beside the bend, and the wall between homes there can sit up to about 1 m off the line between blocks. Roofs treat the building as before. Not tried on a real iPad.
 
 ### Courtyards and notches (merged to main 30 Dec 2026, PR #46, squash d927afd)
 Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build: cut openings into deep buildings to bring in light and air, for some floor area.
@@ -418,7 +428,7 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list that included "Save and compare o
 6. For anyone adding to what a building holds: `src/lib/sketch/savedBuilding.ts` won't compile until it has a check for the new field. This covers the fields of a building and of the lot (`others`, `slot`, `option`). Make new fields optional, so older saved designs still open; a test holds one from 26 Dec 2026 to prove it. A design that can't be read is reported and left alone, not deleted.
 7. Limits. Saved in one browser on one device: no account, no syncing, no file to share. Safari can delete a site's saved data after 7 days of use without a visit. Options belong to one lot, so two lots can't be compared. After Redraw on a lot with one building, the old one is kept until a new one is drawn.
 
-## Contoured 3D ground (draft PR)
+## Contoured 3D ground (merged to main 30 Dec 2026, PR #50)
 Kelvin (30 Dec 2026): "i think we can't have the ground plane as flat moving forward, buildings should conform to the contoured 3d surface. lets start building that with the smallest possible contours which i think are 1m contours".
 1. Once a lot is picked and the zoom has stopped, the ground takes its real shape, from Vicmap's finest contours (1 m in the places checked) and its spot heights, for about 600 m around the lot. Streets, lots, trees, shadows and the sketch drape over it. Closing the lot flattens the map again.
 2. Contours show across that ground, fainter away from the lot. "Show trees, easements and contours" turns them off.

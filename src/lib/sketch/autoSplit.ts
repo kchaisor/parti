@@ -8,6 +8,7 @@ import type { Layout } from './layout';
 import type { Suggestions } from './mass';
 import { localProjector, type Metres } from './projection';
 import { EFFORT } from './stairs';
+import { seamGaps, unfold } from './unfold';
 
 /** A shape this close to its bounding rectangle is laid out as one. A small notch is not worth a cut. */
 const NEARLY_RECTANGLE = 0.9;
@@ -22,6 +23,8 @@ const SIZES = { oneStair: { stepM: 0.5, maxM: 30, shallowMaxM: 40 }, twoStairs: 
 const MAX_SHAPES = 400;
 /** In square metres of homes on one floor. A block that can't stand alone is a last resort, and a cut has to earn its keep. */
 const COST = { misfit: 10_000, block: 5 };
+/** Homes already stop at a bend, so a cut there loses nothing and gives each wing its own block. Also in square metres. */
+const AT_BEND = 200;
 
 type Tree = null | { chord: Chord; left: Tree; right: Tree };
 interface Best {
@@ -59,6 +62,11 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
 
   /** A block that needs more stairs than its height calls for is a misfit, so there is no point finding out how many. */
   const effort = { ...EFFORT.draft, mostStairs: Math.max(1, stairs) };
+  const drawn = ccw(outline.map(local.project));
+  // Wings that meet at an angle are swung out straight, cut there, and the cuts put back.
+  const straight = unfold(drawn);
+  const bends = straight?.bends ?? [];
+
   const boxes = new Map<string, number>();
   /** How good a plain rectangle is as a block. */
   const boxScore = (length: number, depth: number): number => {
@@ -80,22 +88,29 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
     const { u, a0, length, depth } = frameOf(ring);
     if (depth > MAX_DEPTH_M) return { score: -COST.misfit, tree: null };
     const maxM = depth <= SHALLOW_M ? sizes.shallowMaxM : sizes.maxM;
-    const n = Math.max(1, Math.round(length / sizes.stepM));
-    const step = length / n;
+    const steps = Math.max(1, Math.round(length / sizes.stepM));
+    const step = length / steps;
+    const axis = Math.abs(u[0]) > Math.abs(u[1]) ? 0 : 1;
+    const across = ring.map((p) => p[1 - axis]);
+    const seams = bends.filter((b) => b.axis === axis).map((b) => b.at * Math.sign(u[axis]) - a0).filter((s) => s > MIN_BLOCK_M && s < length - MIN_BLOCK_M);
+    const shut = seamGaps(bends, axis, Math.min(...across), Math.max(...across)).map((g) => g.map((v) => v * Math.sign(u[axis]) - a0).sort((p, q) => p - q));
+    // Beside a bend the only place to cut is along its seam.
+    const spots = [...Array.from({ length: steps + 1 }, (_, i) => i * step).filter((s, i) => i === 0 || i === steps || !shut.some(([lo, hi]) => s > lo && s < hi)), ...seams].sort((p, q) => p - q);
+    const n = spots.length - 1;
     const best: { score: number; from: number }[] = [{ score: 0, from: 0 }];
     for (let j = 1; j <= n; j++) {
       best[j] = { score: -Infinity, from: 0 };
       for (let i = j - 1; i >= 0; i--) {
-        const size = (j - i) * step;
+        const size = spots[j] - spots[i];
         const whole = j - i === n;
         if (!whole && (size < MIN_BLOCK_M || size > maxM)) continue;
         // A run longer than its stairs can serve is a misfit, with no need to lay it out.
-        const score = best[i].score + (size > maxM ? -COST.misfit : boxScore(size, depth));
+        const score = best[i].score + (size > maxM ? -COST.misfit : boxScore(size, depth)) + (seams.includes(spots[j]) ? AT_BEND : 0);
         if (score > best[j].score) best[j] = { score, from: i };
       }
     }
     const cuts: number[] = [];
-    for (let j = best[n].from; j > 0; j = best[j].from) cuts.push(a0 + j * step);
+    for (let j = best[n].from; j > 0; j = best[j].from) cuts.push(a0 + spots[j]);
     // The furthest cut first, so each one leaves the rest of the run on its other side.
     const build = (rest: Metres[], [at, ...more]: number[]): Tree => {
       if (at === undefined) return null;
@@ -127,9 +142,10 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
     return best;
   };
 
-  const { score, tree } = solve(ccw(outline.map(local.project)));
+  const { score, tree } = solve(straight?.ring ?? drawn);
   if (!tree || score === -Infinity || countBlocks(tree) > MAX_BLOCKS) return null;
-  const toSplit = (t: Tree): Split => (t ? { cut: [local.unproject(t.chord.a), local.unproject(t.chord.b)], left: toSplit(t.left), right: toSplit(t.right) } : { storeys });
+  const onGround = (p: Metres) => local.unproject(straight?.fold(p) ?? p);
+  const toSplit = (t: Tree): Split => (t ? { cut: [onGround(t.chord.a), onGround(t.chord.b)], left: toSplit(t.left), right: toSplit(t.right) } : { storeys });
   return toSplit(tree);
 }
 
