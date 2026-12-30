@@ -344,7 +344,7 @@ Kelvin (30 Dec 2026): "it would be good if the cores can rotate, lets say i want
 5. The way round is kept as a compass direction, so it holds when the core is dragged or the building is moved or turned. It is saved with the building and can be undone.
 6. Limits. A core with its stair along the corridor is wider, so it can push a lobby beside it along. Every floor has the core the same way round. A core with its stair along the corridor goes back to the usual way if it is dragged where only that fits. Parti does not rotate cores by itself to suit a lobby. Not with homes around stairs. Not tried on a real iPad.
 
-### Stairs drawn as stairs (draft PR, not merged)
+### Stairs drawn as stairs (merged to main 30 Dec 2026, PR #51)
 Kelvin (30 Dec 2026), on a screenshot of a fire stair drawn as one long flight: "are these stairs?", then "yes please and make sure they make sense" to redrawing them the way a plan shows them.
 1. Every stair is two flights side by side with a half landing at the far end and a landing at the door. The door opens off the corridor, at the lift end when the stair has been turned to run along the corridor.
 2. The steps climb the real height of their floor, so a 4 m shop floor has more than a 3 m one. A 3 m floor has 16 risers of 187.5 mm and goings of 280 mm. Above about 4.5 m the stair goes round twice.
