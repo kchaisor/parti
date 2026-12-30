@@ -1,4 +1,5 @@
 import type { PolygonGeometry, Position } from '../geo';
+import type { DropUnder } from '../ground';
 import type { BuildingKind } from './buildingTypes';
 import { heightsOf, topOf } from './floors';
 import { parcelCentre, segmentDistance } from './measure';
@@ -14,6 +15,8 @@ export interface SetbackLot {
   /** null while the zone is loading or its lookup failed. */
   zones: string[] | null;
   edges: ParcelEdge[];
+  /** Left out, the ground is flat. */
+  dropUnder?: DropUnder;
 }
 
 /** Round-off only, so a wall already held at a setback is not found past it. */
@@ -35,7 +38,7 @@ export type SetbackGuard = (ring: Position[]) => string | null;
  * The setbacks that stop a pull on this building. Null where Parti has no figure to stop at.
  * A wall that starts out too close may stay there or move away, but not go closer.
  */
-export function setbackGuard(form: Form, kind: BuildingKind, parcel: PolygonGeometry, { zones, edges }: SetbackLot): SetbackGuard | null {
+export function setbackGuard(form: Form, kind: BuildingKind, parcel: PolygonGeometry, { zones, edges, dropUnder }: SetbackLot): SetbackGuard | null {
   const found = [...new Set(zones?.map(baseZone))];
   const streets = edges.filter((e) => e.street);
   // The same cases the setback checks leave alone.
@@ -56,7 +59,7 @@ export function setbackGuard(form: Form, kind: BuildingKind, parcel: PolygonGeom
       const m = t.ring.map(project);
       const walls = m.map((p, i): Wall => [p, m[(i + 1) % m.length]]);
       if (t.from === 1) onGround.push(...walls);
-      parts.set(`${t.path}/${t.from}`, { heightM: topOf(heights, t.storeys), walls, away: edges.map((e) => walls.map((w) => segmentDistance(w, [e.a, e.b]))) });
+      parts.set(`${t.path}/${t.from}`, { heightM: topOf(heights, t.storeys) + (dropUnder?.(ring, t.ring) ?? 0), walls, away: edges.map((e) => walls.map((w) => segmentDistance(w, [e.a, e.b]))) });
     }
     return { parts, onBoundaryM: edges.map((e) => (e.street ? 0 : lengthOnBoundary(onGround, e))) };
   };

@@ -5,7 +5,7 @@ import { riseShare } from './massRise';
 
 export const ROOF_LAYER = 'roofs';
 
-/** A point on the building, in metres above the ground. */
+/** A point on the building, in metres above the map's own zero, which is the ground in the middle of the lot. */
 export interface Point3 {
   at: Position;
   z: number;
@@ -15,12 +15,17 @@ export interface RoofFace {
   points: Point3[];
   colour: string;
   still?: boolean;
+  /** Part of a storey, not a roof. Lit more evenly, so the colours of the rooms still read in the shade. */
+  even?: boolean;
+  /** The level it rises from. Left out, 0. */
+  footM?: number;
 }
 export interface RoofLine {
   ends: [Point3, Point3];
   colour: string;
   widthPx: number;
   still?: boolean;
+  footM?: number;
 }
 export interface RoofDrawing {
   faces: RoofFace[];
@@ -32,6 +37,7 @@ const NEARER = 0.004;
 /** Light from the north-west and above: east, north, up. */
 const LIGHT = [-0.45, 0.35, 0.82];
 const DARKEST = 0.62;
+const EVEN_DARKEST = 0.84;
 
 const mercator = ([lng, lat]: Position): [number, number] => [(lng + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)];
 const EARTH_M = 2 * Math.PI * 6371008.8;
@@ -40,8 +46,8 @@ const metresToMercator = (lat: number) => 1 / (EARTH_M * Math.cos((lat * Math.PI
 type Vec = [number, number, number];
 const channels = (hex: string): Vec => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec;
 
-const FACE_FLOATS = 7;
-const LINE_FLOATS = 12;
+const FACE_FLOATS = 8;
+const LINE_FLOATS = 13;
 
 /** Everything as triangles, placed from one corner so the numbers stay small enough for the graphics card. */
 export function roofBuffers({ faces, lines }: RoofDrawing): { origin: [number, number]; faces: Float32Array<ArrayBuffer>; lines: Float32Array<ArrayBuffer> } | null {
@@ -53,17 +59,18 @@ export function roofBuffers({ faces, lines }: RoofDrawing): { origin: [number, n
     const [x, y] = mercator(at);
     return [x - origin[0], y - origin[1], z * perM];
   };
-  const faceData = faces.flatMap(({ points, colour, still }) => {
+  const faceData = faces.flatMap(({ points, colour, still, even, footM = 0 }) => {
     const placed = points.map(place);
     // Mercator runs south, so turn it back to get a normal that points up.
     const n = facingOf(placed.map(([x, y, z]) => [x / perM, -y / perM, z / perM]));
-    const light = DARKEST + (1 - DARKEST) * Math.max(0, n.reduce((sum, v, i) => sum + v * LIGHT[i], 0));
+    const darkest = even ? EVEN_DARKEST : DARKEST;
+    const light = darkest + (1 - darkest) * Math.max(0, n.reduce((sum, v, i) => sum + v * LIGHT[i], 0));
     const tint = channels(colour).map((c) => c * light);
-    return placed.slice(2).flatMap((p, i) => [placed[0], placed[i + 1], p].flatMap((v) => [...v, ...tint, still ? 1 : 0]));
+    return placed.slice(2).flatMap((p, i) => [placed[0], placed[i + 1], p].flatMap((v) => [...v, ...tint, still ? 1 : 0, footM * perM]));
   });
-  const lineData = lines.flatMap(({ ends, colour, widthPx, still }) => {
+  const lineData = lines.flatMap(({ ends, colour, widthPx, still, footM = 0 }) => {
     const [a, b] = ends.map(place);
-    const corner = (from: Vec, to: Vec, side: number) => [...from, ...to, ...channels(colour), widthPx, side, still ? 1 : 0];
+    const corner = (from: Vec, to: Vec, side: number) => [...from, ...to, ...channels(colour), widthPx, side, still ? 1 : 0, footM * perM];
     // The side is as seen from each end, so it swaps over.
     const [p, q, r, s] = [corner(a, b, 1), corner(a, b, -1), corner(b, a, -1), corner(b, a, 1)];
     return [p, q, r, q, s, r].flat();
@@ -74,22 +81,22 @@ export function roofBuffers({ faces, lines }: RoofDrawing): { origin: [number, n
 const LIFT = `
 uniform mat4 u_matrix;
 uniform float u_rise;
-vec4 place(vec3 p, float still) { return u_matrix * vec4(p.xy, p.z * mix(u_rise, 1.0, still), 1.0); }`;
+vec4 place(vec3 p, float still, float foot) { return u_matrix * vec4(p.xy, foot + (p.z - foot) * mix(u_rise, 1.0, still), 1.0); }`;
 const FACE_VERTEX = `#version 300 es
-in vec3 a_pos; in vec3 a_colour; in float a_still;
+in vec3 a_pos; in vec3 a_colour; in float a_still; in float a_foot;
 out vec3 v_colour;${LIFT}
-void main() { v_colour = a_colour; gl_Position = place(a_pos, a_still); }`;
+void main() { v_colour = a_colour; gl_Position = place(a_pos, a_still, a_foot); }`;
 const FACE_FRAGMENT = `#version 300 es
 precision mediump float;
 in vec3 v_colour; out vec4 colour;
 void main() { colour = vec4(v_colour, 1.0); }`;
 const LINE_VERTEX = `#version 300 es
-in vec3 a_pos; in vec3 a_other; in vec3 a_colour; in float a_width; in float a_side; in float a_still;
+in vec3 a_pos; in vec3 a_other; in vec3 a_colour; in float a_width; in float a_side; in float a_still; in float a_foot;
 uniform vec2 u_size; uniform float u_nearer;
 out vec3 v_colour; out float v_off; out float v_half;${LIFT}
 void main() {
-  vec4 here = place(a_pos, a_still);
-  vec4 there = place(a_other, a_still);
+  vec4 here = place(a_pos, a_still, a_foot);
+  vec4 there = place(a_other, a_still, a_foot);
   vec2 way = (there.xy / max(there.w, 1e-6) - here.xy / max(here.w, 1e-6)) * u_size;
   way = length(way) > 1e-4 ? normalize(way) : vec2(1.0, 0.0);
   float reach = a_width * 0.5 + 0.75;
@@ -168,8 +175,8 @@ function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterfac
     type: 'custom',
     renderingMode: '3d',
     onAdd(_map, gl) {
-      faces = meshOf(gl, programOf(gl, FACE_VERTEX, FACE_FRAGMENT), [['a_pos', 3], ['a_colour', 3], ['a_still', 1]], FACE_FLOATS);
-      lines = meshOf(gl, programOf(gl, LINE_VERTEX, LINE_FRAGMENT), [['a_pos', 3], ['a_other', 3], ['a_colour', 3], ['a_width', 1], ['a_side', 1], ['a_still', 1]], LINE_FLOATS);
+      faces = meshOf(gl, programOf(gl, FACE_VERTEX, FACE_FRAGMENT), [['a_pos', 3], ['a_colour', 3], ['a_still', 1], ['a_foot', 1]], FACE_FLOATS);
+      lines = meshOf(gl, programOf(gl, LINE_VERTEX, LINE_FRAGMENT), [['a_pos', 3], ['a_other', 3], ['a_colour', 3], ['a_width', 1], ['a_side', 1], ['a_still', 1], ['a_foot', 1]], LINE_FLOATS);
       const drawn = drawings.get(map);
       if (drawn) drawn.fresh = true;
     },

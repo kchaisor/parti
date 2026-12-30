@@ -104,7 +104,7 @@ export function SiteView({ site, parcel, edges, zones, buildings, notesOpen, sho
         <p className="muted" data-testid="site-note">
           {years.length > 0 && `Trees come from ${years.join(' and ')} aerial photos, so some have gone or grown. `}A large tree is at least {CANOPY_TREE.heightM} m high with a {CANOPY_TREE.canopyM} m canopy. “None mapped” is
           not proof: Vicmap has trees and fine contours for Melbourne and only some regional towns. Easements can be missing too, so check the title.
-          {steep && ` The slope looks to be over ${SLOPING_DEG} degrees, so the zone may allow 1 m more height. Confirm it with a survey.`} The building is still drawn on flat ground.
+          {steep && ` The slope looks to be over ${SLOPING_DEG} degrees, so the zone may allow 1 m more height. Confirm it with a survey.`}
         </p>
       )}
     </section>
