@@ -264,7 +264,7 @@ Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge 
 6. The same building gets the same plan in every browser. Walls are put on a 1 cm grid while planning. Before this, rounding far below a millimetre could move a plan between 75% and 80% net. Moving a wall a few centimetres can still change the layout, by a percent or two on the building tested.
 7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways, and suggesting a courtyard or notch.
 
-### Homes around stairs (draft PR, not merged)
+### Homes around stairs (merged to main 30 Dec 2026, PR #44, squash 99061ac)
 Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar demo, for cues, and picked "Both, layout first": this layout, then drawing a building from a centre line.
 1. "How homes are reached" in the side bar switches a building between "Off a corridor" (the default) and "Around stairs". It is saved with the building and can be undone.
 2. Around stairs, there is no corridor. Each fire stair and lift opens onto a small landing with 3 or 4 homes: one at each end running from front to back, and one or two across from the stair. Every block has its own stairs, so homes never cross a cut.
@@ -275,7 +275,7 @@ Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar 
 7. In tests on slim wings about two thirds of homes get air from two sides, against about 40% off a corridor, with more lifts and stairs. Net floor area was about the same or up to 6 points better. It gives fewer, bigger homes: a 14 m deep L of 5 storeys went from 80 to 59.
 8. Mix, smallest sizes, shops and offices, and Auto split all work with it. Not yet: Arrange, locked homes, townhouses, step-backs, angled or curved walls. Not tried on a real iPad.
 
-### Draw a line, get a building (not merged)
+### Draw a line, get a building (draft PR, not merged)
 The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 1. Line is a drawing mode beside Polyline, Freehand and 3D sketch. Tap or click along the middle of the building and it shows at full width as you go. The width starts at 14 m, can be 5 to 40 m, and can be changed at any time while drawing.
 2. Each leg snaps square to the leg before it, or to the nearest boundary. Hold Alt to draw at any angle.
