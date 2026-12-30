@@ -7,6 +7,8 @@ import { useSketch } from './useSketch';
 import { BuildingsView } from './BuildingsView';
 import { useMisses, useStandards } from './useStandards';
 import { SiteView } from './SiteView';
+import { GroundView } from './GroundView';
+import { useGround } from './useGround';
 import { setSiteData } from './map/siteLayers';
 import { parcelEdges, type ParcelEdge } from './lib/sketch/streetEdge';
 import { CodesNote } from './CodesNote';
@@ -39,18 +41,20 @@ export function App() {
     if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
   }, [mapRef, mapReady, geometry, site, siteShown]);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
-  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges, zones);
+  // Ahead of the sketch, so the ground is in place before anything is stood on it.
+  const { ground, state: groundState, retry: retryGround } = useGround(mapRef, mapReady, geometry, siteShown);
+  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges, zones, ground);
   const surroundings = useSurroundings(mapRef, mapReady, geometry);
   const [searched, setSearched] = useState<AddressHit | null>(null);
   const designs = useSavedDesigns(mapReady, selection, openLot, sketch.state, sketch.settled, sketch.dispatch, searched);
   const [comparing, setComparing] = useState(false);
   const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, sketch.apartments?.heads, sketch.others, geometry, lotsNear, tileStatus);
-  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.apartments?.heads, sketch.others, zones, geometry, edges);
+  const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.apartments?.heads, sketch.others, zones, geometry, edges, ground);
   const current = useMemo(
     () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),
     [sketch.state, sketch.footprint],
   );
-  const misses = useMisses(sketch.others, current, zones, geometry, edges);
+  const misses = useMisses(sketch.others, current, zones, geometry, edges, ground);
   const outlines = useMemo(() => [...(current ? [current.ring] : []), ...sketch.others.map((o) => o.building.ring)], [current, sketch.others]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
@@ -133,6 +137,7 @@ export function App() {
               onShown={setSiteShown}
               onRetry={retrySite}
             />
+            <GroundView state={groundState} parcel={selection.geometry} ring={sketch.state.kind === 'closed' ? sketch.state.ring : null} onRetry={retryGround} />
             {!notesCollapsed(sketch.state, notesOpen) && <CodesNote />}
             <SketchPanel
               state={sketch.state}
@@ -170,7 +175,7 @@ export function App() {
       {selection && comparing && (
         <CompareView
           designs={designs}
-          site={{ geometry: selection.geometry, edges, zones, streetDeg: sketch.streetDeg }}
+          site={{ geometry: selection.geometry, edges, zones, streetDeg: sketch.streetDeg, ground }}
           onClose={() => setComparing(false)}
         />
       )}

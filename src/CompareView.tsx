@@ -3,6 +3,7 @@ import { AxoView } from './AxoView';
 import { gfaOf } from './BuildingsView';
 import { Notice, cannotOpen, m2, storeysText } from './OptionsView';
 import type { PolygonGeometry, Position } from './lib/geo';
+import type { Ground } from './lib/ground';
 import { CORE_RISE_M, HOME_SIZES } from './lib/sketch/apartmentRules';
 import { apartmentStats } from './lib/sketch/apartmentStats';
 import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
@@ -27,6 +28,7 @@ export interface Site {
   edges: ParcelEdge[];
   zones: string[] | null;
   streetDeg: number | null;
+  ground: Ground | null;
 }
 
 const NO_NUMBER = '–';
@@ -69,8 +71,8 @@ function useAll(design: SavedDesign, { geometry, streetDeg }: Site): OtherOnSite
   return useOthers(lot, geometry, streetDeg);
 }
 
-function standardsText(all: OtherOnSite[], { zones, geometry, edges }: Site): string {
-  const lines = [...checkEach(all, null, zones, geometry, edges)].map(([index, result]) => [index, standardsSummary(result)] as const);
+function standardsText(all: OtherOnSite[], { zones, geometry, edges, ground }: Site): string {
+  const lines = [...checkEach(all, null, zones, geometry, edges, ground)].map(([index, result]) => [index, standardsSummary(result)] as const);
   if (!lines.length) return NO_NUMBER;
   if (lines.every(([, text]) => text === lines[0][1])) return lines[0][1];
   return lines.map(([index, text]) => `${buildingName(index)}: ${text}`).join(' ');
@@ -89,7 +91,7 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
   const { geometry, streetDeg } = site;
   const all = useAll(design, site);
   const axo = useMemo(() => axoOf(all.flatMap((o) => standing(o.building, o.blocks, o.tiers, o.floors, o.heads)), geometry, streetDeg), [all, geometry, streetDeg]);
-  const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges]);
+  const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges, site.ground]);
   const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
   const stats = planned.length ? apartmentStats(planned.flat()) : null;
   const tallestM = Math.max(...all.map((o) => reachM(o.tiers, heightsOf(o.building))));

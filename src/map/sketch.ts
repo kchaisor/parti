@@ -11,6 +11,7 @@ import { removeSnapPill, showSnapPill } from './snapPill';
 export const SKETCH_SOURCE = 'sketch';
 export const EDGE_LABEL_LAYER = 'sketch-edge-label';
 export const FILL_LAYER = 'sketch-fill';
+export const VERTEX_LAYER = 'sketch-vertex';
 const CLOSE_RADIUS_PX = 12;
 
 type Role = 'fill' | 'casing' | 'line' | 'live' | 'vertex' | 'edgelabel' | 'guide';
@@ -156,7 +157,7 @@ export function addSketchLayers(map: MapLibreMap): void {
     paint: { 'line-color': SKETCH_COLOURS.live, 'line-width': SKETCH_STYLE.liveWidth, 'line-dasharray': SKETCH_STYLE.liveDash },
   });
   add({
-    id: 'sketch-vertex',
+    id: VERTEX_LAYER,
     type: 'circle',
     source: SKETCH_SOURCE,
     filter: role('vertex'),

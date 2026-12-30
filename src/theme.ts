@@ -60,6 +60,9 @@ export const MASS_COLOURS = {
 
 export const ROOF_COLOUR = '#E4E6E3';
 
+/** The base between the ground floor and sloping ground. */
+export const BASE_COLOUR = '#9AA3AC';
+
 /** The block picked for a height change, one tint per storey tone. */
 export const MASS_SELECTED_COLOURS = { toneA: '#A9CBF2', toneB: '#8DB8EA' };
 
@@ -155,6 +158,9 @@ export const SITE_STYLE = {
   easementWidth: 2,
   easementDash: [3, 2],
   contourWidth: 1.25,
+  /** Contours further out, which show the shape of the ground without crowding it. */
+  farContourWidth: 0.75,
+  farContourOpacity: 0.45,
 };
 
 export const SHADOW_COLOURS = {

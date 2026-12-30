@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { planApartments } from '../lib/sketch/apartments';
 import { openEntrances } from '../lib/sketch/entrances';
 import { ringAt } from '../lib/sketch/testGeo';
-import { addMassLayers, apartmentCollection, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
+import { addMassLayers, apartmentCollection, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, standingOn, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
+import { facingOf } from '../lib/sketch/roofs';
+import { localProjector } from '../lib/sketch/projection';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
 import { MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
@@ -51,6 +53,26 @@ describe('massParts', () => {
     const { features } = massParts([{ rings: [square], storeys: 1 }, { rings: [square], storeys: 3, selected: true }], 3);
     expect(features.map((f) => f.properties.height)).toEqual([3, 3, 6, 9]);
     expect(features.map((f) => 'selected' in f.properties)).toEqual([false, true, true, true]);
+  });
+});
+
+describe('a building on shaped ground', () => {
+  const parts = [{ rings: [ringAt([[0, 0], [12, 0], [12, 8], [6, 8], [6, 14], [0, 14]])], storeys: 2 }];
+  const { faces } = standingOn(massParts(parts, 3).features, { parts, heights: 3, footing: { baseM: 1.5, lowM: 0.2 } });
+
+  it('stands every floor on one level, with a base that runs into the lowest ground', () => {
+    const zs = (still: boolean) => faces.filter((f) => !!f.still === still).flatMap((f) => f.points.map((p) => p.z));
+    expect([...new Set(zs(false))].sort((a, b) => a - b)).toEqual([1.5, 4.5, 7.5]);
+    expect([Math.min(...zs(true)), Math.max(...zs(true))]).toEqual([-0.8, 1.5]);
+  });
+
+  it('faces its walls out and its roofs up, so the light falls on the right side', () => {
+    const { project } = localProjector([...parts[0].rings[0]][0]);
+    const facing = (f: (typeof faces)[number]) => facingOf(f.points.map((p) => [...project(p.at), p.z]));
+    const south = faces.filter((f) => new Set(f.points.map((p) => p.z)).size > 1 && f.points.every((p) => Math.abs(project(p.at)[1]) < 0.01));
+    expect(south.length).toBe(3);
+    south.forEach((f) => expect(facing(f)[1]).toBeCloseTo(-1, 3));
+    faces.filter((f) => new Set(f.points.map((p) => p.z)).size === 1).forEach((f) => expect(facing(f)[2]).toBeCloseTo(1, 3));
   });
 });
 

@@ -13,6 +13,7 @@ export function readFormWhenIdle(map: MapLibreMap, strokes: InkPoint[][], site: 
   let timer = setTimeout(start, PAUSE_MS);
 
   function start() {
+    // Where the building will stand isn't known yet, so its lines are read as if drawn level with the middle of the lot.
     const view = mapCamera(map);
     if (!view) {
       onRead(null);

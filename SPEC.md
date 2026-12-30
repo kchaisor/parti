@@ -385,7 +385,7 @@ Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, 
 6. Trees are drawn at their mapped canopy size. The panel counts those on the lot and says when the building stands on one. A tree at least 5 m high with a 4 m canopy is "large": removing one can need a permit in the residential zones (Clause 52.37).
 7. Easement lines are dashed. The panel warns when the building sits over one.
 8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
-9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. The building still stands on flat ground, and heights are not measured from the slope. Easements are lines only, with no purpose or width.
+9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. Easements are lines only, with no purpose or width.
 10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
 
 ## Save and compare options (merged to main 26 Dec 2026, PR #22)
@@ -398,6 +398,18 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list that included "Save and compare o
 6. For anyone adding to what a building holds: `src/lib/sketch/savedBuilding.ts` won't compile until it has a check for the new field. This covers the fields of a building and of the lot (`others`, `slot`, `option`). Make new fields optional, so older saved designs still open; a test holds one from 26 Dec 2026 to prove it. A design that can't be read is reported and left alone, not deleted.
 7. Limits. Saved in one browser on one device: no account, no syncing, no file to share. Safari can delete a site's saved data after 7 days of use without a visit. Options belong to one lot, so two lots can't be compared. After Redraw on a lot with one building, the old one is kept until a new one is drawn.
 
+## Contoured 3D ground (draft PR)
+Kelvin (30 Dec 2026): "i think we can't have the ground plane as flat moving forward, buildings should conform to the contoured 3d surface. lets start building that with the smallest possible contours which i think are 1m contours".
+1. Once a lot is picked and the zoom has stopped, the ground takes its real shape, from Vicmap's finest contours (1 m in the places checked) and its spot heights, for about 600 m around the lot. Streets, lots, trees, shadows and the sketch drape over it. Closing the lot flattens the map again.
+2. Contours show across that ground, fainter away from the lot. "Show trees, easements and contours" turns them off.
+3. A building keeps level floors. Its ground floor sits halfway between the lowest and highest ground at its walls (a guess), so it digs in uphill, and a grey base fills the gap downhill. It finds its level again as it is drawn, dragged, moved or turned. Each building on a lot has its own level.
+4. The panel gives the ground on the lot and the ground floor in metres above sea level (Vicmap heights are AHD), and how far the ground falls along the walls.
+5. The height limit, the side and rear setbacks, Fit and the stops on a dragged wall count height from the lowest ground at each block's walls, not from the ground floor. This is on the safe side: the roof may not be highest right over the lowest ground.
+6. Surrounding buildings stand on the ground too, each at the ground under its middle.
+7. Where Vicmap has no fine contours, the ground stays flat and the panel says so. The next contours Vicmap has are 10 to 20 m apart, too coarse to stand a building on. If the download fails, the panel says so, the ground stays flat, and Retry tries again.
+8. How it works: `src/lib/ground.ts` stretches a smooth sheet between the contours on a 4 m grid. `src/map/groundLayer.ts` hands it to MapLibre as height tiles made in the browser, so there is no new host or package. MapLibre lifts each shape by the ground under its own middle, which would break a building's floors up room by room, so on shaped ground the floors are drawn by the roof layer (`standingOn` in `src/map/mass.ts`).
+9. Limits. Not a survey. Between contours the shape is an estimate, and retaining walls and cuts are smoothed. Sun and shadow still works shadows out as if the ground were level, and says so. A 3D sketch is read as if drawn level with the middle of the lot, then stood on its own ground. The ground floor can't be set by hand yet, and blocks of one building can't step down a slope. Compare still draws options on flat ground, but its standards count the slope. The mass figure "Height" is from the ground floor. While height tiles are still arriving, far ground can show a step for a moment. Tested in Chromium with software graphics only, not on a real iPad, so its speed there is unknown.
+
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.
 
@@ -406,7 +418,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 - Vicmap Address: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Address/FeatureServer/0
 - Vicmap Planning zones: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/3
 - Vicmap Planning overlays: https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/arcgis/rest/services/Vicmap_Planning/FeatureServer/2
-- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1. Queried on click only.
+- Site conditions, on the same service: Vicmap_Transport/FeatureServer/1 (roads), Vicmap_Property_Easements_and_Road_Casements/FeatureServer/0 (easements) and /1 (road reserves), Vicmap_Vegetation_Tree_Urban/FeatureServer/0, Vicmap_Elevation_METRO_1_to_5_metre/FeatureServer/1 (contours) and /0 (spot heights, for the 3D ground). Queried on click only.
 - Basemap: OpenFreeMap liberty style, https://tiles.openfreemap.org/styles/liberty (OpenStreetMap data), with the 3D building extrusions removed.
 - Basemap POI icons hidden (Kelvin, 1 Dec). Street and suburb names stay.
 - Building heights in the City of Melbourne: 2023 Building Footprints, https://data.melbourne.vic.gov.au/explore/dataset/2023-building-footprints (CC BY 4.0), kept in `public/heights`.
@@ -428,7 +440,7 @@ Kelvin (26 Dec 2026): "change it to a dark theme map, and then when I click on a
 5. What stands on the lot is left out to make way for the design. The tiles join buildings that touch, so a terrace running across the lot loses only the part on it.
 6. If part of the basemap fails to load, the card says buildings may be missing.
 7. How it works: `src/map/basemap.ts` gives each basemap layer one plain colour per theme, from `BASEMAP_COLOURS`, because MapLibre can only fade plain colours. Relief shading, patterns, road shields and one-way arrows are dropped, as they can't change colour. `src/lib/surroundings.ts` measures and picks the buildings.
-8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs, flat ground. A joined terrace is counted once and comes in whole. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.
+8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs. A joined terrace is counted once and comes in whole. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.
 
 ## Measured heights around a lot (merged to main 28 Dec 2026, PR #31, squash 83b174f)
 Kelvin (28 Dec 2026): "Build both", to a draft with free council height surveys, the suburbs staying grey.
@@ -437,5 +449,5 @@ Kelvin (28 Dec 2026): "Build both", to a draft with free council height surveys,
 3. The card says how many of the buildings shown were measured, and by whom. The pieces of one building count once.
 4. If the files fail to load, the card says so and OpenStreetMap's buildings are used.
 5. How it works: `pipeline/build_heights.py` makes `public/heights`, one small file per zoom-17 tile (about 240 m), from the survey that `pipeline/fetch_surveys.py` downloads. A tile listed in `index.json` replaces the basemap's buildings there. Picking a lot reads the files within 500 m, from Parti's own site, so there is no new host. `src/lib/heightTiles.ts` unpacks them.
-6. Limits. Buildings put up or pulled down since the survey can be wrong. Heights are above the lowest ground at each building, and the ground is drawn flat. At the council's edge a joined-up basemap shape can overlap a surveyed one. Files change only when the script is run again.
+6. Limits. Buildings put up or pulled down since the survey can be wrong. Heights are above the lowest ground at each building, and on sloping ground each neighbour stands at the ground under its middle. At the council's edge a joined-up basemap shape can overlap a surveyed one. Files change only when the script is run again.
 7. Not yet: the City of Yarra's 2015 survey, which would cover Fitzroy. data.gov.au, which holds it, is closed until 4 Jan 2027.

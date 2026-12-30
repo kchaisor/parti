@@ -7,6 +7,7 @@ import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, streetFacingDeg, type ParcelEdge, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import { lineOutline, placesPoints, ringsOf, slotOf, type SketchState } from './lib/sketch/state';
+import { dropUnder, footingOf, type Ground } from './lib/ground';
 import type { SetbackLot } from './lib/sketch/pullLimits';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
@@ -59,6 +60,7 @@ export function useSketch(
   geometry: PolygonGeometry | null,
   edges: ParcelEdge[],
   zones: string[] | null,
+  ground: Ground | null,
 ) {
   const [design, dispatch] = useReducer(designReducer, initialDesign);
   const state = design.sketch;
@@ -75,7 +77,7 @@ export function useSketch(
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
   const setbacksRef = useRef<SetbackLot>({ zones, edges });
-  setbacksRef.current = { zones, edges };
+  setbacksRef.current = { zones, edges, dropUnder: dropUnder(ground) };
   lockRef.current = locksParcelSelection(state);
 
   const blocks: BuiltBlock[] | null = useMemo(() => {
@@ -517,7 +519,7 @@ export function useSketch(
     syncOpenings(map, state);
     syncApartments(map, planned, top, roof);
     syncPlacing(map, state);
-  }, [mapRef, mapReady, state, live, geometry, homes, planned, top, roof]);
+  }, [mapRef, mapReady, state, live, geometry, homes, planned, top, roof, ground]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -597,16 +599,21 @@ export function useSketch(
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const partsOf = (all: BuiltTier[], selected?: string) => all.flatMap((b) => (b.footprint.kind === 'ok' ? [{ rings: b.footprint.rings, path: b.path, storeys: b.storeys, from: b.from, selected: b.path === selected, roof: b.roof }] : []));
-    const standing = others.map((o): MassBuilding => ({ parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
+    const footingAt = (ring: Position[]): MassBuilding['footing'] => {
+      if (!ground) return undefined;
+      const { floorM, lowM } = footingOf(ground, ring);
+      return { baseM: floorM - ground.datumM, lowM: lowM - ground.datumM };
+    };
+    const standing = others.map((o): MassBuilding => ({ footing: footingAt(o.building.ring), parts: partsOf(o.tiers), heights: heightsOf(o.building), homes: homesShown ? o.floors : null, heads: o.heads, still: true }));
     if (preview) {
-      setMassData(map, [{ parts: [preview], heights: preview.floorHeightM, bare: true }, ...standing], top, roof);
+      setMassData(map, [{ footing: form ? footingAt(form.ring) : undefined, parts: [preview], heights: preview.floorHeightM, bare: true }, ...standing], top, roof);
     } else if (state.kind === 'closed' && state.confirmed && footprint?.kind === 'ok') {
       const selected = state.split ? state.selectedBlock : undefined;
-      setMassData(map, [{ parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }, ...standing], top, roof);
+      setMassData(map, [{ footing: footingAt(state.ring), parts: partsOf(tiers ?? [], selected), heights: heightsOf(state), homes, heads, bare: state.splitting }, ...standing], top, roof);
     } else {
       setMassData(map, standing, top, roof);
     }
-  }, [mapRef, mapReady, state, footprint, tiers, preview, homes, heads, top, roof, others, homesShown]);
+  }, [mapRef, mapReady, state, footprint, tiers, preview, form, homes, heads, top, roof, others, homesShown, ground]);
 
   // Only a building that has just been drawn rises; undo, redo and edits show at full height straight away.
   const hasBuilding = state.kind === 'closed';

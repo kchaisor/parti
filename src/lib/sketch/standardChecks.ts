@@ -48,6 +48,8 @@ export interface CheckBlock {
   /** How far a sloped roof rises above the top floor, and how far the outside walls rise with it. */
   riseM?: number;
   wallM?: number;
+  /** How far the ground at its walls falls below the ground floor. Limits are measured from the ground. */
+  dropM?: number;
 }
 
 /** Another building on the same lot. */
@@ -87,20 +89,22 @@ export function parcelAreaM2(parcel: PolygonGeometry): number {
   return polygons.reduce((sum, [outer, ...holes]) => sum + polygonAreaM2(outer as Position[]) - holes.reduce((h, r) => h + polygonAreaM2(r as Position[]), 0), 0);
 }
 
-const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys);
+const heightOf = (b: CheckBlock) => topOf(b.heights, b.storeys) + (b.dropM ?? 0);
 
 function heightCheck(blocks: CheckBlock[], limit: HeightLimit, coreTopM = 0): StandardCheck {
   const h = Math.max(...blocks.map((b) => heightOf(b) + (b.riseM ?? 0)));
   const n = Math.max(...blocks.map((b) => b.storeys));
   const topM = limit.maxM ?? limit.m;
+  const drop = Math.max(...blocks.map((b) => b.dropM ?? 0));
   const topStoreys = limit.maxStoreys ?? limit.storeys;
   const cap = (m: number, s: number | null) => (s === null ? m1(m) : `${m1(m)} and ${s} storeys`);
-  const now = `${m1(h)}, ${n} ${n === 1 ? 'storey' : 'storeys'}`;
+  const now = `${m1(h)}${drop >= EPS_M ? ' above the lowest ground' : ''}, ${n} ${n === 1 ? 'storey' : 'storeys'}`;
   const base = { id: 'height' as const, label: 'Height', sourceUrl: clauseUrl(limit.clause) };
   // Building height runs to "the roof or parapet at any point" (Clause 73.01), and nothing there leaves out stairs and lifts.
-  const cores = h <= limit.m + EPS_M && coreTopM > limit.m + EPS_M;
+  const coresM = coreTopM && coreTopM + drop;
+  const cores = h <= limit.m + EPS_M && coresM > limit.m + EPS_M;
   if (cores && (limit.storeys === null || n <= limit.storeys))
-    return { ...base, status: 'check', detail: `${now} to the main roof. Stairs and lifts rise to about ${m1(coreTopM)}, over the ${m1(limit.m)} limit. Ask the council whether they count.` };
+    return { ...base, status: 'check', detail: `${now} to the main roof. Stairs and lifts rise to about ${m1(coresM)}, over the ${m1(limit.m)} limit. Ask the council whether they count.` };
   if (h <= limit.m + EPS_M && (limit.storeys === null || n <= limit.storeys)) return { ...base, status: 'meets', detail: `${now}. The limit is ${cap(limit.m, limit.storeys)}.` };
   if (topStoreys !== null && n > topStoreys) return { ...base, status: 'over', detail: `${now}. The limit is ${cap(topM, topStoreys)}.` };
   if (limit.advisory) return { ...base, status: 'check', detail: `${now}. The zone says it should be no more than ${m1(limit.m)}.` };
