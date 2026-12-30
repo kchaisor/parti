@@ -344,6 +344,17 @@ Kelvin (30 Dec 2026): "it would be good if the cores can rotate, lets say i want
 5. The way round is kept as a compass direction, so it holds when the core is dragged or the building is moved or turned. It is saved with the building and can be undone.
 6. Limits. A core with its stair along the corridor is wider, so it can push a lobby beside it along. Every floor has the core the same way round. A core with its stair along the corridor goes back to the usual way if it is dragged where only that fits. Parti does not rotate cores by itself to suit a lobby. Not with homes around stairs. Not tried on a real iPad.
 
+### Stairs drawn as stairs (merged to main 30 Dec 2026, PR #51)
+Kelvin (30 Dec 2026), on a screenshot of a fire stair drawn as one long flight: "are these stairs?", then "yes please and make sure they make sense" to redrawing them the way a plan shows them.
+1. Every stair is two flights side by side with a half landing at the far end and a landing at the door. The door opens off the corridor, at the lift end when the stair has been turned to run along the corridor.
+2. The steps climb the real height of their floor, so a 4 m shop floor has more than a 3 m one. A 3 m floor has 16 risers of 187.5 mm and goings of 280 mm. Above about 4.5 m the stair goes round twice.
+3. Limits used, from NCC 2022 Volume One, D3D14: risers 115 to 190 mm, goings at least 250 mm, twice the riser plus the going 550 to 700 mm, 2 to 18 risers in a flight. They were read from search excerpts because the NCC site is blocked here, and the 1 m clear width was not confirmed: check them before relying on them.
+4. UP and DN arrows start at the landing on the floor being shown. The ground floor shows only the way up, cut off by a break line. The top floor still goes up, to the door onto the roof. A stair that stops under higher floors shows only the way down.
+5. Floor behind a stair that is too shallow for a room is named Services.
+6. Guesses: 0.2 m walls, 1.1 m flights with 0.2 m between them, landings at least 1.1 m deep, a 0.9 m door. The size of the stair core has not changed, so no layout moves.
+7. Limits. In small or tilted views only every second, third or fourth tread is drawn, then the words, arrows and treads are left out, so count steps from close up. The way out at the bottom, handrails and refuge space are not drawn. A floor too low for proper steps shows only the walls and door. Not tried on a real iPad.
+8. How it works: `stairSteps.ts` works out the steps and the drawing, `corePlan` in `rows.ts` says which end the door is.
+
 ### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
 Third item of the same "Do all 6" list.
 1. While arranging, tap an apartment to pick it. Lock holds it as it is when anything else changes. Merge joins it with the one next door. The handles on its shared walls resize it and its neighbour.
