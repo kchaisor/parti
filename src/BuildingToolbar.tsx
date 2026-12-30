@@ -7,6 +7,7 @@ import { USUAL_OPENING_M, openingName } from './lib/sketch/openings';
 import { blockName, storeyRange } from './lib/sketch/panelCopy';
 import { besideHome, locked, merged, unlocked } from './lib/sketch/places';
 import type { Apartments } from './useApartments';
+import { NO_ROOM_TO_TURN } from './LayoutControls';
 import { homeSize } from './lib/sketch/apartmentRules';
 import { othersOf, type SketchState } from './lib/sketch/state';
 import type { PolygonGeometry } from './lib/geo';
@@ -159,7 +160,7 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
             </>
           ) : building.arranging && canArrange ? (
             <>
-              {apartments?.pickedHome ? <HomeTools apartments={apartments} dispatch={dispatch} /> : <span className="tool-note">Drag a stair, lift or corridor. Tap an apartment to change it.</span>}
+              {apartments?.pickedHome ? <HomeTools apartments={apartments} dispatch={dispatch} /> : <span className="tool-note" role="status">{apartments?.stuckCore != null ? NO_ROOM_TO_TURN : 'Drag a stair, lift or corridor. Tap a stair or lift to rotate it, or an apartment to change it.'}</span>}
               <button type="button" data-testid="arrange-done" onClick={() => dispatch({ type: 'endArrange' })}>
                 Done
               </button>

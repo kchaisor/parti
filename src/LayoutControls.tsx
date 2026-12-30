@@ -6,6 +6,7 @@ import { MAX_MIN_HOME_M2, MIN_HOME_M2, targetsOf, validMinM2, validShare, type L
 import { loadedOn, sideOf, withStair, withoutCore, type Side } from './lib/sketch/places';
 import type { Apartments } from './useApartments';
 
+export const NO_ROOM_TO_TURN = 'No room to rotate it here.';
 type Places = Pick<Layout, 'cores' | 'corridors' | 'kept'>;
 
 /** A number that may be left empty. */
@@ -57,7 +58,7 @@ export function AccessChoice({ layout, dispatch }: { layout: Layout | undefined;
 }
 
 /** The side bar's controls for corridors, stairs, the mix and the smallest sizes. */
-export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & { homes: number; dispatch: Dispatcher }) {
+export function LayoutControls({ plan, layout, homes, turnCore, stuckCore, dispatch }: Apartments & { homes: number; dispatch: Dispatcher }) {
   if (plan.kind !== 'ok') return null;
   const place = (places: Places | null) => places && dispatch({ type: 'setPlaces', places });
   const count = (kind: HomeKind) => plan.floors.reduce((sum, f) => sum + (f.to - f.from + 1) * f.homes.filter((h) => h.kind === kind).length, 0);
@@ -95,7 +96,13 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
             const without = withoutCore(plan, layout, i);
             return (
               <li key={i}>
-                <span>{c.lift ? 'Lifts and fire stair' : 'Fire stair'}</span>
+                <span>
+                  {c.lift ? 'Lifts and fire stair' : 'Fire stair'}
+                  {stuckCore === i && <em role="status">. {NO_ROOM_TO_TURN}</em>}
+                </span>
+                <button type="button" data-testid="core-turn" aria-label={`Rotate ${c.lift ? 'lifts and fire stair' : 'fire stair'} ${i + 1}`} onClick={() => place(turnCore(i))}>
+                  Rotate
+                </button>
                 {without && (
                   <button type="button" data-testid="core-remove" onClick={() => place(without)}>
                     Remove
@@ -127,7 +134,7 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
             {plan.dropped} locked {plan.dropped === 1 ? 'apartment no longer fits' : 'apartments no longer fit'}, so Parti laid that part out again.
           </p>
         )}
-        <p className="muted">Tap Arrange beside the building to drag them, or to lock, merge and resize single apartments.</p>
+        <p className="muted">Tap Arrange beside the building to drag them, tap a stair or lift to rotate it, or lock, merge and resize single apartments.</p>
       </div>}
       <div className="layout" data-testid="mix-targets">
         <strong>Apartment mix and sizes</strong>

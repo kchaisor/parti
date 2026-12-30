@@ -3,7 +3,7 @@ import { HOME_SIZES, PROGRAMS, type HomeKind } from './apartmentRules';
 import type { Split } from './blocks';
 import { findBuildingType } from './buildingTypes';
 import type { UseRule } from './floors';
-import type { CorePin, Layout } from './layout';
+import type { CorePin, CoreTurn, Layout } from './layout';
 import { validFloorHeight, validStoreys, type Suggestions } from './mass';
 import type { Opening } from './openings';
 import { ROOF_FORMS, validPitch, type RoofRule } from './roofs';
@@ -56,7 +56,7 @@ const BUILDING: Checks<Building> = {
   layout: optional(
     matches<Layout>({
       access: optional(oneOf('stairs')),
-      cores: optional(listOf(matches<CorePin>({ at: isPosition, lift: isBoolean, to: optional(isWhole(1)) }))),
+      cores: optional(listOf(matches<CorePin>({ at: isPosition, lift: isBoolean, to: optional(isWhole(1)), turn: optional(matches<CoreTurn>({ liftDeg: (v) => Number.isFinite(v), along: optional(isBoolean) })) }))),
       corridors: optional(isLine(1)),
       kept: optional(listOf(isLine(2, 2))),
       mix: optional(perHome((v) => Number.isFinite(v) && (v as number) >= 0)),

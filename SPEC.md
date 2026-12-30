@@ -293,7 +293,7 @@ The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
 6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, but a wide building can have a courtyard cut into it, and a U or a C works. Not tried on a real iPad.
 
-### Courtyards and notches (draft PR, not merged)
+### Courtyards and notches (merged to main 30 Dec 2026, PR #46, squash d927afd)
 Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build: cut openings into deep buildings to bring in light and air, for some floor area.
 1. Courtyard, beside the building, starts it. Drag a box on the roof, or tap for 9 x 9 m. Inside the building it is a courtyard. Within 2 m of a wall it runs out through that wall and is a notch.
 2. Drag an opening to move it, or type its size in the side bar under Courtyards and notches. Remove is in both places. Every step can be undone. Up to 12 openings a building, each side 3 m or more.
@@ -327,6 +327,15 @@ Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving th
 3. Once a stair is moved, added or removed, all of them stay where they are. Parti never adds one by itself after that. It says when a front door is too far from a stair. The last lift can't be removed.
 4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
 5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
+
+### Rotating stairs and lifts (draft PR, not merged)
+Kelvin (30 Dec 2026): "it would be good if the cores can rotate, lets say i want the lift to be on the left side where the entry lobby is".
+1. In Arrange, tap the handle of a stair or lift core to rotate it. Rotate in the side bar does the same. Dragging still moves it.
+2. A core with lifts has four ways round: the lifts at either end, and the stair running away from the corridor or along it. The first tap puts the lifts at the other end. A fire stair on its own has two.
+3. Doors always stay on the corridor, so a core never turns its back on it. Homes and shops rearrange round the new shape. Other cores, locked homes and the number of lifts stay as they are.
+4. A way round that does not fit is skipped. When none fits, Parti says there is no room to rotate it there.
+5. The way round is kept as a compass direction, so it holds when the core is dragged or the building is moved or turned. It is saved with the building and can be undone.
+6. Limits. A core with its stair along the corridor is wider, so it can push a lobby beside it along. Every floor has the core the same way round. A core with its stair along the corridor goes back to the usual way if it is dragged where only that fits. Parti does not rotate cores by itself to suit a lobby. Not with homes around stairs. Not tried on a real iPad.
 
 ### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
 Third item of the same "Do all 6" list.
