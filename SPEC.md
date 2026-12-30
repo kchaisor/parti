@@ -304,6 +304,13 @@ Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build:
 7. Limits. Openings are rectangles, square to the building's longest wall, and the same on every floor. Setbacks are measured to the full outline, so a notch does not count as extra setback. Auto split picks its cuts without looking at openings. "Around stairs" needs slim wings on every side of an opening. Suggest one took about 16 seconds in a test browser. On a phone the Courtyard button can sit behind the map credit: Draw one in the side bar does the same. Not tried on a real iPad.
 8. How it works: `openings.ts` cuts the floors, `suggestOpenings.ts` and `openingWorker.ts` look for places, `openingOverlay.ts` draws the outlines.
 
+### Widths on the plans (draft PR, not merged)
+Kelvin (30 Dec 2026): "i'd also like the floor plans to show width dimensions, make sure graphically they are not too imposing", on a screenshot of the plan drawn on a building.
+1. Every home, shop, office and townhouse shows its width in metres, written small and grey along the inside of its outside wall. No dimension lines: the walls between homes mark the ends.
+2. The width is read along the wing, on the longest straight piece of outside wall, to the middle of the walls between homes. At a corner it is the width along the home's own corridor. A home with only an end wall outside is measured on that.
+3. Names come first. A name moves up to 10 px off the wall to let the width in, and never out of its home. If there is still no room the width is left out until you zoom in. It never shows without the name.
+4. Only widths, not depths. They are not in the side bar.
+
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
 1. Parti starts with one entrance per separate corridor system, on the side that looks like the street (the boundary with no neighbouring parcel) and near a lift.
