@@ -19,7 +19,9 @@ import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from
 import { addDrawingLayers } from './map/drawingLayers';
 import { readFormWhenIdle } from './map/formReading';
 import { holdView, removeInk, syncInk } from './map/inkOverlay';
-import { cutsBetween, pickBlock, pickBuilding, planPoint, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
+import { cutLines, openingSpot, pickOpening, removeOpenings, roofSpot, syncOpenings } from './map/openingOverlay';
+import { drawnOpening, movedOpening, usualOpening, type Opening } from './lib/sketch/openings';
+import { cutsBetween, fromRoof, pickBlock, pickBuilding, planPoint, removeBlockOverlay, showCutPreview, syncBlockCuts } from './map/blockOverlay';
 import { removeApartments, syncApartments, type PlannedBuilding } from './map/apartmentOverlay';
 import { attachMassView, setMassData, type MassBuilding } from './map/mass';
 import { finishRise, startRise } from './map/massRise';
@@ -28,7 +30,7 @@ import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdg
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
 import { useApartments } from './useApartments';
-import { builtBlocks, builtTiers, hideCores, useOthers, type BuiltBlock, type BuiltTier } from './useOthers';
+import { builtBlocks, builtFootprint, builtTiers, hideCores, useOthers, type BuiltBlock, type BuiltTier } from './useOthers';
 import { useAutoSplit } from './useAutoSplit';
 import { usePenOnly } from './usePenOnly';
 import { removeSnapPill } from './map/snapPill';
@@ -45,7 +47,7 @@ type Px = { x: number; y: number };
 
 /** Freehand strokes and pulls own the mouse drag, so the map's own drag pan is off for them. */
 const drawsForm = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'form';
-const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && (!!s.pull || !!s.splitting || !!s.drag));
+const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && (!!s.pull || !!s.splitting || !!s.opening || !!s.drag));
 
 const NO_HEADS: Tier[] = [];
 
@@ -245,6 +247,41 @@ export function useSketch(
         cancel: () => {},
       };
     };
+    const opening = () => stateRef.current.kind === 'closed' && !!stateRef.current.opening;
+    /** Draws a courtyard or notch on the roof, or drags one that is there. A tap picks one, or cuts one of the usual size. */
+    const openingStroke = (at: Px): DirectGesture | null => {
+      const s = stateRef.current;
+      if (s.kind !== 'closed') return null;
+      map.stop();
+      const lines = cutLines(s.split);
+      const picked = pickOpening(map, s, at);
+      const from = picked === null ? roofSpot(map, s, at) : openingSpot(map, s, s.openings![picked], at);
+      if (!from) return null;
+      let made: Opening | null = null;
+      let moved = false;
+      const show = (o: Opening | null) => syncOpenings(map, stateRef.current, o, o ? picked : null);
+      return {
+        move: (points) => {
+          const p = points[points.length - 1];
+          if (!p || (!moved && Math.hypot(p.x - at.x, p.y - at.y) < MIN_CUT_PX)) return;
+          moved = true;
+          const to = fromRoof(map, s, p, from.heightM);
+          made = to && (picked === null ? drawnOpening(s.ring, from.at, to, lines) : movedOpening(s.ring, s.openings![picked], from.at, to, lines));
+          show(made);
+        },
+        end: () => {
+          show(null);
+          if (picked !== null) {
+            if (made) act({ type: 'changeOpening', index: picked, opening: made });
+            act({ type: 'selectOpening', index: picked });
+            return;
+          }
+          const drawn = moved ? made : usualOpening(s.ring, from.at, lines);
+          if (drawn) act({ type: 'addOpening', opening: drawn });
+        },
+        cancel: () => show(null),
+      };
+    };
     const splitting = () => stateRef.current.kind === 'closed' && !!stateRef.current.splitting;
 
     let mouseGesture: DirectGesture | null = null;
@@ -273,7 +310,7 @@ export function useSketch(
       const pointer = touch.lastPointer();
       const built = stateRef.current;
       if (built.kind === 'closed') {
-        if (!built.splitting && !built.placing && !pressUsed && (built.arranging || !pull.hits(e.point, pointer !== 'mouse'))) pickAt(e.point);
+        if (!built.splitting && !built.opening && !built.placing && !pressUsed && (built.arranging || !pull.hits(e.point, pointer !== 'mouse'))) pickAt(e.point);
         return;
       }
       // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
@@ -291,9 +328,13 @@ export function useSketch(
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent) || touch.lastPointer() !== 'mouse') return;
       const s = stateRef.current;
-      pressUsed = splitting() || (s.kind === 'closed' && pull.hits(e.point, false));
+      pressUsed = splitting() || opening() || (s.kind === 'closed' && pull.hits(e.point, false));
       if (splitting()) {
         mouseGesture = cutStroke(e.point);
+        return;
+      }
+      if (opening()) {
+        mouseGesture = openingStroke(e.point);
         return;
       }
       if (placing()) {
@@ -347,10 +388,10 @@ export function useSketch(
         return;
       }
       if (e.key === 'Escape') {
-        if (mouseGesture && placing()) {
+        if (mouseGesture && (placing() || opening())) {
           mouseGesture.cancel();
           mouseGesture = null;
-        } else act({ type: splitting() ? 'endSplit' : placing() ? 'endPlacing' : arranging() ? 'endArrange' : 'cancel' });
+        } else act({ type: splitting() ? 'endSplit' : opening() ? 'endOpening' : placing() ? 'endPlacing' : arranging() ? 'endArrange' : 'cancel' });
       }
       if (e.key === 'Enter' && stateRef.current.kind === 'drawing' && placesPoints(stateRef.current.mode) && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') act({ type: 'finish' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
@@ -414,6 +455,7 @@ export function useSketch(
       const s = stateRef.current;
       pressUsed = false;
       if (splitting()) return cutStroke(at);
+      if (opening()) return openingStroke(at);
       if (placing()) return placeStroke(at);
       if (!isSketching(s)) return pull.begin(at) ?? (kind === 'pen' ? buildingTap(at) : null);
       if (drawsForm(s)) return formStroke(at);
@@ -465,13 +507,14 @@ export function useSketch(
     else map.dragPan.enable();
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
-    map.getCanvas().style.cursor = sketching || (state.kind === 'closed' && state.splitting) ? 'crosshair' : '';
+    map.getCanvas().style.cursor = sketching || (state.kind === 'closed' && (state.splitting || state.opening)) ? 'crosshair' : '';
     pullRef.current?.sync();
     const placing = state.kind === 'drawing' && placesPoints(state.mode);
     if (!placing) setCursor(null);
     liveRef.current = placing ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
     syncBlockCuts(map, state, !!homes);
+    syncOpenings(map, state);
     syncApartments(map, planned, top, roof);
     syncPlacing(map, state);
   }, [mapRef, mapReady, state, live, geometry, homes, planned, top, roof]);
@@ -482,6 +525,7 @@ export function useSketch(
     const relabel = () => {
       setSketchData(map, stateRef.current, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
       syncBlockCuts(map, stateRef.current, !!homesRef.current);
+      syncOpenings(map, stateRef.current);
       syncApartments(map, plannedRef.current, topRef.current, roofRef.current);
       syncPlacing(map, stateRef.current);
     };
@@ -498,6 +542,7 @@ export function useSketch(
       removeSnapPill(map);
       removeEdgeOverlay(map);
       removeBlockOverlay(map);
+      removeOpenings(map);
       removeApartments(map);
       removePlacing(map);
     };
@@ -517,7 +562,7 @@ export function useSketch(
   }, [state, cursor, geometry, frame]);
 
   const footprint: Footprint | null = useMemo(
-    () => (state.kind === 'closed' ? footprintOf(state.ring, geometry, state.suggestions.trim) : null),
+    () => (state.kind === 'closed' ? builtFootprint(state, geometry) : null),
     [state, geometry],
   );
 

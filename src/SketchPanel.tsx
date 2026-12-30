@@ -17,6 +17,7 @@ import type { Measure } from './lib/sketch/measure';
 import type { StandardsReport } from './useStandards';
 import { ApartmentsView } from './ApartmentsView';
 import type { Apartments } from './useApartments';
+import { OpeningsView } from './OpeningsView';
 import { RoofView } from './RoofView';
 import { StandardsView } from './StandardsView';
 import { MEASURE_BASIS_COPY, blockName, dimsView, notesCollapsed, outsideMessage, snapNote } from './lib/sketch/panelCopy';
@@ -175,6 +176,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
       {state.kind === 'closed' && (
         <>
           <FloorsView key={slotOf(state)} state={state} blocks={blocks} tiers={tiers} streetDeg={streetDeg} apartments={apartments} dispatch={dispatch} />
+          <OpeningsView key={`openings-${slotOf(state)}`} state={state} streetDeg={streetDeg} canSuggest={type?.kind === 'apartments' && !state.suggestions.trim} dispatch={dispatch} />
           <RoofView state={state} blocks={blocks} tiers={tiers} onChoose={() => apartments?.setFloor(Infinity)} dispatch={dispatch} />
           {apartments && <ApartmentsView {...apartments} dispatch={dispatch} />}
           <div className="outline-head">

@@ -9,6 +9,7 @@ import { openEntrances, type Entrance } from './lib/sketch/entrances';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import type { SketchState } from './lib/sketch/state';
 import { heightsOf } from './lib/sketch/floors';
+import { cutoutsOf } from './lib/sketch/openings';
 import { coreHeads } from './lib/sketch/coreHeads';
 import type { Tier } from './lib/sketch/stepBacks';
 import type { BuiltTier } from './useOthers';
@@ -68,11 +69,12 @@ export function useApartments(state: SketchState, tiers: BuiltTier[] | null, str
   const trimmed = !!tiers?.some((b) => b.footprint.kind !== 'ok' || b.footprint.trimmed);
   const split = building?.split;
   const steps = building?.steps;
+  const openings = building?.openings;
   const layout = (building && draft) ?? building?.layout;
   const plan = useMemo((): ApartmentPlan | null => {
     if (!ring || !tiers || heights === null) return null;
-    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights, layout);
-  }, [ring, split, steps, floors, trimmed, layout]);
+    return trimmed ? { kind: 'none', reason: TRIMMED } : planApartments(ring, tiers, heights, layout, undefined, cutoutsOf(ring, openings));
+  }, [ring, openings, split, steps, floors, trimmed, layout]);
   const chosen = building?.entrances;
   const uses = building?.uses;
   const opened = useMemo(() => {

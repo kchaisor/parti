@@ -2,6 +2,7 @@ import type { Position } from '../geo';
 import type { Block } from './blocks';
 import { insideRing, signedAreaM } from './clip';
 import { pointSegmentDistance } from './measure';
+import { wallsIn } from './openings';
 import { localProjector, type Metres } from './projection';
 
 /** Walls may lean this far off square and still be laid out. */
@@ -69,13 +70,13 @@ function wallRuns(ring: Metres[]): Run[] | null {
   return runs.length >= 4 ? runs : null;
 }
 
-/** `blocks` can be tiers. null when walls are curved or clearly angled. */
 /** Walls sit on a 1 cm grid while planning, so rounding in one browser or another can't change the plan. */
 const SNAP_M = 0.01;
 const snapped = (v: number) => Math.round(v / SNAP_M) * SNAP_M;
 const lengthOf = ([a, b]: [Metres, Metres]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | null {
+/** `blocks` can be tiers. `cutouts` are courtyards and notches. null when walls are curved or clearly angled. */
+export function floorPlate(outline: Position[], blocks: Block[], cutouts: Position[][] = []): FloorPlate | null {
   const local = localProjector(outline[0]);
   const flatRing = outline.map(local.project);
   const [la, lb] = edgesOf(flatRing).reduce((best, e) => (lengthOf(e) > lengthOf(best) + SNAP_M ? e : best));
@@ -98,7 +99,8 @@ export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | n
   const lines = (flat: boolean) => runs.filter((r) => r.flat === flat).map((r) => snapped(r.at));
   const [xs, ys] = [lines(false), lines(true)];
   const rings = blocks.map((b) => b.ring.map((p) => spin(local.project(p))));
-  for (const e of rings.flatMap(edgesOf)) {
+  const open = cutouts.map((c) => c.map((p) => spin(local.project(p))));
+  for (const e of rings.flatMap(wallsIn)) {
     const middle: Metres = [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2];
     if (edgesOf(ring).some((w) => pointSegmentDistance(middle, w) < ON_WALL_M)) continue;
     if (!isSquare(e)) return null;
@@ -114,7 +116,7 @@ export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | n
   const at = (v: number, list: number[]) => list.reduce((best, k) => (Math.abs(k - v) < Math.abs(best - v) ? k : best));
   const squared = corners.map(([x, y]): Metres => [at(x, gx), at(y, gy)]);
   const topBlock = (p: Metres): Block | null => {
-    if (!insideRing(p, squared)) return null;
+    if (!insideRing(p, squared) || open.some((c) => insideRing(p, c))) return null;
     const over = blocks.filter((_, i) => insideRing(p, rings[i]));
     if (over.length) return over.reduce((a, b) => (b.storeys > a.storeys ? b : a));
     const gap = rings.map((r) => Math.min(...edgesOf(r).map((e) => pointSegmentDistance(p, e))));

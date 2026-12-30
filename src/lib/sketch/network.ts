@@ -42,6 +42,8 @@ const PAIR_GAPS_M = [MIN_HOME_DEPTH_M, 7, 8.4];
 /** Closest a pair can be dragged together. */
 const MIN_PAIR_GAP_M = 3;
 const LINK_SPOTS = [0.5, 0, 1, 0.25, 0.75];
+/** Side by side corridors nearer than this are one line drawn twice. */
+const SAME_LINE_M = 0.5;
 /** A shorter piece of corridor serves nobody. */
 const MIN_PIECE_M = 3;
 /** Rough price of a separate set of corridors, which needs its own lift and stairs. */
@@ -137,7 +139,7 @@ function lay(cells: Rect[], { wings, linkAt, through, reversed }: Network): Corr
     return a1 - a0 >= MIN_PIECE_M ? [{ ...k, a0, a1 }] : [];
   });
   // Two wings can want the same line. The first keeps it.
-  const out = laid.filter((k, i) => !laid.slice(0, i).some((o) => o.axis === k.axis && overlap(corridorRect(o), corridorRect(k)) > EPS));
+  const out = laid.filter((k, i) => !laid.slice(0, i).some((o) => o.axis === k.axis && overlap(corridorRect(o), rectOf(k.axis, k.a0, k.a1, k.c0 - SAME_LINE_M, k.c1 + SAME_LINE_M)) > EPS));
   let apart = Infinity;
   for (;;) {
     const group = groupsOf(out);

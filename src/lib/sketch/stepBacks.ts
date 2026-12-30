@@ -2,6 +2,7 @@ import type { Position } from '../geo';
 import { blocksOf, type Block, type Split } from './blocks';
 import { insideRing, selfIntersects, signedAreaM } from './clip';
 import { pointSegmentDistance } from './measure';
+import { cutoutsOf, pierced, type Opening } from './openings';
 import { localProjector, type Metres } from './projection';
 
 /** Floors from `from` up stand further in than the floor below. */
@@ -125,13 +126,14 @@ export function levelsOf(ring: Position[], steps: readonly StepBack[] | undefine
   return { levels, tooDeep };
 }
 
-/** The building as drawn, with its step-backs. Lower tiers come first. */
-export function tiersOf(ring: Position[], split: Split, steps?: readonly StepBack[]): Tier[] {
+/** The building as drawn, with its step-backs. Lower tiers come first. A courtyard or notch that cuts a block in two leaves it two tiers. */
+export function tiersOf(ring: Position[], split: Split, steps?: readonly StepBack[], openings?: readonly Opening[]): Tier[] {
   const blocks = blocksOf(ring, split);
   const { levels } = levelsOf(ring, steps, Math.max(...blocks.map((b) => b.storeys)));
+  const cutouts = cutoutsOf(ring, openings);
   return levels.flatMap((level, i) => {
     const next = levels[i + 1]?.from ?? Infinity;
-    return (i === 0 ? blocks : blocksOf(level.ring, split)).flatMap((b): Tier[] => (b.storeys >= level.from ? [{ ...b, from: level.from, storeys: Math.min(b.storeys, next - 1) }] : []));
+    return (i === 0 ? blocks : blocksOf(level.ring, split)).flatMap((b): Tier[] => (b.storeys >= level.from ? pierced(b.ring, cutouts).map((r) => ({ ...b, ring: r, from: level.from, storeys: Math.min(b.storeys, next - 1) })) : []));
   });
 }
 

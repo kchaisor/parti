@@ -1,4 +1,5 @@
 import { pointSegmentDistance } from './measure';
+import { wallsIn } from './openings';
 import type { Metres } from './projection';
 
 const GRID = 24;
@@ -6,7 +7,7 @@ const REFINE_STEPS = 6;
 
 /** Twice the distance from the most buried point of the floor to the nearest outside wall. */
 export function plateDepthM(ring: Metres[]): number {
-  const walls = ring.map((p, i): [Metres, Metres] => [p, ring[(i + 1) % ring.length]]);
+  const walls = wallsIn(ring);
   const depthAt = (p: Metres) => {
     let inside = false;
     let d = Infinity;

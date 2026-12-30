@@ -2,6 +2,7 @@ import type { PolygonGeometry, Position } from '../geo';
 import type { BuildingKind } from './buildingTypes';
 import { topOf, usualHeight, type FloorHeights } from './floors';
 import { parcelCentre, pointSegmentDistance, polygonAreaM2, segmentDistance } from './measure';
+import { cutoutsOf, pierced, type Opening } from './openings';
 import { plateDepthM } from './plateDepth';
 import { localProjector, type Metres } from './projection';
 import {
@@ -66,6 +67,8 @@ export interface StandardsInput {
   blocks: CheckBlock[];
   /** The whole building's outline. Walls between blocks are inside it. */
   outline: Position[];
+  /** Courtyards and notches cut through it. */
+  openings?: readonly Opening[];
   /** Ground covered, after any trim. null while the outline is still open. */
   footprintM2: number | null;
   within: boolean;
@@ -178,8 +181,8 @@ function sidesWithRoof(code: Code, blocks: Placed[], sides: ParcelEdge[]): Stand
   return { ...atEaves, status: 'check', detail: `${atEaves.detail} That is to the eaves. The sloped roof takes some walls up to ${m1(Math.max(...blocks.map((b) => b.gableM)))}, which could need more.` };
 }
 
-function plateCheck(clause: string, outline: Metres[], floorHeightM: number): StandardCheck {
-  const depth = plateDepthM(outline);
+function plateCheck(clause: string, pieces: Metres[][], floorHeightM: number): StandardCheck {
+  const depth = Math.max(0, ...pieces.map(plateDepthM));
   const room = floorHeightM > ROOM_DEPTH.openPlanCeilingM ? ROOM_DEPTH.openPlanM : ROOM_DEPTH.timesCeiling * floorHeightM;
   const base = { id: 'plate' as const, label: 'Floor plate', sourceUrl: clauseUrl(clause) };
   const { oneBedM, twoBedM } = LIVING_WIDTH;
@@ -245,7 +248,7 @@ export function checkStandards(input: StandardsInput): StandardsResult {
     });
   }
   const roomClause = ROOM_CLAUSE[code.clause];
-  if (closed && roomClause) checks.push(plateCheck(roomClause, input.outline.map(project), Math.min(...blocks.map((b) => usualHeight(b.heights)))));
+  if (closed && roomClause) checks.push(plateCheck(roomClause, pierced(input.outline, cutoutsOf(input.outline, input.openings)).map((r) => r.map(project)), Math.min(...blocks.map((b) => usualHeight(b.heights)))));
   return { state: 'checked', code, checks };
 }
 
