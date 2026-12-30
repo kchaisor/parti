@@ -173,11 +173,14 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       const at = between(ring[0], ring[2], 0.5);
       if (seen(at)) labels.push({ at: px(at), lines: ['Lobby'], ...room(ring) });
     });
-    plan.premises.forEach((p, i) => {
-      if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${i + 1}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], ...room(p.ring) });
+    plan.stores.forEach((s) => {
+      if (seen(s.label)) labels.push({ at: px(s.label), lines: ['Storage', `${Math.round(s.areaM2)} m²`], ...room(s.ring) });
     });
-    plan.homes.forEach((h, i) => {
-      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${i + 1}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²${h.kept ? ', locked' : ''}`], ...room(h.ring) });
+    plan.premises.forEach((p) => {
+      if (seen(p.label)) labels.push({ at: px(p.label), lines: [`${p.number}. ${premisesSize(p.kind).short}`, `${Math.round(p.areaM2)} m²`], ...room(p.ring) });
+    });
+    plan.homes.forEach((h) => {
+      if (seen(h.label)) labels.push({ at: px(h.label), lines: [`${h.number}. ${homeSize(h.kind).short}`, `${Math.round(h.areaM2)} m²${h.kept ? ', locked' : ''}`], ...room(h.ring) });
     });
   }
   // Tiers are listed from the ground up, so the last is the block's top roof.

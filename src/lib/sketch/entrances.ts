@@ -1,11 +1,13 @@
 import type { Position } from '../geo';
 import { LOBBY_M, TOWNHOUSE_FLOORS, townhouseProblem } from './apartmentRules';
-import { coreRect, lineOf, type ApartmentPlan, type Core, type FloorPlan, type GroundFloor } from './apartments';
-import { EPS, acrossOf, alongOf, junction, pointOf } from './corridors';
+import { numbered, type ApartmentPlan, type FloorPlan, type GroundFloor } from './apartments';
+import { EPS, acrossOf, alongOf, pointOf } from './corridors';
 import { useAt, type UseRule } from './floors';
 import { storeysAt } from './floorPlate';
 import { pointSegmentDistance } from './measure';
+import { groupsOf } from './network';
 import type { Metres } from './projection';
+import { coreRect, lineOf, type Core } from './rows';
 
 type Built = Extract<ApartmentPlan, { kind: 'ok' }>;
 
@@ -124,13 +126,6 @@ function nearest(g: GroundFloor, at: Position): Spot | undefined {
   return least([...ends, ...sides], (o) => o.d)?.spot;
 }
 
-/** Corridors that join up, by corridor. */
-function groupsOf(g: GroundFloor): number[] {
-  const group = g.corridors.map((_, i) => i);
-  for (let pass = 0; pass < group.length; pass++) g.corridors.forEach((p, i) => g.corridors.forEach((q, j) => { if (junction(p, q)) group[i] = group[j] = Math.min(group[i], group[j]); }));
-  return group;
-}
-
 const liftSpots = (g: GroundFloor) => g.cores.filter((c) => c.lifts > 0).map((c): Metres => { const r = coreRect(c); return [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]; });
 
 /** One way in to each separate part of the building, facing the street and close to a lift. */
@@ -143,7 +138,7 @@ function usual(g: GroundFloor, streetDeg: number | null): Spot[] {
     return inRange(g, r, lift ? lift[axis] : (r.lo + r.hi) / 2);
   });
   const all = [...endSpots(g), ...sides];
-  const group = groupsOf(g);
+  const group = groupsOf(g.corridors);
   return [...new Set(group)].flatMap((id) => {
     const mine = all.filter((s) => group[s.corridor] === id);
     return least(mine, (s) => (streetDeg === null ? 0 : turnBetween(s.facingDeg, streetDeg)) + (s.kind === 'side' ? SIDE_PENALTY_DEG : 0) + toLift(s) / 10) ?? [];
@@ -210,8 +205,8 @@ export function openEntrances({ ground, floors, ranges }: Built, chosen: Positio
     }
     return plans;
   });
-  const group = groupsOf(ground);
-  return { floors: opened, entrances: spots.map((s) => describe(ground, s, streetDeg)), shut: group.some((id) => !spots.some((s) => group[s.corridor] === id)), useProblem };
+  const group = groupsOf(ground.corridors);
+  return { floors: numbered(opened), entrances: spots.map((s) => describe(ground, s, streetDeg)), shut: group.some((id) => !spots.some((s) => group[s.corridor] === id)), useProblem };
 }
 
 /** Where an entrance dropped here would go. */

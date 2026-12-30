@@ -61,11 +61,11 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
               <span>
                 Homes along corridor{plan.corridors.length > 1 ? ` ${i + 1}` : ''}, wing {c.depthM.toFixed(1)} m deep
               </span>
-              <div className="choice" role="group" aria-label={`Homes along corridor ${i + 1}`} data-testid="loading">
+              {c.twin ? <p className="muted">One of a pair. Drag it with Arrange.</p> : <div className="choice" role="group" aria-label={`Homes along corridor ${i + 1}`} data-testid="loading">
                 {button('both', 'Both sides')}
                 {button(0, `${compass(c.sidesDeg[0])} only`)}
                 {button(1, `${compass(c.sidesDeg[1])} only`)}
-              </div>
+              </div>}
             </div>
           );
         })}

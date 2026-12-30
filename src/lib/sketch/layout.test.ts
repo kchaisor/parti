@@ -110,7 +110,11 @@ describe('moving corridors', () => {
 describe('single apartments', () => {
   const plan = planOf(ELL);
   const [floor] = plan.floors;
-  const home = floor.homes.find((h) => besideHome(floor, h, 'end') && besideHome(floor, h, 'start'))!;
+  // Two plain rectangles, side by side with no stair between.
+  const home = floor.homes.find((h) => {
+    const after = besideHome(floor, h, 'end');
+    return after && h.ring.length === 4 && after.ring.length === 4 && h.areaM2 > 55 && after.areaM2 > 55;
+  })!;
   const next = besideHome(floor, home, 'end')!;
   const same = (f: FloorPlan, p: Position) => homeAt(f, p)!;
   const whole = 45 * 17 + 17 * 23;
