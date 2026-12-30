@@ -1,30 +1,29 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { BASEMAP_COLOURS, THEME_CHANGE_MS, type MapTheme } from '../theme';
+import { BASEMAP_COLOURS, THEME_CHANGE_MS, maskOf, type MapTheme } from '../theme';
 
 /*
- * The old page stays on top and a circle takes it away: it grows out from the lot when it opens, and closes back in to it.
- * The map is a picture on a plain canvas, so it does not depend on how a phone's graphics behave. The cards and controls
- * are copies of themselves in the old colours, and the real ones show only where the circle has passed.
+ * The old page stays on top and a soft circle takes it away: it grows out from the lot when it opens, and closes back in
+ * to it. The map is a picture on a plain canvas, so it does not depend on how a phone's graphics behave. The cards and
+ * controls are copies of themselves in the old colours, which fade as the gradient crosses them.
  */
+/** How wide the gradient is, as a share of the way from the lot to the furthest corner of the screen. */
+const SOFT = 0.5;
+const STOPS = 16;
 /** A phone that stalls while the lot loads plays the rest of the spread instead of skipping it. */
 const LONGEST_FRAME_MS = 50;
 
 export type Flow = 'out' | 'in';
-export interface Circle { x: number; y: number; r: number }
 
-/** The circle's radius, as a share of the way from the lot to the furthest corner of the screen. */
-export function radiusAt(share: number, flow: Flow): number {
-  const t = Math.min(1, Math.max(0, flow === 'out' ? share : 1 - share));
-  return (1 - Math.cos(Math.PI * t)) / 2;
-}
+const eased = (t: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, t)))) / 2;
 
-/** A clip path for an element whose top left corner is at `left`, `top`. Unlike a mask it leaves shadows and overflow alone. */
-export function clipTo({ x, y, r }: Circle, side: 'inside' | 'outside', left = 0, top = 0): string {
-  const [cx, cy, d] = [x - left, y - top, r * 2].map((n) => n.toFixed(1));
-  const radius = r.toFixed(1);
-  if (side === 'inside') return `circle(${radius}px at ${cx}px ${cy}px)`;
-  return `path(evenodd, "M-9999 -9999H19999V19999H-9999ZM${cx} ${cy}m-${radius} 0a${radius} ${radius} 0 1 0 ${d} 0a${radius} ${radius} 0 1 0 -${d} 0Z")`;
+/** Where the gradient ends. Distances are 0 at the lot and 1 in the furthest corner. It starts SOFT nearer the lot. */
+export const edgeAt = (share: number, flow: Flow): number => eased(flow === 'out' ? share : 1 - share) * (1 + SOFT);
+
+/** How much of the new page shows at a distance from the lot, from 0 to 1. */
+export function shownAt(far: number, share: number, flow: Flow): number {
+  const inside = eased((edgeAt(share, flow) - far) / SOFT);
+  return flow === 'out' ? inside : 1 - inside;
 }
 
 /** Everything drawn over the map: what MapLibre puts beside its canvas, then the cards. */
@@ -35,6 +34,16 @@ function hudOf(map: MapLibreMap): { app: HTMLElement; onMap: HTMLElement[]; card
   const kids = (el: HTMLElement) => [...el.children] as HTMLElement[];
   return { app, onMap: kids(container).filter((el) => el !== map.getCanvasContainer()), cards: kids(app).filter((el) => el !== container) };
 }
+
+/** MapLibre's controls sit in a box with no size, so they are masked one by one. */
+const maskable = (onMap: HTMLElement[], cards: HTMLElement[]): HTMLElement[] => [
+  ...onMap.flatMap((el) => (el.matches('.maplibregl-control-container') ? [...el.querySelectorAll<HTMLElement>('.maplibregl-ctrl')] : [el])),
+  ...cards,
+];
+const placeOf = (el: HTMLElement) => {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return { left, top, key: [left, top, width, height].join() };
+};
 
 /** A copy that looks the same as it does now. Without names, so its radio buttons don't switch the real ones off. */
 function copyOf(el: HTMLElement, scrolled: [Element, number][]): Node {
@@ -71,7 +80,7 @@ function copyHud(map: MapLibreMap): HTMLElement | null {
   return old;
 }
 
-interface Running { canvas: HTMLCanvasElement; hud: HTMLElement | null; clipped: Set<HTMLElement>; frame: number }
+interface Running { canvas: HTMLCanvasElement; hud: HTMLElement | null; masked: Set<HTMLElement>; frame: number }
 const running = new WeakMap<MapLibreMap, Running>();
 
 export function stopSpread(map: MapLibreMap): void {
@@ -80,7 +89,7 @@ export function stopSpread(map: MapLibreMap): void {
   cancelAnimationFrame(now.frame);
   now.canvas.remove();
   now.hud?.remove();
-  for (const el of now.clipped) el.style.clipPath = '';
+  for (const el of now.masked) el.style.mask = '';
   running.delete(map);
 }
 
@@ -111,11 +120,12 @@ export function startSpread(map: MapLibreMap, at: Position, from: MapTheme, flow
   canvas.setAttribute('aria-hidden', 'true');
   ctx.drawImage(picture, 0, 0);
   source.after(canvas);
-  const now: Running = { canvas, hud: copyHud(map), clipped: new Set(), frame: 0 };
+  const start = hudOf(map);
+  const places = new Map(start ? maskable(start.onMap, start.cards).map((el) => [el, placeOf(el).key]) : []);
+  const now: Running = { canvas, hud: copyHud(map), masked: new Set(), frame: 0 };
   running.set(map, now);
 
   const scale = canvas.width / w;
-  const [oldSide, newSide] = flow === 'out' ? (['outside', 'inside'] as const) : (['inside', 'outside'] as const);
   const was = map.project(at);
   let [last, played] = [performance.now(), 0];
   const draw = () => {
@@ -124,26 +134,34 @@ export function startSpread(map: MapLibreMap, at: Position, from: MapTheme, flow
     last = time;
     const share = played / THEME_CHANGE_MS;
     if (share >= 1) return stopSpread(map);
-    // The circle stays on the lot that shows inside it: in the new map, which zooms, or in the old picture, which is still.
+    // The gradient stays on the lot that shows inside it: in the new map, which zooms, or in the old picture, which is still.
     const lot = flow === 'out' ? map.project(at) : was;
-    const r = radiusAt(share, flow) * Math.max(...[[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => Math.hypot(x - lot.x, y - lot.y)));
+    const reach = Math.max(...[[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => Math.hypot(x - lot.x, y - lot.y)));
+    const edge = Math.max(0.001, edgeAt(share, flow));
+    const shown = Array.from({ length: STOPS + 1 }, (_, i) => shownAt((i / STOPS) * edge, share, flow));
 
+    const rub = ctx.createRadialGradient(lot.x * scale, lot.y * scale, 0, lot.x * scale, lot.y * scale, edge * reach * scale);
+    shown.forEach((s, i) => rub.addColorStop(i / STOPS, maskOf(s)));
     ctx.globalCompositeOperation = 'copy';
     ctx.drawImage(picture, 0, 0);
-    ctx.globalCompositeOperation = oldSide === 'outside' ? 'destination-out' : 'destination-in';
-    ctx.beginPath();
-    ctx.arc(lot.x * scale, lot.y * scale, r * scale, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = rub;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const hud = hudOf(map);
     if (now.hud && hud) {
       const frame = map.getContainer().getBoundingClientRect();
-      const circle = { x: lot.x + frame.left, y: lot.y + frame.top, r };
-      now.hud.style.clipPath = clipTo(circle, oldSide);
-      const places = [...hud.onMap, ...hud.cards].map((el) => [el, el.getBoundingClientRect()] as const);
-      for (const [el, { left, top }] of places) {
-        el.style.clipPath = clipTo(circle, newSide, left, top);
-        now.clipped.add(el);
+      const gradient = (strengths: number[]) =>
+        `radial-gradient(circle ${(edge * reach).toFixed(1)}px at ${(lot.x + frame.left).toFixed(1)}px ${(lot.y + frame.top).toFixed(1)}px, ${strengths.map(maskOf).join(', ')})`;
+      now.hud.style.mask = gradient(shown.map((s) => 1 - s));
+      const coming = gradient(shown);
+      // A card that was there before and has not moved stays solid under its fading copy, so the map never shows through it.
+      const moved = maskable(hud.onMap, hud.cards).map((el) => ({ el, ...placeOf(el) })).filter(({ el, key }) => places.get(el) !== key);
+      for (const { el, left, top } of moved) {
+        // The mask is the size of the page and laid from its corner. Not clipped to the card, so its shadow shows.
+        el.style.mask = `${coming} ${-left}px ${-top}px / ${window.innerWidth}px ${window.innerHeight}px no-repeat`;
+        el.style.maskClip = 'no-clip';
+        now.masked.add(el);
       }
     }
     now.frame = requestAnimationFrame(draw);
