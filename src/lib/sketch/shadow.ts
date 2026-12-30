@@ -2,7 +2,7 @@ import type { PolygonGeometry, Position } from '../geo';
 import { localProjector, type Metres } from './projection';
 import type { SunPosition } from './sun';
 
-/** A block of the building standing on flat ground. */
+/** A block of the building. Its heights are on the same scale as the ground it stands on, where flat ground is 0. */
 export interface ShadowPart {
   rings: Position[][];
   heightM: number;
@@ -10,13 +10,17 @@ export interface ShadowPart {
   slopes?: { at: Position; heightM: number }[][];
 }
 
+/** The height of the ground at a point. */
+export type GroundAt = (p: Position) => number;
+
 /** Lower than this a shadow runs off across the suburb and says nothing useful. */
 export const MIN_SUN_ALTITUDE_DEG = 5;
 
 /*
  * Everything is worked out in strips that run the way the shadow falls. `v` is the distance across the strips and `u`
  * the distance along them, so a shadow is just each wall-to-wall span stretched further along `u`. Strips end wherever
- * two edges meet or cross, which makes the spans inside one strip exact and free of overlaps.
+ * two edges meet or cross, which makes the spans inside one strip exact and free of overlaps. On sloping ground each corner
+ * is stretched until it meets the ground, so a shadow is longer downhill and shorter uphill.
  */
 type P = [v: number, u: number];
 type Edge = [P, P];
@@ -85,11 +89,56 @@ function mergeSpans(spans: Span[], v: number): Span[] {
   return out;
 }
 
-function sweptRegion(parts: ShadowPart[], ax: Axes, lengthPerM: number): Region {
+/** How far apart the ground is looked at along a shadow. It is known on a 4 m grid. */
+const LOOK_M = 2;
+/** Loaded ground runs on level past its edge, so a shadow always lands. This only stops a runaway. */
+const FURTHEST_M = 3000;
+/** An edge of the shadow is followed this closely over uneven ground, with points no nearer than the least and no further than the most. */
+const FOLLOW_M = 0.25;
+const LEAST_EDGE_M = 1;
+const MOST_EDGE_M = 8;
+
+/** How far the shadow of a point `topM` high runs before it meets the ground. Past there the hillside is in its own shade, not the building's. */
+function runOf([v, u]: P, topM: number, ax: Axes, lengthPerM: number, groundAt?: GroundAt): number {
+  if (!groundAt) return topM * lengthPerM;
+  const fall = LOOK_M / lengthPerM;
+  let above = topM - groundAt(ax.back([v, u]));
+  if (above <= 0) return 0;
+  for (let n = 1; n * LOOK_M <= FURTHEST_M; n++) {
+    const next = topM - n * fall - groundAt(ax.back([v, u + n * LOOK_M]));
+    if (next <= 0) return (n - 1 + above / (above - next)) * LOOK_M;
+    above = next;
+  }
+  return FURTHEST_M;
+}
+
+interface Corner {
+  p: P;
+  topM: number;
+  runM: number;
+}
+
+/** A piece's corners, with more between them where the shadow of a straight edge bends over the ground. */
+function cornersOf(piece: { at: Position; heightM: number }[], ax: Axes, lengthPerM: number, groundAt?: GroundAt): Corner[] {
+  const corner = (p: P, topM: number): Corner => ({ p, topM, runM: runOf(p, topM, ax, lengthPerM, groundAt) });
+  const given = piece.map(({ at, heightM }) => corner(ax.into(at), heightM));
+  if (!groundAt) return given;
+  const between = (a: Corner, b: Corner): Corner[] => {
+    const long = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
+    if (long < 2 * LEAST_EDGE_M || Math.abs(a.p[0] - b.p[0]) <= EPS) return [];
+    const mid = corner([(a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2], (a.topM + b.topM) / 2);
+    if (long <= MOST_EDGE_M && Math.abs(mid.runM - (a.runM + b.runM) / 2) < FOLLOW_M) return [];
+    return [...between(a, mid), mid, ...between(mid, b)];
+  };
+  return given.flatMap((a, i) => [a, ...between(a, given[(i + 1) % given.length])]);
+}
+
+function sweptRegion(parts: ShadowPart[], ax: Axes, lengthPerM: number, groundAt?: GroundAt): Region {
   const pieces = parts.flatMap(({ rings, heightM, slopes = [] }) => [...rings.map((ring) => ({ level: true, piece: ring.map((at) => ({ at, heightM })) })), ...slopes.map((piece) => ({ level: false, piece }))]);
   const swept = pieces.map(({ level, piece }) => {
-    const points = piece.map(({ at }) => ax.into(at));
-    const thrown = points.map(([v, u], i): P => [v, u + piece[i].heightM * lengthPerM]);
+    const corners = cornersOf(piece, ax, lengthPerM, groundAt);
+    const points = corners.map((c) => c.p);
+    const thrown = corners.map(({ p: [v, u], runM }): P => [v, u + runM]);
     const far = new Map(points.map((p, i): [Edge, Edge] => [[p, points[(i + 1) % points.length]], [thrown[i], thrown[(i + 1) % points.length]]]).filter(([[a, b]]) => Math.abs(a[0] - b[0]) > EPS));
     return { walls: [...far.keys()], far, level };
   });
@@ -135,12 +184,12 @@ export interface Shadow {
   onLotM2(lot: PolygonGeometry): number;
 }
 
-/** The building's shadow on flat ground, or null when the sun is down or too low. */
-export function castShadow(parts: ShadowPart[], sun: SunPosition): Shadow | null {
+/** The building's shadow as seen from above, or null when the sun is down or too low. Without `groundAt` the ground is flat, at 0. */
+export function castShadow(parts: ShadowPart[], sun: SunPosition, groundAt?: GroundAt): Shadow | null {
   const origin = parts[0]?.rings[0]?.[0];
   if (!origin || sun.altitudeDeg < MIN_SUN_ALTITUDE_DEG) return null;
   const ax = axes(origin, sun.azimuthDeg);
-  const region = sweptRegion(parts, ax, 1 / Math.tan((sun.altitudeDeg * Math.PI) / 180));
+  const region = sweptRegion(parts, ax, 1 / Math.tan((sun.altitudeDeg * Math.PI) / 180), groundAt);
   const open: (Span & { from: number; to: number })[] = [];
   strips(region.breaks, (from, to) => {
     for (const s of region.spansAt((from + to) / 2)) {

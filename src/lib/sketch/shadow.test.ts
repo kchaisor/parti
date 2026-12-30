@@ -52,6 +52,53 @@ describe('castShadow', () => {
     }
   });
 
+  it('runs further downhill and stops sooner uphill', () => {
+    const block = (sun: number, groundAt?: (p: Position) => number) => {
+      const shadow = castShadow([part(rect(0, 0, 10, 10), 12)], { ...HALF, azimuthDeg: sun }, groundAt)!;
+      return areaOf(shadow.pieces) / 10 - 10;
+    };
+    /** Ground at 0 along the building's south wall, rising to the north. */
+    const hill = (p: Position) => project(p)[1] * 0.2;
+    // From the south wall: 12 m of height over a fall of 1 in 5 with the sun at 45 degrees.
+    expect(block(0, hill)).toBeCloseTo(12 / 0.8, 2);
+    // From the north wall, where the ground is already 2 m up.
+    expect(block(180, hill)).toBeCloseTo(10 / 1.2, 2);
+    expect(block(0, () => 0)).toBeCloseTo(12, 6);
+  });
+
+  it('lands where a block stands, not where the lot is level', () => {
+    // The same block set 3 m lower, on ground 3 m lower, throws the same shadow.
+    const at = (levelM: number) => areaOf(castShadow([part(L, 9 + levelM)], { altitudeDeg: 30, azimuthDeg: 20 }, () => levelM)!.pieces);
+    expect(at(-3)).toBeCloseTo(at(0), 6);
+    expect(at(70)).toBeCloseTo(at(0), 6);
+  });
+
+  it('matches a brute-force check on uneven ground, for blocks at their own levels', () => {
+    const rand = rng(23);
+    for (let k = 0; k < 10; k++) {
+      const [east, north, turn] = [(rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3, rand() * 360];
+      const z = ([x, y]: Metres) => 50 + x * east + y * north + 0.8 * Math.sin(x / 9) * Math.cos(y / 11);
+      const parts = [part(rotate(L, turn), 60 + rand() * 8), part(rotate(rect(8, 8, 20, 20), turn), 58 + rand() * 12)];
+      const sun = { azimuthDeg: rand() * 360, altitudeDeg: 25 + rand() * 40 };
+      const pieces = castShadow(parts, sun, (p) => z(project(p)))!.pieces.map((p) => p.map(project));
+      const toSun: Metres = [Math.sin((sun.azimuthDeg * Math.PI) / 180), Math.cos((sun.azimuthDeg * Math.PI) / 180)];
+      const climb = Math.tan((sun.altitudeDeg * Math.PI) / 180);
+      const solid = parts.map((p) => ({ ring: p.rings[0].map(project), topM: p.heightM }));
+      let wrong = 0;
+      let shaded = 0;
+      for (let i = 0; i < 400; i++) {
+        const p: Metres = [(rand() - 0.5) * 70, (rand() - 0.5) * 70];
+        const expected = solid.some(({ ring, topM }) => insideRing(p, ring) || Array.from({ length: 400 }, (_, s) => s * 0.2).some((d) => z(p) + d * climb <= topM && insideRing([p[0] + toSun[0] * d, p[1] + toSun[1] * d], ring)));
+        if (expected) shaded++;
+        const hits = pieces.filter((ring) => insideRing(p, ring)).length;
+        if (hits !== (expected ? 1 : 0)) wrong++;
+      }
+      expect(shaded).toBeGreaterThan(20);
+      // The edge is followed to a quarter of a metre, so a point right beside it may fall on the other side.
+      expect(wrong).toBeLessThanOrEqual(4);
+    }
+  });
+
   it('shows nothing when the sun is down or nearly so', () => {
     expect(castShadow([part(L, 9)], { azimuthDeg: 90, altitudeDeg: 2 })).toBeNull();
     expect(castShadow([], { azimuthDeg: 0, altitudeDeg: 40 })).toBeNull();

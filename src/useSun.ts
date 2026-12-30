@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Bounds, PolygonGeometry } from './lib/geo';
+import type { Ground } from './lib/ground';
 import type { LotsNear } from './lib/parcelStore';
 import { reachOf, separateLots, shadedLots, windowShadows, type ShadedLot } from './lib/sketch/shadedLots';
+import { blockFooting, type Standing } from './lib/sketch/levels';
 import { castShadow, type ShadowPart } from './lib/sketch/shadow';
 import { sunDate, sunPosition, type SunDay } from './lib/sketch/sun';
 import type { Tier } from './lib/sketch/stepBacks';
 import type { SketchState } from './lib/sketch/state';
 import { addShadowLayers, setShadow } from './map/shadow';
-import { heightsOf, topOf } from './lib/sketch/floors';
+import { heightsOf, topOf, type FloorHeights } from './lib/sketch/floors';
 import type { BuiltTier, OtherOnSite } from './useOthers';
 
 export interface SunView {
@@ -40,6 +42,7 @@ export function useSun(
   site: PolygonGeometry | null,
   lotsNear: (bounds: Bounds) => LotsNear,
   tilesKey: unknown,
+  ground: Ground | null,
 ): SunView | null {
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState<SunDay>('september');
@@ -48,18 +51,21 @@ export function useSun(
 
   const building = state.kind === 'closed' && state.confirmed ? state : null;
   const suggestions = building?.suggestions;
-  const uses = building?.uses;
+  const { uses, ring, split, stepped } = building ?? {};
   const parts: ShadowPart[] = useMemo(() => {
-    const standing = [...(suggestions && tiers ? [{ tiers, heads: heads ?? [], heights: heightsOf({ suggestions, uses }) }] : []), ...others.map((o) => ({ tiers: o.tiers, heads: o.heads, heights: heightsOf(o.building) }))];
-    return standing.flatMap((b) => [
-      ...b.tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, heightM: topOf(b.heights, t.storeys), slopes: t.roof?.faces.map((f) => f.map((p) => ({ at: p.at, heightM: topOf(b.heights, t.storeys) + p.up }))) }] : [])),
-      ...b.heads.map((h) => ({ rings: [h.ring], heightM: topOf(b.heights, h.storeys) })),
-    ]);
-  }, [tiers, heads, suggestions, uses, others]);
+    const standing: { on: Standing; tiers: BuiltTier[]; heads: Tier[]; heights: FloorHeights }[] = [...(suggestions && ring && tiers ? [{ on: { ring, split, stepped }, tiers, heads: heads ?? [], heights: heightsOf({ suggestions, uses }) }] : []), ...others.map((o) => ({ on: o.building, tiers: o.tiers, heads: o.heads, heights: heightsOf(o.building) }))];
+    return standing.flatMap((b) => {
+      const top = (t: Tier) => (ground ? blockFooting(ground, b.on, t.path).floorM : 0) + topOf(b.heights, t.storeys);
+      return [
+        ...b.tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, heightM: top(t), slopes: t.roof?.faces.map((f) => f.map((p) => ({ at: p.at, heightM: top(t) + p.up }))) }] : [])),
+        ...b.heads.map((h) => ({ rings: [h.ring], heightM: top(h) })),
+      ];
+    });
+  }, [tiers, heads, suggestions, uses, ring, split, stepped, others, ground]);
   const showing = open && parts.length > 0;
 
-  const shadow = useMemo(() => (showing ? castShadow(parts, sunPosition(sunDate(day, minutes), parts[0].rings[0][0])) : null), [showing, parts, day, minutes]);
-  const across = useMemo(() => (showing ? windowShadows(parts, day) : []), [showing, parts, day]);
+  const shadow = useMemo(() => (showing ? castShadow(parts, sunPosition(sunDate(day, minutes), parts[0].rings[0][0]), ground?.at) : null), [showing, parts, day, minutes, ground]);
+  const across = useMemo(() => (showing ? windowShadows(parts, day, ground?.at) : []), [showing, parts, day, ground]);
   const reach = useMemo(() => reachOf(across), [across]);
   const reachKey = reach?.map((n) => n.toFixed(4)).join();
   const near = useMemo(() => {

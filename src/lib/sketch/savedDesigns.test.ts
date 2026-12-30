@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { axoOf, boxOf, type Solid } from './axo';
+import type { Ground } from '../ground';
 import { BUILDING_TYPES } from './buildingTypes';
+import { signedAreaM } from './clip';
 import { canUndo, designReducer, initialDesign, type Design, type DesignAction } from './design';
 import { designKey, readDesign } from './savedBuilding';
 import { allLots, nextName, readLot, readOpen, removeLot, withOption, writeLot, writeOpen, type SavedLot } from './savedLots';
+import { localProjector } from './projection';
 import { buildingsOf, designOf, type SavedDesign } from './state';
-import { at, parcelRect, ringAt } from './testGeo';
+import { ORIGIN, at, parcelRect, ringAt } from './testGeo';
 
 const run = (actions: DesignAction[], from: Design = initialDesign) => actions.reduce(designReducer, from);
 const ring = ringAt([[0, 0], [20, 0], [20, 10], [0, 10]]);
@@ -184,5 +187,31 @@ describe('the drawing used to compare', () => {
     for (const list of [[tower(5, 'front'), tower(40, 'back')], [tower(40, 'back'), tower(5, 'front')]]) {
       expect(axoOf(list, lot, 180).faces.map((f) => f.colour)).toEqual(['back', 'back', 'back', 'front', 'front', 'front']);
     }
+  });
+
+  describe('on a slope', () => {
+    const { project } = localProjector(ORIGIN);
+    /** Falls 1 in 10 to the south, where the street is, with 50 m at the middle of the lot. */
+    const ground: Ground = { at: (p) => 50 + (project(p)[1] - 30) / 10, datumM: 50, intervalM: 1, contours: [{ altitudeM: 50, line: [at(-20, 30), at(60, 30)] }, { altitudeM: 60, line: [at(-20, 130), at(60, 130)] }] };
+    const area = (points: [number, number][]) => Math.abs(signedAreaM(points));
+    const flat = axoOf([one([{ ring: box, base: 0, height: 3, colour }])], lot, 180);
+
+    it('draws the lot on its ground, with the contours that cross it cut to the lot', () => {
+      const { lot: [ring], contours } = axoOf([], lot, 180, ground);
+      // Falling towards the viewer, it covers more of the page.
+      expect(area(ring)).toBeGreaterThan(area(flat.lot[0]) * 1.05);
+      expect(contours).toHaveLength(1);
+      const [[ax, ay], [bx, by]] = [contours[0][0], contours[0][contours[0].length - 1]];
+      const flatWidth = Math.hypot(40 * Math.cos(Math.PI / 6), 40 * Math.sin(Math.PI / 6) * Math.sin((38 * Math.PI) / 180));
+      expect(Math.hypot(bx - ax, by - ay)).toBeCloseTo(flatWidth, 3);
+    });
+
+    it('leaves out what is under the ground, and nothing above it', () => {
+      const walls = (base: number, height: number) => axoOf([one([{ ring: box, base, height, colour }])], lot, 180, ground).faces.filter((f) => f.light < 1).reduce((n, f) => n + area(f.points), 0);
+      // The ground runs from 2 m below the datum at the front of the box to 1 m above it at the back.
+      expect(walls(-10, 1)).toBeCloseTo(walls(-5, 1), 6);
+      expect(walls(1, 4)).toBeCloseTo(flat.faces.filter((f) => f.light < 1).reduce((n, f) => n + area(f.points), 0), 6);
+      expect(walls(-10, -3)).toBe(0);
+    });
   });
 });

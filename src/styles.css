@@ -400,10 +400,10 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .compare-head { display: flex; align-items: center; justify-content: space-between; }
 .compare-head h2 { margin: 0; font-size: 18px; }
 /* The rows line up across the columns, so each figure can be read straight across. */
-.compare-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); grid-template-rows: auto auto repeat(10, auto) auto; gap: 0 12px; margin: 12px 0; overflow-x: auto; }
+.compare-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); grid-template-rows: auto auto repeat(13, auto) auto; gap: 0 12px; margin: 12px 0; overflow-x: auto; }
 .compare-columns section { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
 .compare-columns section[data-showing='true'] { border-color: var(--accent); }
-.compare-columns dl { display: grid; grid-row: span 10; grid-template-rows: subgrid; margin: 0; }
+.compare-columns dl { display: grid; grid-row: span 13; grid-template-rows: subgrid; margin: 0; }
 .compare-columns dl div { padding: 6px 0; border-top: 1px solid var(--line); }
 .compare-columns dt { font-size: 12px; color: var(--muted); }
 .compare-columns dd { margin: 0; font-variant-numeric: tabular-nums; }

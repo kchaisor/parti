@@ -202,11 +202,11 @@ Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buil
 
 ### Sun and shadow (merged to main 26 Dec 2026, PR #17)
 Kelvin (25 Dec 2026) picked this first from the design tools list (https://claude.ai/artifact/J2oTuRKcBEeeS2WLz5r4TW).
-1. "Sun and shadow", at the top right once there is a building, opens a card with 22 September or 21 June and a time slider from 7 am to 6 pm. The building's shadow is drawn on the ground and follows the slider, pulls, splits and storey changes.
+1. "Sun and shadow", at the top right once there is a building, opens a card with 22 September or 21 June and a time slider from 7 am to 6 pm. The building's shadow is drawn on the ground and follows the slider, pulls, splits and storey changes. On shaped ground it follows the slope (see Shadows and Compare on slopes).
 2. The card lists the lots the shadow falls on between 9 am and 3 pm, longest first: which side of the site, for how long, and the largest share of the lot shaded at once. Tapping a row outlines that lot.
 3. How it works: the sun's position is calculated, and the shadow is exact geometry for each block's height. The list samples every quarter hour. Lots come from parcels already loaded, with no network call. Lots stacked on the same land are counted once. If the shadow reaches ground whose lots have not loaded, the card says so.
 4. Both days are outside daylight saving, so times are Victorian standard time.
-5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Flat ground. Only the buildings drawn in Parti, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
+5. Limits. A guide, not a planning check: no pass or fail, and a lot is not the same as its private open space. Where the ground has no contours it is taken as level. Only the buildings drawn in Parti, with no fences, trees or neighbouring buildings. The shadow is drawn on the ground, not on the lower blocks' roofs or walls. Nothing is shown when the sun is below 5 degrees. A road held as a parcel would be listed as a lot.
 
 ### Next iPad slices (proposed, not built)
 2. iPad layout: folding panel, one-tap Plan / Axo / 3D. 3. Save (done, see Save and compare options). 4. More editability: roof drag for height, upper-storey step-backs. 5. Draft C.
@@ -438,7 +438,7 @@ Kelvin (30 Dec 2026): "i think we can't have the ground plane as flat moving for
 6. Surrounding buildings stand on the ground too, each at the ground under its middle.
 7. Where Vicmap has no fine contours, the ground stays flat and the panel says so. The next contours Vicmap has are 10 to 20 m apart, too coarse to stand a building on. If the download fails, the panel says so, the ground stays flat, and Retry tries again.
 8. How it works: `src/lib/ground.ts` stretches a smooth sheet between the contours on a 4 m grid. `src/map/groundLayer.ts` hands it to MapLibre as height tiles made in the browser, so there is no new host or package. MapLibre lifts each shape by the ground under its own middle, which would break a building's floors up room by room, so on shaped ground the floors are drawn by the roof layer (`standingOn` in `src/map/mass.ts`).
-9. Limits. Not a survey. Between contours the shape is an estimate, and retaining walls and cuts are smoothed. Sun and shadow still works shadows out as if the ground were level, and says so. A 3D sketch is read as if drawn level with the middle of the lot, then stood on its own ground. The ground floor can't be set by hand yet. Compare still draws options on flat ground, but its standards count the slope. The mass figure "Height" is from the ground floor. While height tiles are still arriving, far ground can show a step for a moment. Tested in Chromium with software graphics only, not on a real iPad, so its speed there is unknown.
+9. Limits. Not a survey. Between contours the shape is an estimate, and retaining walls and cuts are smoothed. A 3D sketch is read as if drawn level with the middle of the lot, then stood on its own ground. The ground floor can't be set by hand yet. The mass figure "Height" is from the ground floor. While height tiles are still arriving, far ground can show a step for a moment. Tested in Chromium with software graphics only, not on a real iPad, so its speed there is unknown.
 
 ### Stepping down a slope (merged to main 31 Dec 2026, PR #52)
 Kelvin (30 Dec 2026): "the buildings doesn't deal the slopping terrain well, ideally the blocks should split at and optimized width or length so it essentially steps to deal with slops".
@@ -454,7 +454,15 @@ Kelvin (30 Dec 2026): "the buildings doesn't deal the slopping terrain well, ide
 6. Heights for the standards, Fit and the drag stops count from the ground at each block's own walls and its own floor level.
 7. How it works: `stepped` on a building, `src/lib/sketch/levels.ts` for the levels, `slopeSplit.ts` and `earthwork.ts` for the cuts. The map draws a stepping building as one building for each block (`src/map/standingBlocks.ts`).
 8. Guesses, not confirmed: 2 m³ of earth for each metre of step, a 5 m shortest block front to back, the 0.3 m least step, the 6.6 m home, and, in apartments, a cubic metre of earth weighing as much as 0.25 m² of homes on a floor and each metre past the 1 m limit as much as 300 m².
-9. Limits. Cuts don't follow a building as it moves, so use "Split again". Levels can't be set by hand. Compare, and Sun and shadow, still take the ground as level, so they show no steps. Not tried on a real iPad.
+9. Limits. Cuts don't follow a building as it moves, so use "Split again". Levels can't be set by hand. Not tried on a real iPad.
+
+### Shadows and Compare on slopes
+Kelvin (31 Dec 2026) said "Yes go" to "Sun and shadow and Compare still treat the ground as level. Do you want me to fix those next?"
+1. Every block casts its shadow from its own ground floor level, and the shadow ends where it meets the real ground: longer downhill, shorter uphill. The list of lots in shadow counts it the same way.
+2. Compare draws each option on the sloping lot, with the contours that cross it, blocks at their own levels, and the grey base where a floor stands clear of the ground. What is dug in is hidden. All options still share one scale. A "Ground floor" row gives the levels.
+3. How it works: `castShadow` in `src/lib/sketch/shadow.ts` stretches each corner of the building until it meets the ground, and adds corners where a straight edge bends by more than 0.25 m. `axoOf` in `axo.ts` cuts walls off at the ground.
+4. Two older faults fixed on the way. Zoomed in close on shaped ground, MapLibre kept showing old drawings of anything flat, so shadows and the lot outline could be missing. Sources drawn flat now use `DRAPED` (`src/map/draped.ts`). In Compare the last figures were printed on top of each other.
+5. Limits. The shade a hill casts by itself is not shown or counted. The shadow is as good as the 1 m contours. It is still drawn on the ground only, not on lower blocks. Small drawings under Saved designs stay flat, because the ground isn't loaded there. Tested in Chromium with software graphics on the Barry Street lot, not on a real iPad.
 
 ## Draft C: chamfer stroke (not built)
 Not built. No implementation, ideas only. Draw a stroke across a corner or edge of the mass and Parti prompts to chamfer it.

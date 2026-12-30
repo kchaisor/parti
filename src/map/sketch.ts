@@ -4,6 +4,7 @@ import { EDGE_LABEL_TEXT_PX, edgeLabels, placeEdgeLabels, visibleEdgeLabels, typ
 import { lineOutline, othersOf, placesPoints, type SketchState } from '../lib/sketch/state';
 import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
+import { DRAPED } from './draped';
 import { MASS_LAYER } from './mass';
 import { syncEdgeOverlay } from './edgeOverlay';
 import { removeSnapPill, showSnapPill } from './snapPill';
@@ -96,7 +97,7 @@ export function sketchCollection(state: SketchState, cursor: Position | null, pr
 
 export function addSketchLayers(map: MapLibreMap): void {
   if (map.getSource(SKETCH_SOURCE)) return;
-  map.addSource(SKETCH_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addSource(SKETCH_SOURCE, { ...DRAPED, data: { type: 'FeatureCollection', features: [] } });
   const beforeId = map.getLayer(MASS_LAYER) ? MASS_LAYER : undefined;
   const add = (layer: LayerSpecification) => map.addLayer(layer, beforeId);
   const role = (r: Role): FilterSpecification => ['==', ['get', 'role'], r];

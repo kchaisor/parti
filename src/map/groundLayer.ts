@@ -2,6 +2,7 @@ import { addProtocol, type GeoJSONSource, type Map as MapLibreMap, type MapSourc
 import type { Position } from '../lib/geo';
 import { footingOf, type Ground } from '../lib/ground';
 import { SITE_COLOURS, SITE_STYLE } from '../theme';
+import { DRAPED } from './draped';
 import { VERTEX_LAYER } from './sketch';
 
 const PROTOCOL = 'ground';
@@ -116,7 +117,7 @@ export function setGroundContours(map: MapLibreMap, ground: Ground | null, befor
     return;
   }
   if (!ground) return;
-  map.addSource(CONTOUR_SOURCE, { type: 'geojson', data });
+  map.addSource(CONTOUR_SOURCE, { ...DRAPED, data });
   map.addLayer(
     { id: CONTOUR_LAYER, type: 'line', source: CONTOUR_SOURCE, paint: { 'line-color': SITE_COLOURS.contour, 'line-width': SITE_STYLE.farContourWidth, 'line-opacity': SITE_STYLE.farContourOpacity } },
     map.getLayer(beforeId) ? beforeId : undefined,

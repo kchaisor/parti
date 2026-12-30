@@ -2,6 +2,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { PARCEL_COLOURS, PARCEL_LINE_COLOURS, PARCEL_STYLE, type MapTheme } from '../theme';
 import { PARCEL_MIN_ZOOM } from '../lib/tiles';
 import type { ParcelCollection } from '../lib/geo';
+import { DRAPED } from './draped';
 
 export const PARCEL_SOURCE = 'parcels';
 export const PARCEL_FILL = 'parcels-fill';
@@ -10,7 +11,7 @@ const PARCEL_SELECTED_LINE = 'parcels-selected-line';
 
 export function addParcelLayers(map: MapLibreMap): void {
   const empty: ParcelCollection = { type: 'FeatureCollection', features: [] };
-  map.addSource(PARCEL_SOURCE, { type: 'geojson', data: empty, promoteId: 'prop_pfi' });
+  map.addSource(PARCEL_SOURCE, { ...DRAPED, data: empty, promoteId: 'prop_pfi' });
   map.addLayer({
     id: PARCEL_FILL,
     type: 'fill',
