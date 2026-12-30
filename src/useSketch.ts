@@ -7,6 +7,7 @@ import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, streetFacingDeg, type ParcelEdge, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
 import { lineOutline, placesPoints, ringsOf, slotOf, type SketchState } from './lib/sketch/state';
+import type { SetbackLot } from './lib/sketch/pullLimits';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { heightsOf } from './lib/sketch/floors';
@@ -55,6 +56,7 @@ export function useSketch(
   pfi: string | null,
   geometry: PolygonGeometry | null,
   edges: ParcelEdge[],
+  zones: string[] | null,
 ) {
   const [design, dispatch] = useReducer(designReducer, initialDesign);
   const state = design.sketch;
@@ -70,6 +72,8 @@ export function useSketch(
   const { penOnly, penOnlyRef, setPenOnly } = usePenOnly();
   const geometryRef = useRef(geometry);
   geometryRef.current = geometry;
+  const setbacksRef = useRef<SetbackLot>({ zones, edges });
+  setbacksRef.current = { zones, edges };
   lockRef.current = locksParcelSelection(state);
 
   const blocks: BuiltBlock[] | null = useMemo(() => {
@@ -430,7 +434,7 @@ export function useSketch(
     });
     touchRef.current = touch;
 
-    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, dispatch: act, ignoreMouse: () => touch.lastPointer() === 'touch' });
+    const pull = attachPullEdge({ map: map as unknown as PullMap, getState: () => stateRef.current, getParcel: () => geometryRef.current, getSetbacks: () => setbacksRef.current, dispatch: act, ignoreMouse: () => touch.lastPointer() === 'touch' });
     pullRef.current = pull;
     const detachMassView = attachMassView(map);
 

@@ -12,6 +12,7 @@ import type { FloorUse } from './apartmentRules';
 import type { FittedForm } from './fitStandards';
 import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkPoint } from './formInk';
 import { localProjector, type Metres } from './projection';
+import { setbackGuard, type SetbackLot } from './pullLimits';
 import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './placing';
 import { LINE_WIDTH_M, bandRing, validLineWidth } from './bandLine';
 import { tidyLayout, type Layout } from './layout';
@@ -98,6 +99,8 @@ interface PullBase {
   startPoint: Position;
   offsetM: number;
   clamped: PullClamp;
+  /** Names the setback that holds the wall. */
+  limit?: string;
 }
 
 export type PullKind = 'parallel' | 'hinge' | 'vertex';
@@ -149,7 +152,8 @@ export type SketchAction =
   | { type: 'redraw' }
   | { type: 'selectEdge'; edge: number | null }
   | ({ type: 'pullStart' } & PullStart)
-  | { type: 'pullMove'; point: Position; parcel: PolygonGeometry | null }
+  /** Without `setbacks`, only the boundary and other buildings stop the wall. */
+  | { type: 'pullMove'; point: Position; parcel: PolygonGeometry | null; setbacks?: SetbackLot }
   | { type: 'pullEnd' }
   | { type: 'pullCancel' }
   | { type: 'applyFit'; form: FittedForm }
@@ -345,6 +349,25 @@ function clearOfOthers(start: Position[], others: Position[][], pull: (t: number
     return !!part && !hitsAny(part.ring, others);
   }));
   return held && { ...held, clamped: 'building' };
+}
+
+type Pulled = PushPullResult & { limit?: string };
+const heldBy = ({ offsetM, clamped, limit }: Pulled) => ({ offsetM, clamped, ...(limit ? { limit } : {}) });
+
+/** Stops a pulled wall at the setbacks. `partway` makes the same pull again, over a share of the distance it got. */
+function clearOfSetbacks(s: Closed, action: Extract<SketchAction, { type: 'pullMove' }>, whole: PushPullResult | null, partway: (share: number) => PushPullResult | null): Pulled | null {
+  const { parcel, setbacks } = action;
+  // Pulling a wall in never takes it closer to a boundary.
+  if (!whole || !s.pull || !parcel || !setbacks || (s.pull.kind === 'parallel' && whole.offsetM <= 0)) return whole;
+  const kind = findBuildingType(s.buildingType)?.kind;
+  const guard = kind && setbackGuard({ ...s, ring: s.pull.startRing }, kind, parcel, setbacks);
+  const limit = guard?.(whole.ring);
+  if (!guard || !limit) return whole;
+  const held = partway(furthest((share) => {
+    const part = partway(share);
+    return !!part && guard(part.ring) === null;
+  }));
+  return held && { ...held, clamped: 'setback', limit };
 }
 
 export const STROKE_TOO_SMALL = 'That stroke was too small or too flat to make an outline. Try again.';
@@ -564,20 +587,21 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     }
     case 'pullMove': {
       if (!isEditable(state) || !state.pull) return state;
-      const { pull } = state;
+      const { limit: _limit, ...pull } = state.pull;
       const { startRing } = pull;
       if (pull.kind === 'parallel') {
         const slide = (t: number) => pushPullEdge(startRing, pull.edge, t * signedOffsetAlongNormalM(startRing, pull.edge, pull.startPoint, action.point), action.parcel);
-        const moved = clearOfOthers(startRing, ringsOf(state), slide);
-        const next: EdgePull = moved ? { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } : { ...pull, offsetM: 0, clamped: 'min-size' };
+        const whole = clearOfOthers(startRing, ringsOf(state), slide);
+        const moved = clearOfSetbacks(state, action, whole, (share) => pushPullEdge(startRing, pull.edge, share * (whole?.offsetM ?? 0), action.parcel));
+        const next: EdgePull = moved ? { ...pull, ...heldBy(moved) } : { ...pull, offsetM: 0, clamped: 'min-size' };
         return { ...state, ring: moved ? moved.ring : startRing, pull: next };
       }
       const { startPoint: [x, y] } = pull;
-      const moved = clearOfOthers(startRing, ringsOf(state), (t) => {
-        const target = dragVertexTarget(startRing, pull.vertex, pull.startPoint, [x + t * (action.point[0] - x), y + t * (action.point[1] - y)]);
-        return pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, target, action.parcel) : moveVertex(startRing, pull.vertex, target, action.parcel);
-      });
-      return moved ? { ...state, ring: moved.ring, pull: { ...pull, offsetM: moved.offsetM, clamped: moved.clamped } } : state;
+      const moveTo = (target: Position) => (pull.kind === 'hinge' ? hingeEdge(startRing, pull.edge, pull.vertex, target, action.parcel) : moveVertex(startRing, pull.vertex, target, action.parcel));
+      const whole = clearOfOthers(startRing, ringsOf(state), (t) => moveTo(dragVertexTarget(startRing, pull.vertex, pull.startPoint, [x + t * (action.point[0] - x), y + t * (action.point[1] - y)])));
+      const [from, to] = [startRing[pull.vertex], whole?.ring[pull.vertex] ?? startRing[pull.vertex]];
+      const moved = clearOfSetbacks(state, action, whole, (share) => moveTo([from[0] + share * (to[0] - from[0]), from[1] + share * (to[1] - from[1])]));
+      return moved ? { ...state, ring: moved.ring, pull: { ...pull, ...heldBy(moved) } } : state;
     }
     case 'pullEnd': {
       if (!isEditable(state) || !state.pull) return state;
