@@ -304,7 +304,7 @@ Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build:
 7. Limits. Openings are rectangles, square to the building's longest wall, and the same on every floor. Setbacks are measured to the full outline, so a notch does not count as extra setback. Auto split picks its cuts without looking at openings. "Around stairs" needs slim wings on every side of an opening. Suggest one took about 16 seconds in a test browser. On a phone the Courtyard button can sit behind the map credit: Draw one in the side bar does the same. Not tried on a real iPad.
 8. How it works: `openings.ts` cuts the floors, `suggestOpenings.ts` and `openingWorker.ts` look for places, `openingOverlay.ts` draws the outlines.
 
-### Widths on the plans (draft PR, not merged)
+### Widths on the plans (merged to main 30 Dec 2026, PR #47, squash 4518460)
 Kelvin (30 Dec 2026): "i'd also like the floor plans to show width dimensions, make sure graphically they are not too imposing", on a screenshot of the plan drawn on a building.
 1. Every home, shop, office and townhouse shows its width in metres, written small and grey along the inside of its outside wall. No dimension lines: the walls between homes mark the ends.
 2. The width is read along the wing, on the longest straight piece of outside wall, to the middle of the walls between homes. At a corner it is the width along the home's own corridor. A home with only an end wall outside is measured on that.
@@ -334,6 +334,15 @@ Kelvin (26 Dec 2026): "Do all 6", to a list whose first two items were moving th
 3. Once a stair is moved, added or removed, all of them stay where they are. Parti never adds one by itself after that. It says when a front door is too far from a stair. The last lift can't be removed.
 4. Mix: a wanted share for any of studio, 1, 2 and 3 bedrooms, and a smallest size for each. Empty boxes are left to Parti. Shares over 100% are scaled. Parti gets as close as the building allows without moving stairs or breaking the escape distances, and the side bar shows the real share next to the wanted one.
 5. The window widths still apply whatever the size. Moves are kept as points on the map, so they survive a change of outline. All of it can be undone.
+
+### Rotating stairs and lifts (merged to main 30 Dec 2026, PR #48)
+Kelvin (30 Dec 2026): "it would be good if the cores can rotate, lets say i want the lift to be on the left side where the entry lobby is".
+1. In Arrange, tap the handle of a stair or lift core to rotate it. Rotate in the side bar does the same. Dragging still moves it.
+2. A core with lifts has four ways round: the lifts at either end, and the stair running away from the corridor or along it. The first tap puts the lifts at the other end. A fire stair on its own has two.
+3. Doors always stay on the corridor, so a core never turns its back on it. Homes and shops rearrange round the new shape. Other cores, locked homes and the number of lifts stay as they are.
+4. A way round that does not fit is skipped. When none fits, Parti says there is no room to rotate it there.
+5. The way round is kept as a compass direction, so it holds when the core is dragged or the building is moved or turned. It is saved with the building and can be undone.
+6. Limits. A core with its stair along the corridor is wider, so it can push a lobby beside it along. Every floor has the core the same way round. A core with its stair along the corridor goes back to the usual way if it is dragged where only that fits. Parti does not rotate cores by itself to suit a lobby. Not with homes around stairs. Not tried on a real iPad.
 
 ### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
 Third item of the same "Do all 6" list.

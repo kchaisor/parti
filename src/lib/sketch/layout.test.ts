@@ -7,9 +7,10 @@ import { designReducer, initialDesign, type DesignAction } from './design';
 import { openEntrances } from './entrances';
 import { sizesFor, targetsOf, tidyLayout, type Layout } from './layout';
 import { polygonAreaM2 } from './measure';
-import { besideHome, homeAt, loadedOn, locked, merged, unlocked, wallMover, movedCore, movedCorridor, sideOf, withStair, withoutCore } from './places';
+import { besideHome, homeAt, loadedOn, locked, merged, unlocked, wallMover, movedCore, movedCorridor, sideOf, turnedCore, withStair, withoutCore } from './places';
 import { localProjector, type Metres } from './projection';
 import { tiersOf } from './stepBacks';
+import { faultsOf } from './testAudit';
 import { ORIGIN, at, ringAt } from './testGeo';
 import { rng } from './testShapes';
 
@@ -74,6 +75,82 @@ describe('moving stairs and lifts', () => {
     const { cores } = movedCore(plan, undefined, lift, at(25, 14));
     const longer = planOf([[0, 0], [58, 0], [58, 18], [0, 18]], { cores });
     expect(Math.abs(xy(longer.cores[lift].at)[0] - 25)).toBeLessThan(1);
+  });
+});
+
+describe('turning stairs and lifts', () => {
+  const middle = (ring: Position[]) => ring.map(project).reduce((sum, p) => [sum[0] + p[0] / ring.length, sum[1] + p[1] / ring.length], [0, 0]);
+  /** From the stair to the middle of its lifts, and the size of the stair. */
+  const shape = (plan: ReturnType<typeof planOf>, i: number) => {
+    const core = plan.floors[0].cores[i];
+    const [stair, lift] = [middle(core.stair), core.lifts[0] ? middle(core.lifts[0]) : null];
+    const [xs, ys] = [0, 1].map((k) => core.stair.map((p) => project(p)[k]));
+    return { liftX: lift && Math.sign(Math.round((lift[0] - stair[0]) * 10)), wide: Math.round((Math.max(...xs) - Math.min(...xs)) * 10) / 10, deep: Math.round((Math.max(...ys) - Math.min(...ys)) * 10) / 10 };
+  };
+  const turn = (pts: Metres[], layout: Layout | undefined, i: number, storeys = 5) => turnedCore(planOf(pts, layout, storeys), layout, i, (l) => planOf(pts, l, storeys));
+
+  it('puts the lifts at the other end first, then runs the stair along the corridor, and comes back round', () => {
+    const start = planOf(BAR);
+    const i = start.cores.findIndex((c) => c.lift);
+    const [first, others] = [shape(start, i), start.cores.filter((_, j) => j !== i).map((c) => xy(c.at))];
+    let layout: Layout | undefined;
+    const seen = Array.from({ length: 4 }, () => {
+      layout = { ...layout, ...turn(BAR, layout, i)! };
+      const plan = planOf(BAR, layout);
+      expect(plan.lifts).toBe(start.lifts);
+      expect(plan.cores.filter((_, j) => j !== i).map((c) => xy(c.at))).toEqual(others);
+      for (const f of plan.floors) expect(faultsOf(f)).toEqual([]);
+      return shape(plan, i);
+    });
+    expect(seen).toEqual([{ liftX: -first.liftX!, wide: 2.8, deep: 5.5 }, { liftX: -first.liftX!, wide: 5.5, deep: 2.8 }, { liftX: first.liftX, wide: 5.5, deep: 2.8 }, first]);
+  });
+
+  it('turns a plain fire stair only two ways', () => {
+    const { cores } = planOf(BAR);
+    const i = cores.length - 1;
+    const once = turn(BAR, { cores: cores.map((c, j) => ({ ...c, lift: j !== i })) }, i)!;
+    expect(shape(planOf(BAR, once), i)).toMatchObject({ wide: 5.5, deep: 2.8 });
+    expect(shape(planOf(BAR, turn(BAR, once, i)!), i)).toMatchObject({ wide: 2.8, deep: 5.5 });
+  });
+
+  it('keeps its way round when it is dragged, when another core moves and when the building is laid out again', () => {
+    const start = planOf(BAR);
+    const [i, j] = [0, start.cores.length - 1];
+    expect(j).toBeGreaterThan(i);
+    const turned = turn(BAR, undefined, i)!;
+    const plan = planOf(BAR, turned);
+    for (const layout of [movedCore(plan, turned, i, at(25, 14)), movedCore(plan, turned, i, at(25, 4)), movedCore(plan, turned, j, at(40, 4)), { cores: plan.cores }]) expect(shape(planOf(BAR, layout), i)).toEqual(shape(plan, i));
+  });
+
+  const U: Metres[] = [[0, 0], [50, 0], [50, 40], [34, 40], [34, 16], [16, 16], [16, 40], [0, 40]];
+  it.each<[string, Metres[], number, number]>([
+    ['an L', ELL, 5, 45 * 17 + 17 * 23],
+    ['a U', U, 8, 50 * 40 - 18 * 24],
+    ['a deep block', [[0, 0], [45, 0], [45, 28], [0, 28]], 6, 45 * 28],
+    ['a slim bar', [[0, 0], [30, 0], [30, 10], [0, 10]], 3, 300],
+  ])('loses no lift, stair or floor in %s, with shops below', (_, pts, storeys, area) => {
+    const start = planOf(pts, undefined, storeys);
+    start.cores.forEach((core, i) => {
+      let layout: Layout | undefined;
+      for (let k = 0; k < (core.lift ? 3 : 1); k++) {
+        const places = turn(pts, layout, i, storeys);
+        if (!places) return expect(core.lift).toBe(false);
+        layout = { ...layout, ...places };
+        const plan = planOf(pts, layout, storeys);
+        expect([plan.lifts, plan.stairs]).toEqual([start.lifts, start.stairs]);
+        for (const f of openEntrances(plan, undefined, 180, [{ floor: 1, use: 'shops' }]).floors) expect(areaOfAll(f)).toBeCloseTo(area, 0);
+        expect(faultsOf(plan.floors[0]).filter((x) => !x.includes('too far from a stair'))).toEqual([]);
+      }
+    });
+  }, 30_000);
+
+  it('keeps a locked home when the core beside it turns', () => {
+    const plan = planOf(BAR);
+    const i = plan.cores.findIndex((c) => c.lift);
+    for (const home of plan.floors[0].homes) {
+      const held = locked(plan, undefined, plan.floors[0], home);
+      expect(planOf(BAR, turn(BAR, held, i)!).floors[0].homes.some((h) => h.kept && Math.abs(h.areaM2 - home.areaM2) < 0.1)).toBe(true);
+    }
   });
 });
 

@@ -48,9 +48,13 @@ export function moverOf({ shift, turnDeg, about }: Motion): (p: Position) => Pos
 const moveSplit = (split: Split, move: (p: Position) => Position): Split =>
   'cut' in split ? { cut: [move(split.cut[0]), move(split.cut[1])], left: moveSplit(split.left, move), right: moveSplit(split.right, move) } : split;
 
-const moveLayout = ({ cores, corridors, kept, ...rest }: Layout, move: (p: Position) => Position): Layout => ({
+/** Bearings run clockwise from north, turns the other way. */
+const turnBearing = (deg: number, turnDeg: number) => (((deg - turnDeg) % 360) + 360) % 360;
+const turnFacing = <T extends { facingDeg?: number }>(s: T, turnDeg: number): T => (s.facingDeg === undefined ? s : { ...s, facingDeg: turnBearing(s.facingDeg, turnDeg) });
+
+const moveLayout = ({ cores, corridors, kept, ...rest }: Layout, move: (p: Position) => Position, turnDeg: number): Layout => ({
   ...rest,
-  ...(cores ? { cores: cores.map((c) => ({ ...c, at: move(c.at) })) } : {}),
+  ...(cores ? { cores: cores.map((c) => ({ ...c, at: move(c.at), ...(c.turn ? { turn: { ...c.turn, liftDeg: turnBearing(c.turn.liftDeg, turnDeg) } } : {}) })) } : {}),
   ...(corridors ? { corridors: corridors.map(move) } : {}),
   ...(kept ? { kept: kept.map(([a, b]): KeptHome => [move(a), move(b)]) } : {}),
 });
@@ -58,9 +62,6 @@ const moveLayout = ({ cores, corridors, kept, ...rest }: Layout, move: (p: Posit
 type Carry = { [K in keyof Required<Building>]: (value: NonNullable<Building[K]>, move: (p: Position) => Position, turnDeg: number) => NonNullable<Building[K]> };
 const same = <T,>(value: T) => value;
 /** How each part of a building moves with it. A new field on a building must be added here: anything holding a map position has to move too. */
-/** Bearings run clockwise from north, turns the other way. */
-const turnFacing = <T extends { facingDeg?: number }>(s: T, turnDeg: number): T => (s.facingDeg === undefined ? s : { ...s, facingDeg: (((s.facingDeg - turnDeg) % 360) + 360) % 360 });
-
 const CARRY: Carry = {
   buildingType: same,
   mode: same,

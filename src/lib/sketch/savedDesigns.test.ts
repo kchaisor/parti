@@ -57,6 +57,12 @@ describe('reading a saved building', () => {
     expect(back).not.toHaveProperty('selectedEdge');
   });
 
+  it('remembers which way round a core was turned', () => {
+    const layout = { cores: [{ at: at(5, 5), lift: true, turn: { liftDeg: 270, along: true } }] };
+    expect(roundTrip({ ...SAVED_26_DEC_2026, layout })).toMatchObject({ layout });
+    expect(roundTrip({ ...SAVED_26_DEC_2026, layout: { cores: [{ ...layout.cores[0], turn: { along: true } }] } })).toBeNull();
+  });
+
   it('turns away anything damaged instead of guessing', () => {
     const bad: unknown[] = [null, 'x', [], {}, { ...SAVED_26_DEC_2026, ring: [[1, 2]] }, { ...SAVED_26_DEC_2026, ring: [[1, null], [1, 2], [3, 4]] }, { ...SAVED_26_DEC_2026, buildingType: 'castle' }];
     bad.push({ ...SAVED_26_DEC_2026, suggestions: { ...SAVED_26_DEC_2026.suggestions, storeys: 0 } }, { ...SAVED_26_DEC_2026, split: { cut: [[1, 2], [3, 4]], left: { storeys: 2 } } }, { ...SAVED_26_DEC_2026, uses: [{ floor: 1, use: 'zoo' }] }, { ...SAVED_26_DEC_2026, others: [{ ring }] }, { ...SAVED_26_DEC_2026, layout: { mix: { two: 'lots' } } });

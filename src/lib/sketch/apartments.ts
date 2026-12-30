@@ -1,5 +1,5 @@
 import type { Position } from '../geo';
-import { CORRIDOR_M, DOUBLE_LOADED_M, LIFT, PROGRAMS, SINGLE_LOADED_M, STAIR, TOWNHOUSE_FLOORS, type FloorUse, type HomeKind, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
+import { CORRIDOR_M, DOUBLE_LOADED_M, PROGRAMS, SINGLE_LOADED_M, TOWNHOUSE_FLOORS, type FloorUse, type HomeKind, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
 import type { Block } from './blocks';
 import { signedAreaM } from './clip';
 import { EPS, acrossOf, alongOf, areaOf, corridorRect, overlap, pointOf, rectOf, type Corridor, type Rect } from './corridors';
@@ -10,9 +10,9 @@ import { frontOf, type Front } from './fronts';
 import { fitMix, type MixStrip } from './mix';
 import { corridorsOn, groupsOf, likelyNetworks, withPlaced, type Network } from './network';
 import type { Metres } from './projection';
-import { COST, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
+import { COST, coreParts, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
 import { planStairHomes } from './stairHomes';
-import { EFFORT, apart, badSpacing, coreMiddle, doorsOf, escapeM, solveGroup, walker, type Effort, type Level, type Pin, type Stop } from './stairs';
+import { EFFORT, apart, badSpacing, coreMiddle, doorsOf, escapeM, solveGroup, turnOf, walker, type Effort, type Level, type Pin, type Stop } from './stairs';
 
 export interface Home {
   /** Its number in the building. No two plans share one. */
@@ -292,13 +292,8 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
     premises,
     corridors: [...halls.map(([main]) => main), ...halls.flatMap(([, ...rest]) => rest)].map((r) => toMap(ringOf(r))),
     cores: cores.map((core) => {
-      const { axis, side, line } = core.strip;
-      const part = (a0: number, a1: number, depth: number) => toMap(ringOf(rectOf(axis, a0, a1, ...((side > 0 ? [line, line + depth] : [line - depth, line]) as [number, number]))));
-      return {
-        ring: part(core.a0, core.a1, core.depth),
-        stair: part(core.a0, core.a0 + STAIR.widthM, STAIR.depthM),
-        lifts: Array.from({ length: core.lifts }, (_, i) => part(core.a0 + STAIR.widthM + i * LIFT.widthM, core.a0 + STAIR.widthM + (i + 1) * LIFT.widthM, LIFT.depthM)),
-      };
+      const { stair, lifts } = coreParts(core);
+      return { ring: toMap(ringOf(coreRect(core))), stair: toMap(ringOf(stair)), lifts: lifts.map((l) => toMap(ringOf(l))) };
     }),
     lobbies: lobbies.map((l) => toMap(ringOf(coreRect(l)))),
     spare: spare.map(({ rect, region }) => ({ ring: toMap(ringOf(rect)), areaM2: drawnArea(ringOf(rect)), storage: region !== null })),
@@ -448,7 +443,7 @@ export function planApartments(outline: Position[], blocks: Block[], heights: Fl
     const plan = planStairHomes(plate, tops, heights, homes, targetsOf(layout)?.targets);
     return plan.kind === 'ok' ? { ...plan, floors: numbered(plan.floors) } : plan;
   }
-  const pins: Pin[] = (layout.cores ?? []).map((c) => ({ at: plate.fromMap(c.at), lift: c.lift, to: c.to !== undefined && tops.includes(c.to) ? c.to : Infinity, landed: false }));
+  const pins: Pin[] = (layout.cores ?? []).map((c) => ({ at: plate.fromMap(c.at), lift: c.lift, to: c.to !== undefined && tops.includes(c.to) ? c.to : Infinity, landed: false, turn: c.turn }));
   const kept = (layout.kept ?? []).map(([p, q]): [Metres, Metres] => [plate.fromMap(p), plate.fromMap(q)]);
   const { net, plain } = networkFor(plate, tops, heights, effort);
   if (!net) return { kind: 'none', reason: TOO_NARROW };
@@ -498,7 +493,7 @@ export function planApartments(outline: Position[], blocks: Block[], heights: Fl
     if (index === solvedLevels.length - 1) ground = { lowestStoreys: level, plate, corridors, strips, cores: drawn.cores };
   });
   if (!floors.some((f) => f.homes.length)) return { kind: 'none', reason: NO_FIT };
-  return { kind: 'ok', access: 'corridor', floors: numbered(floors.reverse()), ranges: ranges.reverse(), stairs: cores.length, lifts: cores.reduce((n, c) => n + c.lifts, 0), ground: ground!, cores: cores.map((c) => ({ at: plate.toMap(coreMiddle(c)), lift: c.lifts > 0, to: topOfCore(c) })), corridors: gripsOf(plate, solvedLevels), nextStair: nextStairOf(plate, solvedLevels), dropped: kept.filter((_, id) => !solvedLevels.some((l) => [...l.filled.values()].some((f) => f.units.some((u) => u.held === id)))).length };
+  return { kind: 'ok', access: 'corridor', floors: numbered(floors.reverse()), ranges: ranges.reverse(), stairs: cores.length, lifts: cores.reduce((n, c) => n + c.lifts, 0), ground: ground!, cores: cores.map((c) => ({ at: plate.toMap(coreMiddle(c)), lift: c.lifts > 0, to: topOfCore(c), ...(c.turn ? { turn: turnOf(plate, c) } : {}) })), corridors: gripsOf(plate, solvedLevels), nextStair: nextStairOf(plate, solvedLevels), dropped: kept.filter((_, id) => !solvedLevels.some((l) => [...l.filled.values()].some((f) => f.units.some((u) => u.held === id)))).length };
 }
 
 /** One grip for each corridor, from the top down. A corridor that carries on from the floors above moves with them. */
