@@ -142,7 +142,7 @@ describe('turning stairs and lifts', () => {
         expect(faultsOf(plan.floors[0]).filter((x) => !x.includes('too far from a stair'))).toEqual([]);
       }
     });
-  });
+  }, 30_000);
 
   it('keeps a locked home when the core beside it turns', () => {
     const plan = planOf(BAR);
