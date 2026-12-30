@@ -254,7 +254,7 @@ Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this do
 8. Limits. A wing about 30 m deep keeps a dark middle that only suits storage: a courtyard or a notch would fix it, and Parti does not cut one. A small raised block may be too small for its own stairs, so its floor is left over or Parti warns. Not tried on a real iPad.
 9. How it works: `network.ts` (corridors), `stairs.ts`, `rows.ts` (homes) and `apartments.ts` (picks the best), all in `src/lib/sketch/`.
 
-### Lift cores and cross ventilation (draft PR, not merged)
+### Lift cores and cross ventilation (merged to main 30 Dec 2026, PR #43, squash 84fa4df)
 Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge PR 40, then build" for its first two findings: https://claude.ai/artifact/Gbzo1bF8BuibJWSMF7vvny
 1. A floor gets another lift core when more than 9 homes would share one, aiming for about 8. That is the most the NSW Apartment Design Guide allows (4F-1). It is a guide only: Victoria sets no number. Lifts are shared out between the cores before any are added.
 2. Parti gives some shapes one lift core all the same, when a second would cost too much floor or a front door its stair.
@@ -263,6 +263,17 @@ Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge 
 5. An extra lift can be removed under Corridors and stairs. The last one can't.
 6. The same building gets the same plan in every browser. Walls are put on a 1 cm grid while planning. Before this, rounding far below a millimetre could move a plan between 75% and 80% net. Moving a wall a few centimetres can still change the layout, by a percent or two on the building tested.
 7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways, and suggesting a courtyard or notch.
+
+### Homes around stairs (draft PR, not merged)
+Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar demo, for cues, and picked "Both, layout first": this layout, then drawing a building from a centre line.
+1. "How homes are reached" in the side bar switches a building between "Off a corridor" (the default) and "Around stairs". It is saved with the building and can be undone.
+2. Around stairs, there is no corridor. Each fire stair and lift opens onto a small landing with 3 or 4 homes: one at each end running from front to back, and one or two across from the stair. Every block has its own stairs, so homes never cross a cut.
+3. Wings must be 12.5 to 18 m deep: a stair, a landing and a home across it, up to as far as Victoria counts air crossing. Each wing must be about 12 m long or more. Parti says so when a building doesn't fit, and never changes the outline or goes back to a corridor by itself.
+4. Each stair has its own way in on the ground floor, beside the stair when there is room. Otherwise it goes through a home, and what is left joins the homes next to it. Switching layout puts the entrances back to Parti's pick.
+5. A home running front to back must fit whole rooms on each side: a living room or bedroom can't be shared between two walls.
+6. One stair a floor, so the top floor can be no more than 25 m up. Taller buildings need a corridor.
+7. In tests on slim wings about two thirds of homes get air from two sides, against about 40% off a corridor, with more lifts and stairs. Net floor area was about the same or up to 6 points better. It gives fewer, bigger homes: a 14 m deep L of 5 storeys went from 80 to 59.
+8. Mix, smallest sizes, shops and offices, and Auto split all work with it. Not yet: Arrange, locked homes, townhouses, step-backs, angled or curved walls. Not tried on a real iPad.
 
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".

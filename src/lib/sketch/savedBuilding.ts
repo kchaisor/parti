@@ -53,6 +53,7 @@ const BUILDING: Checks<Building> = {
   roofs: optional(listOf(matches<RoofRule>({ block: optional(isText), form: oneOf(...ROOF_FORMS), pitchDeg: (v) => validPitch(v as number), facingDeg: optional((v) => Number.isFinite(v)) }))),
   layout: optional(
     matches<Layout>({
+      access: optional(oneOf('stairs')),
       cores: optional(listOf(matches<CorePin>({ at: isPosition, lift: isBoolean, to: optional(isWhole(1)) }))),
       corridors: optional(isLine(1)),
       kept: optional(listOf(isLine(2, 2))),

@@ -106,6 +106,17 @@ describe('apartments box', () => {
     expect(html).toContain('Open both ends');
   });
 
+  it('offers homes around stairs, and hides the corridor controls once they are on', () => {
+    const outline = ringAt([[0, 0], [40, 0], [40, 14], [0, 14]]);
+    const plans = [{}, { access: 'stairs' as const }].map((layout) => planApartments(outline, [{ path: '', ring: outline, storeys: 4 }], 3, layout));
+    const [corridor, stairs] = plans.map((p) => box(p));
+    expect(corridor).toContain('data-testid="places"');
+    expect(corridor).toMatch(/aria-pressed="false">Around stairs</);
+    expect(stairs).not.toContain('data-testid="places"');
+    expect(stairs).toContain('<dt>Landing</dt>');
+    expect(stairs).not.toContain('Double loaded');
+  });
+
   it('gives the reason when there is no plan', () => {
     expect(box({ kind: 'none', reason: 'Too narrow.' })).toContain('Too narrow.');
   });

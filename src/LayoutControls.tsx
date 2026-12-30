@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Dispatcher } from './ApartmentsView';
-import { HOME_SIZES, type HomeKind } from './lib/sketch/apartmentRules';
+import { HOME_SIZES, STAIR_WING, type HomeKind } from './lib/sketch/apartmentRules';
 import { compass } from './lib/sketch/entrances';
 import { MAX_MIN_HOME_M2, MIN_HOME_M2, targetsOf, validMinM2, validShare, type Layout } from './lib/sketch/layout';
 import { loadedOn, sideOf, withStair, withoutCore, type Side } from './lib/sketch/places';
@@ -36,6 +36,26 @@ function MaybeNumber({ label, testId, value, placeholder, valid, onChange }: { l
   );
 }
 
+/** Off a corridor, or round stairs with none. Shown even when nothing fits, so the person can change back. */
+export function AccessChoice({ layout, dispatch }: { layout: Layout | undefined; dispatch: Dispatcher }) {
+  const now = layout?.access;
+  const button = (access: Layout['access'], label: string) => (
+    <button type="button" aria-pressed={now === access} onClick={() => now !== access && dispatch({ type: 'setAccess', access })}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="layout" data-testid="access">
+      <strong>How homes are reached</strong>
+      <div className="choice" role="group" aria-label="How homes are reached">
+        {button(undefined, 'Off a corridor')}
+        {button('stairs', 'Around stairs')}
+      </div>
+      {now && <p className="muted">No corridor: a few homes share each stair and lift, and many run from front to back. Wings need to be {STAIR_WING.minM.toFixed(1)} to {STAIR_WING.maxM} m deep.</p>}
+    </div>
+  );
+}
+
 /** The side bar's controls for corridors, stairs, the mix and the smallest sizes. */
 export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & { homes: number; dispatch: Dispatcher }) {
   if (plan.kind !== 'ok') return null;
@@ -47,7 +67,8 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
   const more = withStair(plan, layout);
   return (
     <>
-      <div className="layout" data-testid="places">
+      <AccessChoice layout={layout} dispatch={dispatch} />
+      {plan.access === 'corridor' && <div className="layout" data-testid="places">
         <strong>Corridors and stairs</strong>
         {plan.corridors.map((c, i) => {
           const now = sideOf(c);
@@ -107,7 +128,7 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
           </p>
         )}
         <p className="muted">Tap Arrange beside the building to drag them, or to lock, merge and resize single apartments.</p>
-      </div>
+      </div>}
       <div className="layout" data-testid="mix-targets">
         <strong>Apartment mix and sizes</strong>
         <table>
