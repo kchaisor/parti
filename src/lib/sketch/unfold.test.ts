@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STAIR } from './apartmentRules';
 import { BENT_STAIRS, planApartments, type ApartmentPlan } from './apartments';
 import { autoSplit } from './autoSplit';
 import { bandRing } from './bandLine';
@@ -159,6 +160,20 @@ describe('wings that meet at an angle', () => {
       // Laying the building out again keeps it.
       expect(Math.cos(liftsAt(built(planWith({ cores: turned.cores }))) - liftsAt(turned))).toBeGreaterThan(0.99);
     });
+  });
+
+  it('draws every stair at its true size, with its door on the corridor', () => {
+    const long = (p: Metres, q: Metres) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    const dragged = zigzag.map((q, i) => { const { project: p, unproject } = localProjector(ORIGIN); const [x, y] = p(q); return i === 8 ? unproject([x + 0.6, y - 0.8]) : q; });
+    for (const ring of [zigzag, dragged, band([[40, 0], [40, 110]])]) {
+      for (const f of planOf(ring).floors) for (const c of f.cores) {
+        const [a, b, d, e] = c.stair.map(project);
+        expect(c.stair).toHaveLength(4);
+        expect([long(a, b), long(b, d), long(d, e), long(e, a)].map((m) => Math.round(m * 10) / 10)).toEqual([STAIR.widthM, STAIR.depthM, STAIR.widthM, STAIR.depthM]);
+        const door: Metres = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        expect(f.corridors.some((k) => k.map(project).some((p, i, all) => pointSegmentDistance(door, [p, all[(i + 1) % all.length]]) < 0.05))).toBe(true);
+      }
+    }
   });
 
   it('says so when homes around stairs are asked for', () => {

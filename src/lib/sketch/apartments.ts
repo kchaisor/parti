@@ -10,7 +10,7 @@ import { frontOf, type Front } from './fronts';
 import { fitMix, type MixStrip } from './mix';
 import { corridorsOn, groupsOf, likelyNetworks, withPlaced, type Network } from './network';
 import type { Metres } from './projection';
-import { COST, coreParts, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, sliceWall, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
+import { COST, corePlan, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, sliceWall, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
 import { planStairHomes } from './stairHomes';
 import { EFFORT, apart, badSpacing, coreMiddle, doorsOf, escapeM, solveGroup, turnOf, walker, type Effort, type Level, type Pin, type Stop } from './stairs';
 
@@ -58,8 +58,13 @@ export interface Premises {
 }
 export interface CorePlan {
   ring: Position[];
+  /** From the end with the door, across the flights, then away from the door. */
   stair: Position[];
+  /** The wall of the stair on the corridor: across the end of the flights, or beside them. */
+  doorOn: 'end' | 'side';
   lifts: Position[][];
+  /** Floor behind a stair, too shallow for a room. */
+  services: Position[] | null;
 }
 export type Loading = 'double' | 'single' | 'none';
 export interface WingPlan {
@@ -293,10 +298,7 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
     rows,
     premises,
     corridors: [...halls.map(([main]) => main), ...halls.flatMap(([, ...rest]) => rest)].map((r) => toMap(ringOf(r))),
-    cores: cores.map((core) => {
-      const { stair, lifts } = coreParts(core);
-      return { ring: toMap(ringOf(coreRect(core))), stair: toMap(ringOf(stair)), lifts: lifts.map((l) => toMap(ringOf(l))) };
-    }),
+    cores: cores.map((core) => corePlan(core, toMap)),
     lobbies: lobbies.map((l) => toMap(ringOf(coreRect(l)))),
     spare: spare.map(({ rect, region }) => ({ ring: toMap(ringOf(rect)), areaM2: drawnArea(ringOf(rect)), storage: region !== null })),
     stores: [...new Set(spare.flatMap((s) => s.region ?? []))].map((id) => {

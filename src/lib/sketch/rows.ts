@@ -1,5 +1,5 @@
 import { CROSS_VENTILATION, HOME_SIZES, LIFT, MIN_HOME_DEPTH_M, PROGRAMS, STAIR, TYPICAL_HOME_M2, type FloorUse, type HomeKind, type HomeSize, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
-import { EPS, acrossOf, corridorRect, overlap, rectOf, type Axis, type Corridor, type Rect } from './corridors';
+import { EPS, acrossOf, alongOf, corridorRect, overlap, pointOf, rectOf, type Axis, type Corridor, type Rect } from './corridors';
 import type { FloorPlate } from './floorPlate';
 import type { Metres } from './projection';
 import { lossBetween, shortAt } from './unfold';
@@ -246,6 +246,33 @@ export function coreParts({ strip: { axis, side, line }, a0, a1, lifts, turn }: 
   };
   const { widthM, depthM } = stairSize(!!turn?.along);
   return { stair: part(0, widthM, depthM), lifts: Array.from({ length: lifts }, (_, i) => part(widthM + i * LIFT.widthM, LIFT.widthM, LIFT.depthM)) };
+}
+/** Its corners from the end with the door, across the flights, then away from the door. The door is at the corridor, at the lift end when the stair runs along it. */
+function stairway(core: Core): { corners: Metres[]; doorOn: 'end' | 'side' } {
+  const { strip: { axis, side, line }, turn } = core;
+  const [a0, a1] = alongOf(axis, coreParts(core).stair);
+  const at = (a: number, out: number) => pointOf(axis, a, line + side * out);
+  if (turn?.along) {
+    const [near, far] = turn.flip ? [a0, a1] : [a1, a0];
+    return { corners: [at(near, 0), at(near, STAIR.widthM), at(far, STAIR.widthM), at(far, 0)], doorOn: 'side' };
+  }
+  // On the left as you walk in, so every stair goes up the same way round.
+  const [left, right] = (axis === 0) === side > 0 ? [a0, a1] : [a1, a0];
+  return { corners: [at(left, 0), at(right, 0), at(right, STAIR.depthM), at(left, STAIR.depthM)], doorOn: 'end' };
+}
+const cornersOf = (r: Rect): Metres[] => [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
+/** A core as it is drawn. Floor behind it that is too shallow for a room is for pipes, ducts and meters. */
+export function corePlan<P>(core: Core, toMap: (ring: Metres[]) => P[]) {
+  const { strip: { axis, side, line }, a0, a1, depth, turn } = core;
+  const [from, to] = [stairSize(!!turn?.along).depthM, depth].map((out) => line + side * out);
+  const { corners, doorOn } = stairway(core);
+  return {
+    ring: toMap(cornersOf(coreRect(core))),
+    stair: toMap(corners),
+    doorOn,
+    lifts: coreParts(core).lifts.map((l) => toMap(cornersOf(l))),
+    services: Math.abs(to - from) > EPS ? toMap(cornersOf(rectOf(axis, a0, a1, Math.min(from, to), Math.max(from, to)))) : null,
+  };
 }
 export const onStrip = (c: Core, k: Corridor, side: 1 | -1) => c.strip.axis === k.axis && c.strip.side === side && Math.abs(c.strip.line - lineOf(k, side)) < 0.01;
 
