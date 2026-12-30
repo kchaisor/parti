@@ -80,6 +80,7 @@ export const PLAN_COLOURS = {
   corridor: ['#FFFDF5', '#F4EFE0'],
   core: ['#5E6A77', '#536070'],
   spare: ['#C9CED4', '#BCC2C9'],
+  storage: ['#DCD7E6', '#D0CADD'],
   line: '#36414D',
   coreLine: '#FFFFFF',
   selected: '#1A73E8',
@@ -167,7 +168,7 @@ export const SHADOW_STYLE = {
 
 /** The map before a lot is picked, and the one that spreads out from the lot. */
 export type MapTheme = 'dark' | 'light';
-export const THEME_CHANGE_MS = 2400;
+export const THEME_CHANGE_MS = 1800;
 export const BASEMAP_COLOURS = {
   dark: { ground: '#15191E', area: '#191E24', green: '#18231E', water: '#0D2433', building: '#20262D', casing: '#101418', path: '#303944', minor: '#2B333D', major: '#3D4854', rail: '#333C46', boundary: '#4A5663', label: '#A3B0BD', waterLabel: '#6C93AD', halo: '#15191E' },
   light: { ground: '#F4F5F6', area: '#EFF1F2', green: '#E9EFEA', water: '#DCE6EC', building: '#E6E9EC', casing: '#DDE1E5', path: '#DDE1E5', minor: '#FFFFFF', major: '#FFFFFF', rail: '#D3D8DD', boundary: '#C2C9D0', label: '#66727F', waterLabel: '#6F8DA0', halo: '#FFFFFF' },
@@ -181,3 +182,6 @@ export const SURROUNDINGS_STYLE = {
   /** See-through enough to find the lot behind a tall neighbour. */
   opacity: 0.5,
 };
+
+/** For masks and rubbing out, from 0 to 1. Only the strength counts, not the colour. */
+export const maskOf = (strength: number): string => `rgb(0 0 0 / ${strength.toFixed(4)})`;

@@ -95,6 +95,16 @@ const HOMES_PER_LIFT = 60;
 /** From the height served and roughly how many homes share the lifts. */
 export const liftsFor = (storeys: number, floorM2: number) => Math.min(4, Math.max(storeys <= 5 ? 1 : storeys <= 11 ? 2 : 3, Math.ceil((storeys * floorM2) / GROSS_PER_HOME_M2 / HOMES_PER_LIFT)));
 
+/** Homes sharing one lift and stair core on a floor. The NSW Apartment Design Guide's most is 8, used as a guide: Victoria sets none. */
+export const HOMES_PER_CORE = 8;
+/** Guess: a middling home. Layouts are scored by floor area, so they gain nothing from fewer, bigger homes. */
+export const TYPICAL_HOME_M2 = 75;
+/** Clauses 57.03-9 and 58.07-4: the share of homes with air from two sides, and how far apart the openings are. */
+export const CROSS_VENTILATION = { share: 0.4, minM: 5, maxM: 18 };
+
+/** Homes grouped round a stair and lift with no corridor. How deep a wing can be: a stair, a landing and a home across it, up to as far as air crosses. */
+export const STAIR_WING = { minM: DOUBLE_LOADED_M, maxM: CROSS_VENTILATION.maxM };
+
 export const EGRESS = {
   /** From a home's door to a stair, or to where it can go two ways to two stairs. */
   doorM: 6,

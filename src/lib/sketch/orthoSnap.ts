@@ -83,6 +83,14 @@ export function orthoSnap(
   return { point: unproject([best.ux * t, best.uy * t]), kind: best.kind, edge: best.edge };
 }
 
+/** The next leg of a line: square to the leg before it if it is close to that, or else to the lot. */
+export function legSnap(points: Position[], cursor: Position, parcel: PolygonGeometry | null, disabled = false): OrthoSnap {
+  const last = points[points.length - 1];
+  const before = points[points.length - 2];
+  const square = before ? orthoSnap(last, cursor, { type: 'Polygon', coordinates: [[before, last]] }, SNAP_ORTHO_TOLERANCE_DEG, disabled) : null;
+  return square?.kind ? square : orthoSnap(last, cursor, parcel, SNAP_ORTHO_TOLERANCE_DEG, disabled);
+}
+
 export function guideLine(edge: Edge, extendM: number = SNAP_GUIDE_EXTEND_M): Position[] {
   const { project, unproject } = localProjector(edge[0]);
   const [bx, by] = project(edge[1]);

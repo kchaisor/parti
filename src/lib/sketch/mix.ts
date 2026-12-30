@@ -1,6 +1,6 @@
 import { HOME_SIZES, type HomeKind, type Program } from './apartmentRules';
-import type { Filled, Slice } from './apartments';
 import type { Targets } from './layout';
+import type { Filled, Slice } from './rows';
 
 export interface Way {
   filled: Filled;

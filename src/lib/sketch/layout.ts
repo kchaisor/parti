@@ -5,6 +5,8 @@ import { HOME_SIZES, type HomeKind, type HomeSize } from './apartmentRules';
 export interface CorePin {
   at: Position;
   lift: boolean;
+  /** The highest floor it reaches. Left out, it goes as high as the building does there. */
+  to?: number;
 }
 
 /** A home held as it is: a point inside each end of it, half way out from the corridor. */
@@ -12,6 +14,8 @@ export type KeptHome = [Position, Position];
 
 /** What the person has decided about an apartment layout. Parti works out whatever is left out. */
 export interface Layout {
+  /** 'stairs': homes grouped round each stair and lift, with no corridor. Left out, homes open off a corridor. */
+  access?: 'stairs';
   /** Every stair and lift core. Each snaps to the nearest place it fits. */
   cores?: CorePin[];
   /** A point on each corridor that was moved. */
@@ -49,6 +53,7 @@ export function targetsOf({ mix }: Layout): { targets: Targets; total: number; s
 export function tidyLayout(layout: Layout): Layout | undefined {
   const filled = (o: object | undefined) => o && Object.values(o).some((v) => v !== undefined);
   const next: Layout = {
+    ...(layout.access ? { access: layout.access } : {}),
     ...(layout.cores?.length ? { cores: layout.cores } : {}),
     ...(layout.corridors?.length ? { corridors: layout.corridors } : {}),
     ...(layout.kept?.length ? { kept: layout.kept } : {}),

@@ -62,8 +62,12 @@ describe('moving stairs and lifts', () => {
   });
 
   it('never removes the last lift', () => {
-    expect(withoutCore(plan, undefined, lift)).toBeNull();
-    expect(withoutCore(plan, undefined, 1 - lift)!.cores).toHaveLength(plan.cores.length - 1);
+    const single = { cores: plan.cores.map((c, i) => ({ ...c, lift: i === lift })) };
+    const one = planOf(BAR, single);
+    expect(one.cores.filter((c) => c.lift)).toHaveLength(1);
+    const last = one.cores.findIndex((c) => c.lift);
+    expect(withoutCore(one, single, last)).toBeNull();
+    expect(withoutCore(one, single, one.cores.findIndex((c) => !c.lift))!.cores).toHaveLength(one.cores.length - 1);
   });
 
   it('keeps placed stairs when the building changes', () => {
@@ -110,7 +114,11 @@ describe('moving corridors', () => {
 describe('single apartments', () => {
   const plan = planOf(ELL);
   const [floor] = plan.floors;
-  const home = floor.homes.find((h) => besideHome(floor, h, 'end') && besideHome(floor, h, 'start'))!;
+  // Two plain rectangles, side by side with no stair between.
+  const home = floor.homes.find((h) => {
+    const after = besideHome(floor, h, 'end');
+    return after && h.ring.length === 4 && after.ring.length === 4 && h.areaM2 > 55 && after.areaM2 > 55;
+  })!;
   const next = besideHome(floor, home, 'end')!;
   const same = (f: FloorPlan, p: Position) => homeAt(f, p)!;
   const whole = 45 * 17 + 17 * 23;

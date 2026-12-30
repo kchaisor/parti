@@ -6,13 +6,13 @@ import { backspaceUndoes, historyKey, isPrimaryButton } from './lib/sketch/keys'
 import { AXIS_FRAME, measureSketch, type Measure } from './lib/sketch/measure';
 import { streetEdgeBearing, streetFacingDeg, type ParcelEdge, type StreetEdge } from './lib/sketch/streetEdge';
 import { canRedo, canUndo, designReducer, initialDesign, type DesignAction } from './lib/sketch/design';
-import { ringsOf, slotOf, type SketchState } from './lib/sketch/state';
+import { lineOutline, placesPoints, ringsOf, slotOf, type SketchState } from './lib/sketch/state';
 import type { SetbackLot } from './lib/sketch/pullLimits';
 import { RIGID_FREEHAND, rigidOutline } from './lib/sketch/rigid';
 import { outlineFromStroke } from './lib/sketch/strokeOutline';
 import { heightsOf } from './lib/sketch/floors';
 import { formSuggestions, type HeldView } from './lib/sketch/formInk';
-import { orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
+import { legSnap, orthoSnap, type OrthoSnap } from './lib/sketch/orthoSnap';
 import type { Position } from './lib/geo';
 import type { Tier } from './lib/sketch/stepBacks';
 import { PEN_DRAG_START_PX, SNAP_ORTHO_TOLERANCE_DEG, TOUCH_HIT_RADIUS_PX } from './lib/sketch/tolerances';
@@ -254,7 +254,20 @@ export function useSketch(
     let mouseStroke: Px[] = [];
     type PointerEvent = { lngLat: { lng: number; lat: number }; point: { x: number; y: number }; originalEvent?: { altKey?: boolean; button?: number } };
     const snapFor = (s: Extract<SketchState, { kind: 'drawing' }>, e: PointerEvent, closing: boolean): OrthoSnap =>
-      orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
+      s.mode === 'line'
+        ? legSnap(s.points, [e.lngLat.lng, e.lngLat.lat], geometryRef.current, closing || !!e.originalEvent?.altKey)
+        : orthoSnap(s.points[s.points.length - 1], [e.lngLat.lng, e.lngLat.lat], geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closing || !!e.originalEvent?.altKey);
+    /** Where the last point of a line was tapped. Snapping can put the point itself some way off. */
+    let tapped: { at: Position; point: Position } | null = null;
+    const placePoint = (at: Position, point: Position) => {
+      act({ type: 'addVertex', point });
+      tapped = { at, point };
+    };
+    /** An outline is finished on its first corner, a line on its last point again. */
+    const finishesAt = (s: SketchState, p: Px, radiusPx?: number) =>
+      s.kind === 'drawing' && (s.mode === 'line'
+        ? s.points.length >= 2 && [s.points[s.points.length - 1], ...(tapped?.point === s.points[s.points.length - 1] ? [tapped.at] : [])].some((spot) => nearFirstVertex(map, spot, p, radiusPx))
+        : s.points.length >= 3 && nearFirstVertex(map, s.points[0], p, radiusPx));
     const onClick = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent)) return;
       const pointer = touch.lastPointer();
@@ -266,13 +279,14 @@ export function useSketch(
       // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
       if (pointer === 'pen' || (pointer === 'touch' && penOnlyRef.current)) return;
       const s = stateRef.current;
-      if (!isSketching(s) || s.mode !== 'polyline') return;
-      const closing = s.kind === 'drawing' && s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point, pointer === 'touch' ? TOUCH_HIT_RADIUS_PX : undefined);
+      if ((s.kind !== 'idle' && s.kind !== 'drawing') || !placesPoints(s.mode)) return;
+      const closing = finishesAt(s, e.point, pointer === 'touch' ? TOUCH_HIT_RADIUS_PX : undefined);
       if (s.kind === 'drawing' && closing) {
         act({ type: 'finish' });
         return;
       }
-      act({ type: 'addVertex', point: s.kind === 'drawing' ? snapFor(s, e, false).point : [e.lngLat.lng, e.lngLat.lat] });
+      const at: Position = [e.lngLat.lng, e.lngLat.lat];
+      placePoint(at, s.kind === 'drawing' ? snapFor(s, e, false).point : at);
     };
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent) || touch.lastPointer() !== 'mouse') return;
@@ -304,8 +318,9 @@ export function useSketch(
       const s = stateRef.current;
       if (s.kind === 'closed' && s.placing) map.getCanvas().style.cursor = onTurnHandle(map, s, e.point) || pickBuilding(map, s, e.point, topRef.current) !== null ? 'grab' : '';
       if (s.kind !== 'drawing') return;
-      if (s.mode === 'polyline') {
-        setCursor(snapFor(s, e, s.points.length >= 3 && nearFirstVertex(map, s.points[0], e.point)));
+      if (placesPoints(s.mode)) {
+        // About to finish a line, so what shows is what will be built.
+        setCursor(s.mode === 'line' && finishesAt(s, e.point) ? null : snapFor(s, e, finishesAt(s, e.point)));
         return;
       }
       if (lastScreen && Math.hypot(e.point.x - lastScreen.x, e.point.y - lastScreen.y) < MIN_STROKE_STEP_PX) return;
@@ -337,6 +352,7 @@ export function useSketch(
           mouseGesture = null;
         } else act({ type: splitting() ? 'endSplit' : placing() ? 'endPlacing' : arranging() ? 'endArrange' : 'cancel' });
       }
+      if (e.key === 'Enter' && stateRef.current.kind === 'drawing' && placesPoints(stateRef.current.mode) && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') act({ type: 'finish' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
         e.preventDefault();
         act({ type: 'undoVertex' });
@@ -366,9 +382,10 @@ export function useSketch(
       const points = s.kind === 'drawing' ? s.points : [];
       const from = points.length ? points[points.length - 1] : geoAt(at);
       let started = points.length > 0;
-      const closes = (p: Px) => points.length >= 3 && nearFirstVertex(map, points[0], p, TOUCH_HIT_RADIUS_PX);
-      const snapped = (p: Px) => orthoSnap(from, geoAt(p), geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closes(p));
-      if (started) setCursor(snapped(at));
+      const closes = (p: Px) => finishesAt(s, p, TOUCH_HIT_RADIUS_PX);
+      const line = s.kind === 'drawing' && s.mode === 'line';
+      const snapped = (p: Px) => line ? legSnap(points, geoAt(p), geometryRef.current, closes(p)) : orthoSnap(from, geoAt(p), geometryRef.current, SNAP_ORTHO_TOLERANCE_DEG, closes(p));
+      if (started && !(line && closes(at))) setCursor(snapped(at));
       return {
         move: (moved) => {
           const p = moved[moved.length - 1];
@@ -378,13 +395,13 @@ export function useSketch(
             started = true;
             act({ type: 'addVertex', point: from });
           }
-          setCursor(snapped(p));
+          setCursor(line && closes(p) ? null : snapped(p));
         },
         end: (p) => {
           setCursor(null);
           if (!started) act({ type: 'addVertex', point: from });
           else if (closes(p)) act({ type: 'finish' });
-          else act({ type: 'addVertex', point: snapped(p).point });
+          else placePoint(geoAt(p), snapped(p).point);
         },
         cancel: () => {
           setCursor(null);
@@ -450,8 +467,9 @@ export function useSketch(
     else map.doubleClickZoom.enable();
     map.getCanvas().style.cursor = sketching || (state.kind === 'closed' && state.splitting) ? 'crosshair' : '';
     pullRef.current?.sync();
-    if (state.kind !== 'drawing' || state.mode !== 'polyline') setCursor(null);
-    liveRef.current = state.kind === 'drawing' && state.mode === 'polyline' ? live : null;
+    const placing = state.kind === 'drawing' && placesPoints(state.mode);
+    if (!placing) setCursor(null);
+    liveRef.current = placing ? live : null;
     setSketchData(map, state, liveRef.current?.point ?? null, liveRef.current, geometryRef.current);
     syncBlockCuts(map, state, !!homes);
     syncApartments(map, planned, top, roof);
@@ -492,7 +510,9 @@ export function useSketch(
     const f = frame ?? AXIS_FRAME;
     if (state.kind === 'closed') return measureSketch(state.ring, true, geometry, f);
     if (state.kind !== 'drawing' || state.mode === 'form') return null;
-    const path = state.mode === 'polyline' && cursor ? [...state.points, cursor] : state.points;
+    const band = lineOutline(state, cursor);
+    if (band) return measureSketch(band, true, geometry, f);
+    const path = placesPoints(state.mode) && cursor ? [...state.points, cursor] : state.points;
     return measureSketch(path, false, geometry, f);
   }, [state, cursor, geometry, frame]);
 

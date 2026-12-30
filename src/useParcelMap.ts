@@ -240,7 +240,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
           pitch: SELECT_PITCH,
           padding: viewPadding(map.getContainer()),
           maxZoom: 20,
-          duration: atOnce ? 0 : 2200,
+          duration: atOnce ? 0 : 1650,
           essential: true,
         },
       );
@@ -278,7 +278,7 @@ export function useParcelMap(container: RefObject<HTMLDivElement | null>, select
     clearRef.current = () => {
       changeTheme('dark', selectedGeometry);
       deselect();
-      map.easeTo({ pitch: 0, duration: 1200 });
+      map.easeTo({ pitch: 0, duration: 900 });
     };
     retryRef.current = () => {
       if (selectedPfi) runLookup(selectedPfi);

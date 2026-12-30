@@ -7,6 +7,7 @@ import { heightsOf, topOf, type FloorHeights, type UseRule } from './floors';
 import type { Layout } from './layout';
 import type { Suggestions } from './mass';
 import { localProjector, type Metres } from './projection';
+import { EFFORT } from './stairs';
 
 /** A shape this close to its bounding rectangle is laid out as one. A small notch is not worth a cut. */
 const NEARLY_RECTANGLE = 0.9;
@@ -49,13 +50,15 @@ const countBlocks = (t: Tree): number => (t ? countBlocks(t.left) + countBlocks(
  * stairs than its height calls for, and whole apartments. So any of them can go up or down without upsetting the next.
  * null when it is best left whole, or its walls are not square enough to lay out.
  */
-export function autoSplit(outline: Position[], storeys: number, heights: FloorHeights, minM2?: Layout['minM2']): Split | null {
+export function autoSplit(outline: Position[], storeys: number, heights: FloorHeights, layout: Pick<Layout, 'minM2' | 'access'> = {}): Split | null {
   const local = localProjector(outline[0]);
-  if (planApartments(outline, [{ path: '', ring: outline, storeys }], heights).kind === 'none') return null;
+  if (planApartments(outline, [{ path: '', ring: outline, storeys }], heights, { access: layout.access }, EFFORT.draft).kind === 'none') return null;
   const stairs = storeys === 1 ? 0 : topOf(heights, storeys - 1) > EGRESS.twoStairsAboveM ? 2 : 1;
 
   const sizes = [SIZES.noStair, SIZES.oneStair, SIZES.twoStairs][stairs];
 
+  /** A block that needs more stairs than its height calls for is a misfit, so there is no point finding out how many. */
+  const effort = { ...EFFORT.draft, mostStairs: Math.max(1, stairs) };
   const boxes = new Map<string, number>();
   /** How good a plain rectangle is as a block. */
   const boxScore = (length: number, depth: number): number => {
@@ -64,7 +67,7 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
     let score = boxes.get(key);
     if (score === undefined) {
       const ring = ([[0, 0], [w, 0], [w, d], [0, d]] as Metres[]).map(local.unproject);
-      const plan = planApartments(ring, [{ path: '', ring, storeys }], heights, minM2 && { minM2 });
+      const plan = planApartments(ring, [{ path: '', ring, storeys }], heights, { minM2: layout.minM2, access: layout.access }, effort);
       const homes = plan.kind === 'ok' ? plan.floors[0].homes.reduce((sum, h) => sum + h.areaM2, 0) : 0;
       score = homes - COST.block - (plan.kind === 'ok' && plan.stairs <= stairs && plan.floors.every((f) => f.escapes) ? 0 : COST.misfit);
       boxes.set(key, score);
@@ -131,4 +134,4 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
 }
 
 /** The same for a building as it stands, at its tallest. */
-export const autoSplitOf = (s: { ring: Position[]; suggestions: Suggestions; uses?: UseRule[]; layout?: Layout }) => autoSplit(s.ring, s.suggestions.storeys, heightsOf(s), s.layout?.minM2);
+export const autoSplitOf = (s: { ring: Position[]; suggestions: Suggestions; uses?: UseRule[]; layout?: Layout }) => autoSplit(s.ring, s.suggestions.storeys, heightsOf(s), s.layout);

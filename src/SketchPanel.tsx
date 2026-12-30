@@ -8,7 +8,9 @@ import { heightsOf, topOf } from './lib/sketch/floors';
 import { floorsOf } from './lib/sketch/stepBacks';
 import { FloorsView } from './FloorsView';
 import { NumberField } from './NumberField';
-import { slotOf } from './lib/sketch/state';
+import { STAIR_WING } from './lib/sketch/apartmentRules';
+import { LINE_CROSSES, MAX_LINE_WIDTH_M, MIN_LINE_WIDTH_M, validLineWidth } from './lib/sketch/bandLine';
+import { lineOutline, lineWidthOf, placesPoints, slotOf } from './lib/sketch/state';
 import { reachM, type BuiltBlock, type BuiltTier } from './useOthers';
 import { formStatus } from './lib/sketch/formInk';
 import type { Measure } from './lib/sketch/measure';
@@ -44,6 +46,7 @@ interface Props {
 
 const MODES: { id: DrawMode; label: string }[] = [
   { id: 'polyline', label: 'Polyline' },
+  { id: 'line', label: 'Line' },
   { id: 'freehand', label: 'Freehand' },
   { id: 'form', label: '3D sketch' },
 ];
@@ -51,10 +54,11 @@ const MODES: { id: DrawMode; label: string }[] = [
 const m1 = (v: number) => `${v.toFixed(1)} m`;
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-const MODE_LABEL: Record<DrawMode, string> = { polyline: 'polyline', freehand: 'freehand', form: '3D sketch' };
+const MODE_LABEL: Record<DrawMode, string> = { polyline: 'polyline', line: 'line', freehand: 'freehand', form: '3D sketch' };
 
 const MODE_HELP: Record<DrawMode, string> = {
   polyline: 'Tap or click corners on the lot. Tap the first point or press Close outline to make the building. Esc cancels.',
+  line: 'Tap or click along the middle of the building. It is drawn to the width you set, square to the lot. Tap the last point again, or press Build, to finish. Esc cancels.',
   freehand: 'Draw a rough loop around the building. It appears in 3D when you lift.',
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
@@ -129,6 +133,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
           <p className="muted">
             {MODE_HELP[state.mode]}
           </p>
+          {state.mode === 'line' && <LineWidth state={state} dispatch={dispatch} />}
           {state.notice && <p className="error">{state.notice}</p>}
         </>
       )}
@@ -147,13 +152,13 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
                 Build
               </button>
             )}
-            {state.mode === 'polyline' && (
+            {placesPoints(state.mode) && (
               <>
                 <button type="button" data-testid="undo" title="Undo last point (Backspace)" onClick={() => dispatch({ type: 'undoVertex' })}>
                   Undo
                 </button>
-                <button type="button" className="primary" data-testid="close-outline" disabled={state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
-                  Close outline
+                <button type="button" className="primary" data-testid="close-outline" disabled={state.mode === 'line' ? !lineOutline(state) : state.points.length < 3} onClick={() => dispatch({ type: 'finish' })}>
+                  {state.mode === 'line' ? 'Build' : 'Close outline'}
                 </button>
               </>
             )}
@@ -161,6 +166,8 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
               Cancel sketch
             </button>
           </div>
+          {state.mode === 'line' && <LineWidth state={state} dispatch={dispatch} />}
+          {state.mode === 'line' && state.points.length > 1 && !lineOutline(state) && <p className="error" role="alert">{LINE_CROSSES}</p>}
           {measure && <OutlineMeasure state={state} measure={measure} standards={standards} dispatch={dispatch} frame={frame} notesOpen={notesOpen} />}
         </>
       )}
@@ -196,6 +203,21 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
         </label>
       )}
     </section>
+  );
+}
+
+function LineWidth({ state, dispatch }: { state: SketchState; dispatch: Dispatch<SketchAction> }) {
+  return (
+    <NumberField
+      label="Building width (m)"
+      testId="line-width"
+      value={lineWidthOf(state)}
+      valid={validLineWidth}
+      step="0.5"
+      hint={`Use ${MIN_LINE_WIDTH_M} to ${MAX_LINE_WIDTH_M} m.`}
+      sourceHint={`${STAIR_WING.minM} to ${STAIR_WING.maxM} m also suits homes around stairs`}
+      onValid={(value) => dispatch({ type: 'setLineWidth', value })}
+    />
   );
 }
 

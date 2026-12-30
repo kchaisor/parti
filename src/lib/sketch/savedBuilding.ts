@@ -34,7 +34,7 @@ const perHome = (check: Check): Check => matches<Partial<Record<HomeKind, number
 
 const BUILDING: Checks<Building> = {
   buildingType: (v) => typeof v === 'string' && !!findBuildingType(v),
-  mode: oneOf('polyline', 'freehand', 'form'),
+  mode: oneOf('polyline', 'line', 'freehand', 'form'),
   ring: isLine(3),
   suggestions: matches<Suggestions>({
     storeys: isStoreys,
@@ -53,7 +53,8 @@ const BUILDING: Checks<Building> = {
   roofs: optional(listOf(matches<RoofRule>({ block: optional(isText), form: oneOf(...ROOF_FORMS), pitchDeg: (v) => validPitch(v as number), facingDeg: optional((v) => Number.isFinite(v)) }))),
   layout: optional(
     matches<Layout>({
-      cores: optional(listOf(matches<CorePin>({ at: isPosition, lift: isBoolean }))),
+      access: optional(oneOf('stairs')),
+      cores: optional(listOf(matches<CorePin>({ at: isPosition, lift: isBoolean, to: optional(isWhole(1)) }))),
       corridors: optional(isLine(1)),
       kept: optional(listOf(isLine(2, 2))),
       mix: optional(perHome((v) => Number.isFinite(v) && (v as number) >= 0)),

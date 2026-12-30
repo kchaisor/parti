@@ -221,7 +221,7 @@ Kelvin (25 Dec 2026): "when I draw the houses or multires it will conform to the
 6. Limits. Not checked: overshadowing, overlooking, garden area, tree canopy, open space, boundary wall average height. Which boundaries are streets comes from Site conditions, below. With Trim on, an outline over the boundary gets no setback check.
 7. Each block is checked at its own height. The floor plate is measured on the whole outline, because walls between blocks are inside it.
 
-### Drag limits (draft)
+### Drag limits (merged to main 30 Dec 2026, PR #39)
 Kelvin (29 Dec 2026): "when i drag to expand the building it should only drag out to the offset limitations that the suburb or area has according to planning limitations".
 1. A wall, corner or swung wall dragged outward stops at the setback the housing standards ask for there, for the code, zone and height of each block. A red pill names it ("4.5 m setback"). Dragging in is never limited.
 2. Clause 57 (4 to 6 storeys): 4.5 m from the street, 3 m from any street on a corner lot, 4.5 m from the sides and rear, and 6 or 12 m from a south boundary. Parti can't tell which street is the front on a corner, so the panel still says the front needs 4.5 m.
@@ -242,14 +242,56 @@ Kelvin (25 Dec 2026) chose "Show it, with one-tap Fit": nothing is reshaped unti
 ## Apartments in the massing (merged to main 26 Dec 2026, PR #19, squash f59c818)
 Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each apartment has a proper usable foot print. Show if it's double loaded or single loaded with lift core and fire stairs", and "Make sure the data is shown on the side bar".
 1. Every Multi-storey apartment building is broken into apartments as soon as it is made, on every floor. The building itself is never reshaped. "Show in building" turns the drawing off.
-2. Each wing gets a corridor. From 12.5 m deep it is double loaded (homes both sides), from 7 m single loaded, below that Parti says it is too narrow. An L is two wings that share the corner.
+2. Each wing gets a corridor. From 12.5 m deep it is double loaded (homes both sides), from 7 m single loaded, below that Parti says it is too narrow. All the corridors join up: see Smarter floor plans.
 3. A home is only placed where its living room and every bedroom can have a window: 3.5 m of outside wall for a studio, 6.7 m for 1 bedroom, 10.2 m for 2, 13.4 m for 3. Those come from the room widths in Clauses 55.03, 57.03 and 58.07 plus 0.2 m walls.
-4. Homes stop 11 m from the window: a 9 m open-plan room plus an entry and bathroom. Floor beyond that, or too small to use, is grey and listed as left over.
+4. Homes stop 11 m from the window: a 9 m open-plan room plus an entry and bathroom, or up to 12.5 m with a longer entry hall. Floor beyond that is storage and services when it is big enough, drawn lilac. Anything else is grey and listed as left over.
 5. Fire stairs go in until every front door is within 6 m of one, or of a point with a choice of two, with stairs 9 to 45 m apart. Two stairs on every floor once the top floor is more than 25 m up. These are NCC 2022 Volume One D2D3, D2D5 and D2D6. The longer sprinklered distances are not used, so a real scheme may need fewer stairs.
 6. Lifts and stairs run straight down through lower blocks. Where blocks have different heights, each range of floors has its own plan.
 7. The side bar shows apartments, net area, net to gross, lifts, stairs, the mix with sizes, and for each range of floors the loading, depth, leftover floor and a table of every apartment, numbered as on the building. "Showing floor" lifts floors off to look inside.
 8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
-9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies or rooms. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+
+### Smarter floor plans (merged to main 30 Dec 2026, PR #40)
+Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this down tight and with a much smarter planning logic. I wan't no mistakes", on a screenshot of an L-shaped building with grey areas, homes with no corridor and repeated numbers. Read as the apartment layout, not planning rules.
+1. The corridors are planned for the whole floor at once. Parti compares several joined-up networks and keeps the one that wastes least. Upper floors use the part of the same network that is inside them, so corridors stack.
+2. From 20 m deep a wing can have a pair of corridors, with homes on the outside and lifts, stairs and storage in the dark middle.
+3. Every home has its own door on a corridor that reaches a lift and a stair. A corridor no lift reaches is dropped.
+4. Homes may wrap round a stair if they keep 3 m of corridor wall. Stairs avoid good corners, and never leave a thin strip at an end wall if there is another way.
+5. Every home, shop, office and townhouse on a floor has one number, the same in the side bar and on the building.
+6. How it is checked: `faultsOf` in `src/lib/sketch/testAudit.ts` looks for homes with no door, lift, window or proper size, stairs off the corridor, long escape walks and floor counted twice or missed. The tests run it over fixed and random buildings.
+7. Guesses: 12.5 m deepest home, 20 m for a pair, 3 m of corridor wall for a wrapped home.
+8. Limits. A wing about 30 m deep keeps a dark middle that only suits storage: a courtyard or a notch would fix it, and Parti does not cut one. A small raised block may be too small for its own stairs, so its floor is left over or Parti warns. Not tried on a real iPad.
+9. How it works: `network.ts` (corridors), `stairs.ts`, `rows.ts` (homes) and `apartments.ts` (picks the best), all in `src/lib/sketch/`.
+
+### Lift cores and cross ventilation (merged to main 30 Dec 2026, PR #43, squash 84fa4df)
+Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge PR 40, then build" for its first two findings: https://claude.ai/artifact/Gbzo1bF8BuibJWSMF7vvny
+1. A floor gets another lift core when more than 9 homes would share one, aiming for about 8. That is the most the NSW Apartment Design Guide allows (4F-1). It is a guide only: Victoria sets no number. Lifts are shared out between the cores before any are added.
+2. Parti gives some shapes one lift core all the same, when a second would cost too much floor or a front door its stair.
+3. "Air from 2 sides" in the side bar and in Compare is the share of apartments with outside walls facing two ways, 5 to 18 m apart. Under 40%, the share in Clauses 57.03-9 and 58.07-4, the side bar says so and what would help. It reads the plan's shape only, so it is not a compliance check: window sizes are not known.
+4. Layouts that waste good corners score worse, but the outline sets how many corners there are. Parti does not change the outline to reach 40%.
+5. An extra lift can be removed under Corridors and stairs. The last one can't.
+6. The same building gets the same plan in every browser. Walls are put on a 1 cm grid while planning. Before this, rounding far below a millimetre could move a plan between 75% and 80% net. Moving a wall a few centimetres can still change the layout, by a percent or two on the building tested.
+7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways, and suggesting a courtyard or notch.
+
+### Homes around stairs (merged to main 30 Dec 2026, PR #44, squash 99061ac)
+Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar demo, for cues, and picked "Both, layout first": this layout, then drawing a building from a centre line.
+1. "How homes are reached" in the side bar switches a building between "Off a corridor" (the default) and "Around stairs". It is saved with the building and can be undone.
+2. Around stairs, there is no corridor. Each fire stair and lift opens onto a small landing with 3 or 4 homes: one at each end running from front to back, and one or two across from the stair. Every block has its own stairs, so homes never cross a cut.
+3. Wings must be 12.5 to 18 m deep: a stair, a landing and a home across it, up to as far as Victoria counts air crossing. Each wing must be about 12 m long or more. Parti says so when a building doesn't fit, and never changes the outline or goes back to a corridor by itself.
+4. Each stair has its own way in on the ground floor, beside the stair when there is room. Otherwise it goes through a home, and what is left joins the homes next to it. Switching layout puts the entrances back to Parti's pick.
+5. A home running front to back must fit whole rooms on each side: a living room or bedroom can't be shared between two walls.
+6. One stair a floor, so the top floor can be no more than 25 m up. Taller buildings need a corridor.
+7. In tests on slim wings about two thirds of homes get air from two sides, against about 40% off a corridor, with more lifts and stairs. Net floor area was about the same or up to 6 points better. It gives fewer, bigger homes: a 14 m deep L of 5 storeys went from 80 to 59.
+8. Mix, smallest sizes, shops and offices, and Auto split all work with it. Not yet: Arrange, locked homes, townhouses, step-backs, angled or curved walls. Not tried on a real iPad.
+
+### Draw a line, get a building (draft PR, not merged)
+The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
+1. Line is a drawing mode beside Polyline, Freehand and 3D sketch. Tap or click along the middle of the building and it shows at full width as you go. The width starts at 14 m, can be 5 to 40 m, and can be changed at any time while drawing.
+2. Each leg snaps square to the leg before it, or to the nearest boundary. Hold Alt to draw at any angle.
+3. Tap the last point again, press Enter or press Build to finish. Undo and Backspace take back the last point. With the Pencil, dragging draws the next leg live.
+4. Parti won't build a line that makes the building run into itself, or that bends back by more than 120 degrees, and says so.
+5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
+6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, because a building has one outline with no holes; a U or a C works. Not tried on a real iPad.
 
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
@@ -359,7 +401,7 @@ Not built. No implementation, ideas only. Draw a stroke across a corner or edge 
 
 ## Dark map and surrounding buildings (merged to main 27 Dec 2026, PR #30)
 Kelvin (26 Dec 2026): "change it to a dark theme map, and then when I click on a site it slowly fades into a white theme also with surrounding buildings and context shown but obviously just a certain radius ... Allow me to adjust the radius of how much context to show". This brings building footprints, once out of v1, in as context only.
-1. The map, search box and other cards open dark. Picking a lot spreads white out from it in a circle with a clean edge, in 2.4 seconds, along with the zoom and tilt. "Close and return to plan" closes the circle back in to the lot and leaves the map dark. Kelvin (28 and 29 Dec 2026): "with the black to white fade, can it be more of a spread instead of a fade?", then "lets try a pixelated spread", then, on a phone, "Doesn't look pixelated" and "Still looks the same, it should be square pixels flowing in or out", then, once the squares showed, "Looks abit tacky can we make it look better", then "can we go back to the spread but with a gradient", which dropped the pixels, and last "lets redo one more flow without graident" and "make sure the cards/huds are are affected by the flow as well". The cards, search box, credits and zoom buttons change, come and go as the circle crosses them. A lot reopened on reload is white at once. How it works: `src/map/themeSpread.ts` puts a picture of the old map on a plain canvas over the new one. The circle cuts that picture away. Copies of the cards in the old colours are cut the same way, and the real ones show only where the circle has passed. People whose device asks for less motion get the spread too, and a phone that stalls plays the rest late instead of skipping it.
+1. The map, search box and other cards open dark. Picking a lot spreads white out from it in a circle with a wide, soft gradient at its edge, in 1.8 seconds (Kelvin, 30 Dec 2026: "make spread slightly faster"; it was 2.4), along with the zoom and tilt. "Close and return to plan" closes the circle back in to the lot and leaves the map dark. Kelvin (28 and 29 Dec 2026): "with the black to white fade, can it be more of a spread instead of a fade?", then "lets try a pixelated spread", then, on a phone, "Doesn't look pixelated" and "Still looks the same, it should be square pixels flowing in or out", then, once the squares showed, "Looks abit tacky can we make it look better", then "can we go back to the spread but with a gradient", which dropped the pixels, and last "lets redo one more flow without graident" and "make sure the cards/huds are are affected by the flow as well", then (30 Dec) "also do a version with gradient flow". The cards, search box, credits and zoom buttons change, come and go as the gradient crosses them. A lot reopened on reload is white at once. How it works: `src/map/themeSpread.ts` puts a picture of the old map on a plain canvas over the new one. The gradient rubs that picture out. Copies of the cards in the old colours fade the same way over the real ones. The gradient's width (half of the way from the lot to the furthest corner) is a guess. People whose device asks for less motion get the spread too, and a phone that stalls plays the rest late instead of skipping it.
    - On a phone (up to 700 px wide) the panel sits over the bottom 44% and the search box and credit step aside while a lot is picked, so the zoom has room. The rest of Parti is still not laid out for phones.
 2. The buildings around the lot then stand up in 3D, see-through so the design shows behind a neighbour. The view stops about 30 m wider than the lot, so the neighbours are in it.
 3. "Surrounding buildings", at the top right, slides from off to 500 m, measured from the lot's boundary. It starts at 150 m (a guess) and is remembered on the device.

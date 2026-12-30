@@ -14,6 +14,7 @@ import { formSuggestions, type DrawnForm, type FormInk, type HeldView, type InkP
 import { localProjector, type Metres } from './projection';
 import { setbackGuard, type SetbackLot } from './pullLimits';
 import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './placing';
+import { LINE_WIDTH_M, bandRing, validLineWidth } from './bandLine';
 import { tidyLayout, type Layout } from './layout';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
@@ -21,7 +22,10 @@ import { MIN_OUTLINE_AREA_M2, simplifyStroke } from './simplify';
 import { alignToSite } from './siteAlign';
 import { SNAP_UNCHANGED_M } from './tolerances';
 
-export type DrawMode = 'polyline' | 'freehand' | 'form';
+/** 'line': down the middle of a building of a set width. */
+export type DrawMode = 'polyline' | 'line' | 'freehand' | 'form';
+/** Modes that place one point at a time. */
+export const placesPoints = (mode: DrawMode) => mode === 'polyline' || mode === 'line';
 
 export interface Snap {
   original: Position[];
@@ -54,8 +58,8 @@ export interface BuildingDrag {
 export type SketchState =
   | { kind: 'none' }
   | { kind: 'needType' }
-  | ({ kind: 'idle'; buildingType: string; mode: DrawMode; notice?: string; changingType?: boolean } & Site)
-  | ({ kind: 'drawing'; buildingType: string; mode: DrawMode; points: Position[]; ink?: FormInk; changingType?: boolean } & Site)
+  | ({ kind: 'idle'; buildingType: string; mode: DrawMode; lineWidthM?: number; notice?: string; changingType?: boolean } & Site)
+  | ({ kind: 'drawing'; buildingType: string; mode: DrawMode; lineWidthM?: number; points: Position[]; ink?: FormInk; changingType?: boolean } & Site)
   | ({
       kind: 'closed';
       buildingType: string;
@@ -112,6 +116,7 @@ export type SketchAction =
   | { type: 'openTypePicker' }
   | { type: 'undoVertex' }
   | { type: 'setMode'; mode: DrawMode }
+  | { type: 'setLineWidth'; value: number }
   | { type: 'addVertex'; point: Position }
   | { type: 'finish' }
   | { type: 'strokeStart'; point: Position }
@@ -160,6 +165,7 @@ export type SketchAction =
   | { type: 'endArrange' }
   /** Where stairs, lifts and corridors go. Anything left out goes back to Parti's pick. */
   | { type: 'setPlaces'; places: Pick<Layout, 'cores' | 'corridors' | 'kept'> }
+  | { type: 'setAccess'; access: Layout['access'] }
   | { type: 'setMix'; mix: Pick<Layout, 'mix' | 'minM2'> }
   /** Buildings are counted from 0, in the order of buildingsOf. */
   | { type: 'selectBuilding'; index: number }
@@ -297,7 +303,12 @@ const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i 
 /** What stays from one step of drawing to the next: the open picker and the other buildings. */
 const carried = (s: Typed): { changingType?: true } & Site => ({ ...(s.changingType ? { changingType: true } : {}), ...siteOf(s) });
 
-export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && s.mode === 'polyline';
+export const canUndoVertex = (s: SketchState) => s.kind === 'drawing' && placesPoints(s.mode);
+
+const widthKept = (s: SketchState) => ((s.kind === 'idle' || s.kind === 'drawing') && s.lineWidthM ? { lineWidthM: s.lineWidthM } : {});
+export const lineWidthOf = (s: SketchState) => ((s.kind === 'idle' || s.kind === 'drawing') && s.lineWidthM) || LINE_WIDTH_M;
+/** The outline a line being drawn makes so far, or null. */
+export const lineOutline = (s: SketchState, next: Position | null = null) => (s.kind === 'drawing' && s.mode === 'line' ? bandRing(next ? [...s.points, next] : s.points, lineWidthOf(s)) : null);
 
 /** Squares up a drawn ring, to its rigid shape if it has one. Any other curve stays a curve: squaring it up would flatten it into facets. */
 export function squareUp(ring: Position[], curved: boolean, rigid?: Position[] | null): { ring: Position[]; snap?: Snap } {
@@ -370,7 +381,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
     case 'chooseType':
       if (!findBuildingType(action.id)) return state;
       if (state.kind === 'needType') return { kind: 'idle', buildingType: action.id, mode: 'polyline' };
-      if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode, ...siteOf(state) };
+      if (state.kind === 'idle') return { kind: 'idle', buildingType: action.id, mode: state.mode, ...widthKept(state), ...siteOf(state) };
       if ((state.kind === 'drawing' || state.kind === 'closed') && state.changingType) {
         const { changingType: _open, ...rest } = state;
         const next = { ...rest, buildingType: action.id };
@@ -385,16 +396,18 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind === 'closed') return { ...withoutSelection(state), changingType: true };
       return state.kind === 'idle' || state.kind === 'drawing' ? { ...state, changingType: true } : state;
     case 'undoVertex':
-      if (state.kind !== 'drawing' || state.mode !== 'polyline') return state;
+      if (state.kind !== 'drawing' || !placesPoints(state.mode)) return state;
       if (state.points.length > 1) return { ...state, points: state.points.slice(0, -1) };
-      return { kind: 'idle', buildingType: state.buildingType, mode: 'polyline', ...carried(state) };
+      return { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...widthKept(state), ...carried(state) };
     case 'setMode':
-      return state.kind === 'idle' ? { kind: 'idle', buildingType: state.buildingType, mode: action.mode, ...carried(state) } : state;
+      return state.kind === 'idle' ? { kind: 'idle', buildingType: state.buildingType, mode: action.mode, ...widthKept(state), ...carried(state) } : state;
+    case 'setLineWidth':
+      return (state.kind === 'idle' || state.kind === 'drawing') && state.mode === 'line' && validLineWidth(action.value) ? { ...state, lineWidthM: action.value } : state;
     case 'addVertex': {
-      if (state.kind === 'idle' && state.mode === 'polyline') {
-        return { kind: 'drawing', buildingType: state.buildingType, mode: 'polyline', points: [action.point], ...siteOf(state) };
+      if (state.kind === 'idle' && placesPoints(state.mode)) {
+        return { kind: 'drawing', buildingType: state.buildingType, mode: state.mode, ...widthKept(state), points: [action.point], ...siteOf(state) };
       }
-      if (state.kind === 'drawing' && state.mode === 'polyline') {
+      if (state.kind === 'drawing' && placesPoints(state.mode)) {
         const last = state.points[state.points.length - 1];
         if (last[0] === action.point[0] && last[1] === action.point[1]) return state;
         return { ...state, points: [...state.points, action.point] };
@@ -402,6 +415,10 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state;
     }
     case 'finish':
+      if (state.kind === 'drawing' && state.mode === 'line') {
+        const ring = lineOutline(state);
+        return ring ? { kind: 'closed', buildingType: state.buildingType, mode: 'line', ring, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...carried(state) } : state;
+      }
       if (state.kind === 'drawing' && state.mode === 'polyline' && state.points.length >= 3 && polygonAreaM2(state.points) >= MIN_OUTLINE_AREA_M2) {
         const { ring, snap } = squarePlaced(state.points);
         return { kind: 'closed', buildingType: state.buildingType, mode: 'polyline', ring, suggestions: defaultSuggestions(guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...carried(state) };
@@ -464,7 +481,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return { kind: 'closed', buildingType: state.buildingType, mode: 'form', ring, suggestions: formSuggestions(heightM, guessedStoreys(state)), confirmed: false, ...(snap ? { snap } : {}), ...carried(state) };
     }
     case 'cancel':
-      return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...carried(state) } : state;
+      return state.kind === 'drawing' ? { kind: 'idle', buildingType: state.buildingType, mode: state.mode, ...widthKept(state), ...carried(state) } : state;
     case 'setStoreys':
       if (state.kind === 'closed' && isSplit(state.split) && validStoreys(action.value)) {
         return withSplit(state, mapStoreys(state.split, () => action.value, state.selectedBlock));
@@ -618,6 +635,12 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return state.kind === 'closed' && state.arranging ? withoutSplitting(state) : state;
     case 'setPlaces':
       return isResting(state) ? withLayout(state, { cores: undefined, corridors: undefined, kept: undefined, ...action.places }) : state;
+    case 'setAccess': {
+      if (!isResting(state) || state.layout?.access === action.access) return state;
+      // Ways in were placed for the other layout. Every stair needs its own.
+      const { entrances: _entrances, ...rest } = withoutTools(state);
+      return withLayout(rest, { access: action.access });
+    }
     case 'setMix':
       return isResting(state) ? withLayout(state, { mix: undefined, minM2: undefined, ...action.mix }) : state;
     case 'selectBuilding': {

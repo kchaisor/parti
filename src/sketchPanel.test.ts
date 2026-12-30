@@ -93,7 +93,7 @@ describe('apartments box', () => {
     const html = box(plan);
     const each = plan.floors[0].homes.length;
     expect(html).toContain(`data-testid="homes">${each * 4}<`);
-    expect(html).toContain('Double loaded</strong>, 18.0 m deep');
+    expect(html).toContain('Double loaded</strong>, wing 18.0 m deep');
     expect(html).toContain(`data-testid="stairs">${plan.stairs}<`);
     expect(html).toContain(`data-testid="lifts">${plan.lifts}<`);
     expect(html).toMatch(/data-testid="efficiency">\d\d%</);
@@ -104,6 +104,17 @@ describe('apartments box', () => {
     expect(html).toContain('Parti&#x27;s guesses');
     expect(html).toContain('South side, to the street, by a lobby');
     expect(html).toContain('Open both ends');
+  });
+
+  it('offers homes around stairs, and hides the corridor controls once they are on', () => {
+    const outline = ringAt([[0, 0], [40, 0], [40, 14], [0, 14]]);
+    const plans = [{}, { access: 'stairs' as const }].map((layout) => planApartments(outline, [{ path: '', ring: outline, storeys: 4 }], 3, layout));
+    const [corridor, stairs] = plans.map((p) => box(p));
+    expect(corridor).toContain('data-testid="places"');
+    expect(corridor).toMatch(/aria-pressed="false">Around stairs</);
+    expect(stairs).not.toContain('data-testid="places"');
+    expect(stairs).toContain('<dt>Landing</dt>');
+    expect(stairs).not.toContain('Double loaded');
   });
 
   it('gives the reason when there is no plan', () => {
