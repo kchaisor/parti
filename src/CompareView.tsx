@@ -8,6 +8,7 @@ import { apartmentStats } from './lib/sketch/apartmentStats';
 import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import { heightsOf, topOf } from './lib/sketch/floors';
+import { isNotch } from './lib/sketch/openings';
 import { buildingName } from './lib/sketch/panelCopy';
 import { comingThrough, partsIn } from './lib/sketch/roofCuts';
 import type { RoofPoint } from './lib/sketch/roofs';
@@ -77,6 +78,12 @@ function standardsText(all: OtherOnSite[], { zones, geometry, edges }: Site): st
 
 const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
 
+function openingsText(all: OtherOnSite[]): string {
+  const openings = all.flatMap((o) => o.building.openings ?? []);
+  const notches = openings.filter(isNotch).length;
+  return [...counted(openings.length - notches, 'courtyard'), ...(notches === 1 ? ['1 notch'] : notches ? [`${notches} notches`] : [])].join(', ');
+}
+
 /** One design's drawing and numbers, for every building on the lot. */
 function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
   const { geometry, streetDeg } = site;
@@ -95,6 +102,7 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
     ['Type', `${all.length > 1 ? `${all.length} buildings: ` : ''}${types}`],
     ['Height', `${storeysText(all.flatMap((o) => o.blocks))}, ${tallestM.toFixed(1)} m`],
     ['Footprint', m2(all.reduce((sum, o) => sum + o.footprintM2, 0))],
+    ['Openings', openingsText(all) || 'None'],
     ['GFA', m2(all.reduce((sum, o) => sum + gfaOf(o.tiers), 0))],
     ['Apartments', stats ? `${stats.homes}` : NO_NUMBER],
     ['Mix', mix?.join(', ') || NO_NUMBER],

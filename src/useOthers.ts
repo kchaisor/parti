@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { PolygonGeometry } from './lib/geo';
+import type { PolygonGeometry, Position } from './lib/geo';
 import { planApartments, type FloorPlan } from './lib/sketch/apartments';
 import { blocksOf, type Block } from './lib/sketch/blocks';
 import { heightsOf, topOf, type FloorHeights } from './lib/sketch/floors';
@@ -7,9 +7,10 @@ import { coreHeads } from './lib/sketch/coreHeads';
 import { roofRuleAt, roofShape, roofsOver, type RoofShape } from './lib/sketch/roofs';
 import type { Tier } from './lib/sketch/stepBacks';
 import { findBuildingType } from './lib/sketch/buildingTypes';
-import { footprintOf, type Footprint } from './lib/sketch/clip';
+import { footprintOf, joinedFootprint, type Footprint } from './lib/sketch/clip';
+import { pierced } from './lib/sketch/openings';
 import { openEntrances } from './lib/sketch/entrances';
-import { othersOf, siteOf, splitOf, tiersIn, type Building, type Form, type SketchState } from './lib/sketch/state';
+import { cutoutsIn, othersOf, siteOf, splitOf, tiersIn, type Building, type Form, type SketchState } from './lib/sketch/state';
 
 /** A block with its footprint on the lot, after any trim. */
 export interface BuiltBlock extends Block {
@@ -23,11 +24,17 @@ export interface BuiltTier extends Tier {
   roof?: RoofShape;
 }
 
-const standOn = <B extends Block>(parts: B[], s: Form, parcel: PolygonGeometry | null) => parts.map((b) => ({ ...b, footprint: footprintOf(b.ring, parcel, s.suggestions.trim) }));
+/** The ground some outline covers, less any courtyards and notches. */
+const groundOf = (ring: Position[], cutouts: Position[][], s: Form, parcel: PolygonGeometry | null) => joinedFootprint(pierced(ring, cutouts).map((r) => footprintOf(r, parcel, s.suggestions.trim)));
+export const builtFootprint = (s: Form, parcel: PolygonGeometry | null): Footprint => groundOf(s.ring, cutoutsIn(s), s, parcel);
 
-export const builtBlocks = (s: Form, parcel: PolygonGeometry | null): BuiltBlock[] => standOn(blocksOf(s.ring, splitOf(s)), s, parcel);
+/** Each block with its whole outline. Its footprint leaves out courtyards and notches. */
+export function builtBlocks(s: Form, parcel: PolygonGeometry | null): BuiltBlock[] {
+  const cutouts = cutoutsIn(s);
+  return blocksOf(s.ring, splitOf(s)).map((b) => ({ ...b, footprint: groundOf(b.ring, cutouts, s, parcel) }));
+}
 export function builtTiers(s: Form, parcel: PolygonGeometry | null): BuiltTier[] {
-  const tiers = standOn(tiersIn(s), s, parcel);
+  const tiers = tiersIn(s).map((t) => ({ ...t, footprint: footprintOf(t.ring, parcel, s.suggestions.trim) }));
   const roofs = roofsOver(tiers, s.roofs, s.ring);
   return tiers.map((t, i) => (roofs[i] && t.footprint.kind === 'ok' && !t.footprint.trimmed ? { ...t, roof: roofs[i] } : t));
 }
@@ -60,7 +67,7 @@ export interface OtherOnSite {
 
 function homesOf(b: Building, tiers: BuiltTier[], streetDeg: number | null): FloorPlan[] | null {
   if (findBuildingType(b.buildingType)?.kind !== 'apartments' || tiers.some((k) => k.footprint.kind !== 'ok' || k.footprint.trimmed)) return null;
-  const plan = planApartments(b.ring, tiers, heightsOf(b), b.layout);
+  const plan = planApartments(b.ring, tiers, heightsOf(b), b.layout, undefined, cutoutsIn(b));
   return plan.kind === 'ok' ? openEntrances(plan, b.entrances, streetDeg, b.uses).floors : null;
 }
 
@@ -73,7 +80,7 @@ function workOut(building: Building, parcel: PolygonGeometry | null, streetDeg: 
   if (kept && kept.parcel === parcel && kept.streetDeg === streetDeg) return kept;
   const blocks = builtBlocks(building, parcel);
   const plain = builtTiers(building, parcel);
-  const footprint = footprintOf(building.ring, parcel, building.suggestions.trim);
+  const footprint = builtFootprint(building, parcel);
   const floors = homesOf(building, plain, streetDeg);
   const heads = floors ? coreHeads(floors, plain, heightsOf(building)) : [];
   const tiers = hideCores(plain, heads, building);

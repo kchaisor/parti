@@ -3,6 +3,7 @@ import type { Position } from '../lib/geo';
 import { storeyBlocks, topStoreyTone, validFloorHeight, validStoreys } from '../lib/sketch/mass';
 import { topOf, usualHeight, type FloorHeights } from '../lib/sketch/floors';
 import type { FloorPlan } from '../lib/sketch/apartments';
+import { wallsIn } from '../lib/sketch/openings';
 import { comingThrough } from '../lib/sketch/roofCuts';
 import type { RoofPoint, RoofShape } from '../lib/sketch/roofs';
 import type { Tier } from '../lib/sketch/stepBacks';
@@ -184,7 +185,7 @@ const roofUnder = (parts: MassPart[], head: Tier) => parts.find((p) => p.roof &&
 /** The sloped roofs, and the edges of every roof, stair and lift. */
 export function roofDrawing({ parts, heights, heads = [], still }: MassBuilding): RoofDrawing {
   const tall = Math.max(0, ...parts.flatMap((p) => (p.selected ? [p.storeys] : [])));
-  const sides = (ring: Position[], z: number, colour: string, widthPx: number) => ring.map((at, i): RoofLine => ({ ends: [{ at, z }, { at: ring[(i + 1) % ring.length], z }], colour, widthPx, still }));
+  const sides = (ring: Position[], z: number, colour: string, widthPx: number) => wallsIn(ring).map(([at, to]): RoofLine => ({ ends: [{ at, z }, { at: to, z }], colour, widthPx, still }));
   const drawn = parts.map(({ rings, storeys, selected, roof }): RoofDrawing => {
     const top = topOf(heights, storeys);
     const up = (p: { at: Position; up: number }): Point3 => ({ at: p.at, z: top + p.up });

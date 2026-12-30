@@ -53,6 +53,9 @@ function inTriangle(p: Metres, a: Metres, b: Metres, c: Metres): boolean {
   return cross(a, b, p) >= -EPS && cross(b, c, p) >= -EPS && cross(c, a, p) >= -EPS;
 }
 
+/** A ring that runs in to a courtyard and out again passes the same corner twice. */
+const apart = (p: Metres, q: Metres) => p !== q && (p[0] !== q[0] || p[1] !== q[1]);
+
 export function triangulate(ringIn: Metres[]): Metres[][] | null {
   const ring = dropCollinear(counterClockwise(openRing(ringIn)));
   if (ring.length < 3) return null;
@@ -68,7 +71,7 @@ export function triangulate(ringIn: Metres[]): Metres[][] | null {
       if (cross(a, b, c) <= EPS) continue;
       const blocked = idx.some((j) => {
         const p = ring[j];
-        return p !== a && p !== b && p !== c && inTriangle(p, a, b, c);
+        return apart(p, a) && apart(p, b) && apart(p, c) && inTriangle(p, a, b, c);
       });
       if (blocked) continue;
       triangles.push([a, b, c]);
@@ -161,6 +164,16 @@ function centreOf(points: Position[]): Position {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+}
+
+/** The footprint of a building in several pieces. */
+export function joinedFootprint(pieces: Footprint[]): Footprint {
+  const untrimmedAreaM2 = pieces.reduce((sum, p) => sum + p.untrimmedAreaM2, 0);
+  const bad = pieces.find((p) => p.kind === 'unsupported');
+  if (bad) return { ...bad, untrimmedAreaM2 };
+  const ok = pieces.flatMap((p) => (p.kind === 'ok' ? [p] : []));
+  if (!ok.length) return { kind: 'empty', untrimmedAreaM2 };
+  return { kind: 'ok', rings: ok.flatMap((p) => p.rings), areaM2: ok.reduce((sum, p) => sum + p.areaM2, 0), untrimmedAreaM2, trimmed: ok.length < pieces.length || ok.some((p) => p.trimmed) };
 }
 
 export function footprintOf(outline: Position[], parcel: PolygonGeometry | null, trim: boolean): Footprint {

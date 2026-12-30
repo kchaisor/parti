@@ -260,7 +260,7 @@ Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this do
 5. Every home, shop, office and townhouse on a floor has one number, the same in the side bar and on the building.
 6. How it is checked: `faultsOf` in `src/lib/sketch/testAudit.ts` looks for homes with no door, lift, window or proper size, stairs off the corridor, long escape walks and floor counted twice or missed. The tests run it over fixed and random buildings.
 7. Guesses: 12.5 m deepest home, 20 m for a pair, 3 m of corridor wall for a wrapped home.
-8. Limits. A wing about 30 m deep keeps a dark middle that only suits storage: a courtyard or a notch would fix it, and Parti does not cut one. A small raised block may be too small for its own stairs, so its floor is left over or Parti warns. Not tried on a real iPad.
+8. Limits. A wing about 30 m deep keeps a dark middle that only suits storage: a courtyard or a notch fixes it (see Courtyards and notches). A small raised block may be too small for its own stairs, so its floor is left over or Parti warns. Not tried on a real iPad.
 9. How it works: `network.ts` (corridors), `stairs.ts`, `rows.ts` (homes) and `apartments.ts` (picks the best), all in `src/lib/sketch/`.
 
 ### Lift cores and cross ventilation (merged to main 30 Dec 2026, PR #43, squash 84fa4df)
@@ -268,10 +268,10 @@ Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge 
 1. A floor gets another lift core when more than 9 homes would share one, aiming for about 8. That is the most the NSW Apartment Design Guide allows (4F-1). It is a guide only: Victoria sets no number. Lifts are shared out between the cores before any are added.
 2. Parti gives some shapes one lift core all the same, when a second would cost too much floor or a front door its stair.
 3. "Air from 2 sides" in the side bar and in Compare is the share of apartments with outside walls facing two ways, 5 to 18 m apart. Under 40%, the share in Clauses 57.03-9 and 58.07-4, the side bar says so and what would help. It reads the plan's shape only, so it is not a compliance check: window sizes are not known.
-4. Layouts that waste good corners score worse, but the outline sets how many corners there are. Parti does not change the outline to reach 40%.
+4. Layouts that waste good corners score worse, but the outline sets how many corners there are. Parti does not change the outline to reach 40%, but can suggest a courtyard or notch.
 5. An extra lift can be removed under Corridors and stairs. The last one can't.
 6. The same building gets the same plan in every browser. Walls are put on a 1 cm grid while planning. Before this, rounding far below a millimetre could move a plan between 75% and 80% net. Moving a wall a few centimetres can still change the layout, by a percent or two on the building tested.
-7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways, and suggesting a courtyard or notch.
+7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways. Suggesting a courtyard or notch came later (see Courtyards and notches).
 
 ### Homes around stairs (merged to main 30 Dec 2026, PR #44, squash 99061ac)
 Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar demo, for cues, and picked "Both, layout first": this layout, then drawing a building from a centre line.
@@ -284,14 +284,25 @@ Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar 
 7. In tests on slim wings about two thirds of homes get air from two sides, against about 40% off a corridor, with more lifts and stairs. Net floor area was about the same or up to 6 points better. It gives fewer, bigger homes: a 14 m deep L of 5 storeys went from 80 to 59.
 8. Mix, smallest sizes, shops and offices, and Auto split all work with it. Not yet: Arrange, locked homes, townhouses, step-backs, angled or curved walls. Not tried on a real iPad.
 
-### Draw a line, get a building (draft PR, not merged)
+### Draw a line, get a building (merged to main 30 Dec 2026, PR #45, squash bd440f0)
 The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 1. Line is a drawing mode beside Polyline, Freehand and 3D sketch. Tap or click along the middle of the building and it shows at full width as you go. The width starts at 14 m, can be 5 to 40 m, and can be changed at any time while drawing.
 2. Each leg snaps square to the leg before it, or to the nearest boundary. Hold Alt to draw at any angle.
 3. Tap the last point again, press Enter or press Build to finish. Undo and Backspace take back the last point. With the Pencil, dragging draws the next leg live.
 4. Parti won't build a line that makes the building run into itself, or that bends back by more than 120 degrees, and says so.
 5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
-6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, because a building has one outline with no holes; a U or a C works. Not tried on a real iPad.
+6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, but a wide building can have a courtyard cut into it, and a U or a C works. Not tried on a real iPad.
+
+### Courtyards and notches (draft PR, not merged)
+Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build: cut openings into deep buildings to bring in light and air, for some floor area.
+1. Courtyard, beside the building, starts it. Drag a box on the roof, or tap for 9 x 9 m. Inside the building it is a courtyard. Within 2 m of a wall it runs out through that wall and is a notch.
+2. Drag an opening to move it, or type its size in the side bar under Courtyards and notches. Remove is in both places. Every step can be undone. Up to 12 openings a building, each side 3 m or more.
+3. An opening goes through every floor. Homes, corridors, stairs, roofs, step-backs, GFA, footprint, site coverage, shadows, Fit, saved options and Compare all count it. A notch stays open when its wall is pulled.
+4. Suggest one tries up to 48 places, lays the apartments out round each, looks again near the best, and shows up to two: most floor area in homes, and most homes with air from two sides (40% first, then floor area). Each shows figures before and after. Nothing is cut until Add it. It says so when no opening would clearly help. It runs off the page's main thread, so the map stays smooth.
+5. On the L-shaped building that prompted this (66 m long, 5 storeys), one 9 x 9 m courtyard takes homes with air from two sides from 31% to 43%, or home floor area from 6,973 to 7,363 m², with 80 homes either way. GFA falls from 8,795 to 8,390 m².
+6. Guesses: 9 m across, which Clause 57.02 asks between buildings of 4 to 6 storeys and Parti uses inside one. Narrower openings get a "check by hand" note. A suggestion must gain 1% of home floor or 5 points of air, and may cost up to 12% of home floor for air.
+7. Limits. Openings are rectangles, square to the building's longest wall, and the same on every floor. Setbacks are measured to the full outline, so a notch does not count as extra setback. Auto split picks its cuts without looking at openings. "Around stairs" needs slim wings on every side of an opening. Suggest one took about 16 seconds in a test browser. On a phone the Courtyard button can sit behind the map credit: Draw one in the side bar does the same. Not tried on a real iPad.
+8. How it works: `openings.ts` cuts the floors, `suggestOpenings.ts` and `openingWorker.ts` look for places, `openingOverlay.ts` draws the outlines.
 
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".
@@ -412,7 +423,7 @@ Kelvin (26 Dec 2026): "change it to a dark theme map, and then when I click on a
 7. How it works: `src/map/basemap.ts` gives each basemap layer one plain colour per theme, from `BASEMAP_COLOURS`, because MapLibre can only fade plain colours. Relief shading, patterns, road shields and one-way arrows are dropped, as they can't change colour. `src/lib/surroundings.ts` measures and picks the buildings.
 8. Limits. OpenStreetMap is patchy in the suburbs, so a gap is not proof of an empty lot. Flat roofs, flat ground. A joined terrace is counted once and comes in whole. Buildings load as the view reaches them, so the count can grow. Neighbours are not in the shadow, setback or privacy checks.
 
-## Measured heights around a lot (draft)
+## Measured heights around a lot (merged to main 28 Dec 2026, PR #31, squash 83b174f)
 Kelvin (28 Dec 2026): "Build both", to a draft with free council height surveys, the suburbs staying grey.
 1. In the City of Melbourne, the buildings around a lot come from the council's 2023 Building Footprints (CC BY 4.0). They keep their steps: a tower stands on its podium. About four in five were captured in May 2018, and the rest up to May 2023.
 2. Overture Maps outlines fill in what the survey has no building for. They have a height only where OpenStreetMap has one, and are grey otherwise. Microsoft's estimated heights are left out: they give one-storey and two-storey buildings nearly the same height.

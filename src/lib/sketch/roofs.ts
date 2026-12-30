@@ -2,6 +2,7 @@ import type { Position } from '../geo';
 import { insideRing, signedAreaM, triangulate } from './clip';
 import { floorPlate } from './floorPlate';
 import { pointSegmentDistance } from './measure';
+import { loopsIn, wallsIn } from './openings';
 import { plateDepthM } from './plateDepth';
 import { localProjector, type Metres } from './projection';
 
@@ -278,7 +279,7 @@ function frameOf(outline: Position[]): Frame {
 function longest(ring: Metres[]): Metres {
   let best: Metres = [1, 0];
   let most = 0;
-  for (const [p, q] of edgesOf(ring)) {
+  for (const [p, q] of wallsIn(ring)) {
     const m = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (m > most + SAME_LENGTH_M) [best, most] = [[(q[0] - p[0]) / m, (q[1] - p[1]) / m], m];
   }
@@ -316,7 +317,8 @@ function facesOf(frame: Frame, outline: Position[], rule: RoofRule, drawn: Posit
   const slope = (way: Metres, at: number): Plane => [way[0] * steep, way[1] * steep, -at * steep];
   const back = (way: Metres): Metres => [-way[0], -way[1]];
   const wings = () => {
-    const plate = floorPlate(outline, [{ path: '', ring: outline, storeys: 1 }]);
+    const [outer, ...courtyards] = loopsIn(outline);
+    const plate = floorPlate(outer, [{ path: '', ring: outline, storeys: 1 }], courtyards);
     if (!plate) return null;
     const { project } = localProjector(outline[0]);
     const zero = project(plate.toMap([0, 0]));

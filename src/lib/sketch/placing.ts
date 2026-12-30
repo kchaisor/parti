@@ -74,6 +74,7 @@ const CARRY: Carry = {
   steps: (steps, _move, turnDeg) => (turnDeg ? steps.map((s) => turnFacing(s, turnDeg)) : steps),
   roofs: (roofs, _move, turnDeg) => (turnDeg ? roofs.map((r) => turnFacing(r, turnDeg)) : roofs),
   layout: moveLayout,
+  openings: (openings, move) => openings.map((o) => ({ ...o, ring: o.ring.map(move) })),
 };
 
 export function moveBuilding<B extends Building>(building: B, motion: Motion): B {

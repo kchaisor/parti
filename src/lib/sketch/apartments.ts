@@ -273,7 +273,10 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
     }
   }
   // Where two corridors cross, the first has the crossing.
-  const halls = corridors.map((k, i) => minus(corridorRect(k), corridors.slice(0, i).map(corridorRect)).sort((a, b) => areaOf(b) - areaOf(a)));
+  const halls = corridors.map((k, i) => {
+    const parts = minus(corridorRect(k), corridors.slice(0, i).map(corridorRect)).sort((a, b) => areaOf(b) - areaOf(a));
+    return parts.length ? parts : [corridorRect(k)];
+  });
   const spare = spareOf(plate, to, used, corridors);
   const areaM2 = plate.storeys.reduce((sum, column, i) => sum + column.reduce((n, s, j) => n + (s >= to || (from === 1 && s > 0) ? drawnArea(ringOf({ x0: plate.xs[i], x1: plate.xs[i + 1], y0: plate.ys[j], y1: plate.ys[j + 1] })) : 0), 0), 0);
   return {
@@ -430,10 +433,10 @@ function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, ef
 /**
  * Breaks a building into apartments. The corridors are planned for the whole building at once: many sets are tried, and
  * the one that wastes least floor across every storey wins. Then lifts and fire stairs that run straight down, then homes
- * in what is left. Nothing here changes the building. `blocks` can be tiers. A draft is quicker and a little less tight.
+ * in what is left. Nothing here changes the building. `blocks` can be tiers, and `cutouts` are courtyards and notches. A draft is quicker and a little less tight.
  */
-export function planApartments(outline: Position[], blocks: Block[], heights: FloorHeights, layout: Layout = {}, effort: Effort = EFFORT.full): ApartmentPlan {
-  const plate = floorPlate(outline, blocks);
+export function planApartments(outline: Position[], blocks: Block[], heights: FloorHeights, layout: Layout = {}, effort: Effort = EFFORT.full, cutouts: Position[][] = []): ApartmentPlan {
+  const plate = floorPlate(outline, blocks, cutouts);
   if (!plate) return { kind: 'none', reason: NOT_SQUARE };
   const tops = [...new Set(blocks.map((b) => b.storeys))].sort((a, b) => b - a);
   const homes: Program = { ...PROGRAMS.apartments, sizes: sizesFor(layout) };

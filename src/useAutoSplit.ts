@@ -8,7 +8,7 @@ import { RISE_MS } from './map/massRise';
 /** Splits a new apartment building into blocks once it has risen. Its own undo step, so undo gives one block again. */
 export function useAutoSplit(state: SketchState, justBuilt: boolean, dispatch: Dispatch<SketchAction>): void {
   const tried = useRef<Position[] | null>(null);
-  const idle = state.kind === 'closed' && !state.split && !state.pull && !state.drag && !state.splitting;
+  const idle = state.kind === 'closed' && !state.split && !state.pull && !state.drag && !state.splitting && !state.opening;
   const fresh = idle && justBuilt && findBuildingType(state.buildingType)?.kind === 'apartments' ? state : null;
   useEffect(() => {
     if (!fresh || tried.current === fresh.ring) return;

@@ -1,5 +1,6 @@
 import type { PolygonGeometry, Position } from '../geo';
 import { insideRing, signedAreaM } from './clip';
+import { wallsIn } from './openings';
 import { facingOf } from './roofs';
 import { localProjector, type Metres } from './projection';
 
@@ -107,8 +108,7 @@ export function axoOf(buildings: Standing[], lot: PolygonGeometry, frontDeg: num
       const level = Math.round(s.base * 100);
       const floor = floors.get(level) ?? { walls: [], tops: [] };
       floors.set(level, floor);
-      ring.forEach((a, i) => {
-        const b = ring[(i + 1) % ring.length];
+      wallsIn(ring).forEach(([a, b]) => {
         // Counter-clockwise, so a wall that runs to the right faces the viewer.
         if (b[0] - a[0] <= 1e-6) return;
         floor.walls.push({ points: [onPage(a, s.base), onPage(b, s.base), onPage(b, s.height), onPage(a, s.height)], colour: s.colour, light: b[1] > a[1] ? LIGHT.right : LIGHT.left, away: (a[1] + b[1]) / 2 });

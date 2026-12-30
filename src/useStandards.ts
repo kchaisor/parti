@@ -55,6 +55,7 @@ export function useStandards(
       blocks: closed && tiers ? asBlocks(tiers, heightsOf(state)) : [{ ring: outline, storeys, heights: floorHeightM }],
       ...(closed ? { coreTopM: coreTop(heads, heightsOf(state)) } : {}),
       outline,
+      ...(closed ? { openings: state.openings } : {}),
       footprintM2: closed && footprint?.kind === 'ok' ? footprint.areaM2 : null,
       within: measure.within,
       others: around,
@@ -62,14 +63,14 @@ export function useStandards(
   }, [state, measure, footprint, tiers, heads, zones, parcel, edges, around]);
 
   const building = state.kind === 'closed' && state.confirmed && !state.pull && !state.drag ? state : null;
-  const { ring, split, suggestions, buildingType, uses, steps, roofs } = building ?? {};
+  const { ring, split, suggestions, buildingType, uses, steps, roofs, openings } = building ?? {};
   const coreRiseM = heads?.length ? CORE_RISE_M : undefined;
   const fit = useMemo(() => {
     const type = buildingType && findBuildingType(buildingType);
     if (!ring || !suggestions || !type || !parcel) return null;
     const { storeys, trim } = suggestions;
-    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, coreRiseM, trim, others: around });
-  }, [ring, split, suggestions, uses, steps, roofs, coreRiseM, buildingType, zones, parcel, edges, around]);
+    return fitToStandards({ ring, storeys, ...(split ? { split } : {}) }, { kind: type.kind, zones, parcel, edges, heights: heightsOf({ suggestions, uses }), steps, roofs, openings, coreRiseM, trim, others: around });
+  }, [ring, split, suggestions, uses, steps, roofs, openings, coreRiseM, buildingType, zones, parcel, edges, around]);
 
   return useMemo(() => (result ? { result, fit } : null), [result, fit]);
 }
@@ -89,6 +90,7 @@ export function checkEach(buildings: OtherOnSite[], current: OtherBuilding | nul
         blocks: asBlocks(o.tiers, heightsOf(o.building)),
         coreTopM: coreTop(o.heads, heightsOf(o.building)),
         outline: ring,
+        openings: o.building.openings,
         footprintM2: o.footprintM2,
         within: !!measureSketch(ring, true, parcel)?.within,
         others: [...buildings.filter((p) => p !== o).map(asOther), ...(current ? [current] : [])],

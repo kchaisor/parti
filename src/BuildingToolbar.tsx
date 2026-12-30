@@ -3,6 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { autoSplitOf } from './lib/sketch/autoSplit';
 import { cornerCuts, isSplit, type Block } from './lib/sketch/blocks';
 import type { DesignAction } from './lib/sketch/design';
+import { USUAL_OPENING_M, openingName } from './lib/sketch/openings';
 import { blockName, storeyRange } from './lib/sketch/panelCopy';
 import { besideHome, locked, merged, unlocked } from './lib/sketch/places';
 import type { Apartments } from './useApartments';
@@ -88,7 +89,7 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring, building?.splitting, building?.placing, building?.arranging, apartments?.pickedHome]);
+  }, [mapRef, ring, building?.splitting, building?.opening, building?.selectedOpening, building?.placing, building?.arranging, apartments?.pickedHome]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
@@ -132,6 +133,18 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
                 Done
               </button>
             </>
+          ) : building.opening ? (
+            <>
+              <span className="tool-note">Drag a box on the roof, or tap for {USUAL_OPENING_M} × {USUAL_OPENING_M} m. Against a wall it makes a notch.</span>
+              {building.selectedOpening !== undefined && building.openings?.[building.selectedOpening] && (
+                <button type="button" data-testid="toolbar-opening-remove" onClick={() => dispatch({ type: 'removeOpening', index: building.selectedOpening! })}>
+                  Remove {openingName(building.openings[building.selectedOpening], building.selectedOpening).toLowerCase()}
+                </button>
+              )}
+              <button type="button" data-testid="opening-done" onClick={() => dispatch({ type: 'endOpening' })}>
+                Done
+              </button>
+            </>
           ) : building.placing ? (
             <>
               <span className="tool-note">Drag {othersOf(state).length ? 'a' : 'the'} building to move it, or the round handle to turn it</span>
@@ -168,6 +181,9 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
               </button>
               <button type="button" data-testid="split" onClick={() => dispatch({ type: 'startSplit' })}>
                 Split
+              </button>
+              <button type="button" data-testid="open-up" onClick={() => dispatch({ type: 'startOpening' })}>
+                Courtyard
               </button>
               {canArrange && !building.layout?.access && (
                 <button type="button" data-testid="arrange" onClick={() => dispatch({ type: 'startArrange' })}>

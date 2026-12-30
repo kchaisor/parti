@@ -15,6 +15,7 @@ import { localProjector, type Metres } from './projection';
 import { setbackGuard, type SetbackLot } from './pullLimits';
 import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './placing';
 import { LINE_WIDTH_M, bandRing, validLineWidth } from './bandLine';
+import { MAX_OPENINGS, cutoutsOf, type Opening } from './openings';
 import { tidyLayout, type Layout } from './layout';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
@@ -83,10 +84,16 @@ export type SketchState =
       steps?: StepBack[];
       /** The form of the roof, where it isn't flat. */
       roofs?: RoofRule[];
+      /** Courtyards and notches, through every floor. */
+      openings?: Opening[];
       /** What the person has decided about the apartment layout. */
       layout?: Layout;
       /** Lines drawn now cut the building. */
       splitting?: boolean;
+      /** Courtyards and notches can be drawn now. */
+      opening?: boolean;
+      /** The one picked, by its place in `openings`. */
+      selectedOpening?: number;
       /** Stairs, lifts and corridors can be dragged now. */
       arranging?: boolean;
       /** Dragging moves and turns the whole building. */
@@ -137,6 +144,12 @@ export type SketchAction =
   | { type: 'addCuts'; cuts: NewCut[] }
   /** Replaces every cut with Parti's own. Heights and uses stay where they were. */
   | { type: 'autoSplit'; split: Split }
+  | { type: 'startOpening' }
+  | { type: 'endOpening' }
+  | { type: 'selectOpening'; index: number | null }
+  | { type: 'addOpening'; opening: Opening }
+  | { type: 'changeOpening'; index: number; opening: Opening }
+  | { type: 'removeOpening'; index: number }
   | { type: 'selectBlock'; path: string | null }
   | { type: 'joinBlocks' }
   /** For every floor, or for one. null gives a floor back the usual height. */
@@ -189,19 +202,23 @@ type Typed = Exclude<SketchState, { kind: 'none' } | { kind: 'needType' }>;
 export type Closed = Extract<SketchState, { kind: 'closed' }>;
 
 /** What gives a building its shape. */
-export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'roofs' | 'suggestions'>;
+export type Form = Pick<Closed, 'ring' | 'split' | 'steps' | 'uses' | 'roofs' | 'suggestions' | 'openings'>;
 
 export const splitOf = (s: Form): Split => s.split ?? { storeys: s.suggestions.storeys };
 /** Every part of the building with its own outline and height. */
-export const tiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps);
+export const tiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps, s.openings);
+/** The same with no courtyards or notches, for cuts, which run right across a block. */
+export const solidTiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps);
+/** What the courtyards and notches take from a building. */
+export const cutoutsIn = (s: Pick<Form, 'ring' | 'openings'>) => cutoutsOf(s.ring, s.openings);
 
-type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'selectedBlock' | 'splitting' | 'arranging' | 'placing' | 'drag';
+type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'selectedBlock' | 'splitting' | 'opening' | 'selectedOpening' | 'arranging' | 'placing' | 'drag';
 
 /** One building on the lot: the design, without the selection or anything half done. */
 export type Building = Omit<Closed, 'kind' | keyof Site | Passing>;
 
 export function buildingOf(s: Closed): Building {
-  const { kind: _kind, others: _others, slot: _slot, option: _option, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
+  const { kind: _kind, others: _others, slot: _slot, option: _option, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, opening: _opening, selectedOpening: _picked, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
   return building;
 }
 
@@ -280,7 +297,7 @@ function recut(s: Closed, cuts: Split): Closed {
 }
 
 function withoutSplitting(s: Closed): Closed {
-  const { splitting: _splitting, arranging: _arranging, ...rest } = s;
+  const { splitting: _splitting, opening: _opening, selectedOpening: _picked, arranging: _arranging, ...rest } = s;
   return rest;
 }
 
@@ -295,7 +312,7 @@ function withLayout(s: Closed, change: Partial<Layout>): Closed {
   return layout ? { ...rest, layout } : rest;
 }
 
-/** Only one of splitting, arranging and moving is on at a time. */
+/** Only one of splitting, opening up, arranging and moving is on at a time. */
 const withoutTools = (s: Closed) => withoutSplitting(withoutPlacing(s));
 
 const validIndex = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i < n;
@@ -510,6 +527,33 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       const next = recut(state, action.split);
       return JSON.stringify(next.split) === JSON.stringify(state.split) ? state : next;
     }
+    case 'startOpening': {
+      if (!isResting(state)) return state;
+      const { selectedBlock: _block, ...rest } = withoutTools(withoutSelection(state));
+      return { ...rest, opening: true };
+    }
+    case 'endOpening':
+      return state.kind === 'closed' && state.opening ? withoutSplitting(state) : state;
+    case 'selectOpening': {
+      if (!isResting(state) || !state.opening || (action.index !== null && !validIndex(action.index, state.openings?.length ?? 0))) return state;
+      const { selectedOpening: _picked, ...rest } = state;
+      return action.index === null ? rest : { ...rest, selectedOpening: action.index };
+    }
+    case 'addOpening': {
+      const all = state.kind === 'closed' ? (state.openings ?? []) : [];
+      if (!isResting(state) || all.length >= MAX_OPENINGS) return state;
+      return { ...state, openings: [...all, action.opening], ...(state.opening ? { selectedOpening: all.length } : {}) };
+    }
+    case 'changeOpening': {
+      if (!isResting(state) || !state.openings || !validIndex(action.index, state.openings.length)) return state;
+      return { ...state, openings: state.openings.map((o, i) => (i === action.index ? action.opening : o)) };
+    }
+    case 'removeOpening': {
+      if (!isResting(state) || !state.openings || !validIndex(action.index, state.openings.length)) return state;
+      const { openings, selectedOpening: _picked, ...rest } = state;
+      const left = openings.filter((_, i) => i !== action.index);
+      return left.length ? { ...rest, openings: left } : rest;
+    }
     case 'selectBlock': {
       if (!isResting(state) || !isSplit(state.split)) return state;
       const { selectedBlock: _block, ...rest } = withoutSplitting(withoutSelection(state));
@@ -612,7 +656,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       return isEditable(state) && state.pull ? withoutPull(state) : state;
     case 'applyFit': {
       if (!isResting(state)) return state;
-      const { snap: _snap, splitting: _splitting, arranging: _arranging, ...rest } = withoutSelection(state);
+      const { snap: _snap, ...rest } = withoutSplitting(withoutSelection(state));
       const { ring, split, storeys } = action.form;
       const { suggestions } = state;
       const lowered = storeys === suggestions.storeys ? suggestions : { ...suggestions, storeys, edited: { ...suggestions.edited, storeys: true } };

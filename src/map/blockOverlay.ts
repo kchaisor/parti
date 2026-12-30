@@ -1,7 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { blockAt, cutsFromLine, frontAt, hitAt, visibleCuts, type BlockView, type NewCut } from '../lib/sketch/blocks';
 import { heightsOf, topOf } from '../lib/sketch/floors';
-import { buildingsOf, othersOf, tiersIn, type Building, type Closed, type Form, type SketchState } from '../lib/sketch/state';
+import { buildingsOf, othersOf, solidTiersIn, tiersIn, type Building, type Closed, type Form, type SketchState } from '../lib/sketch/state';
 import type { Tier } from '../lib/sketch/stepBacks';
 import type { Position } from '../lib/geo';
 import { insideRing } from '../lib/sketch/clip';
@@ -62,7 +62,7 @@ export function hiddenBy(map: MapLibreMap, buildings: Form[], top?: number): (px
 /** The cuts a line drawn between two pixels would make. */
 export function cutsBetween(map: MapLibreMap, s: Closed, from: Px, to: Px): NewCut[] {
   const view = blockView(map, s);
-  return view ? cutsFromLine(tiersIn(s), from, to, view) : [];
+  return view ? cutsFromLine(solidTiersIn(s), from, to, view) : [];
 }
 
 function overlayFor(map: MapLibreMap) {
@@ -115,7 +115,7 @@ export function showCutPreview(map: MapLibreMap, s: Closed, line: [Px, Px] | nul
     return;
   }
   drawn.setAttribute('d', pathOf([line]));
-  const blocks = tiersIn(s);
+  const blocks = solidTiersIn(s);
   const lines = cutsFromLine(blocks, line[0], line[1], view).map(({ path, cut }) => {
     const storeys = Math.max(0, ...blocks.filter((b) => b.path === path).map((b) => b.storeys));
     return cut.map((p) => view.cam.project([...view.project(p), view.flat ? 0 : topOf(view.heights, storeys)]));

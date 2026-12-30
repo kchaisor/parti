@@ -1,8 +1,9 @@
 import type { PolygonGeometry, Position } from '../geo';
 import { blocksOf, isSplit, mapStoreys, maxStoreys, type Split } from './blocks';
 import type { BuildingKind } from './buildingTypes';
-import { footprintOf, insideRing, selfIntersects, signedAreaM } from './clip';
+import { footprintOf, insideRing, joinedFootprint, selfIntersects, signedAreaM } from './clip';
 import { measureSketch, parcelCentre, pointSegmentDistance, polygonAreaM2, segmentDistance } from './measure';
+import { builtAreaM2, cutoutsOf, pierced, type Opening } from './openings';
 import { plateDepthM } from './plateDepth';
 import { topOf, type FloorHeights } from './floors';
 import { floorsOf, steppedInM, tiersOf, type StepBack } from './stepBacks';
@@ -42,6 +43,7 @@ export interface FitLot {
   /** Fit keeps these as they are. */
   steps?: StepBack[];
   roofs?: RoofRule[];
+  openings?: Opening[];
   /** How far the stairs and lifts rise above the top floor, where there are any. A faceted roof goes over them. */
   coreRiseM?: number;
   trim: boolean;
@@ -66,7 +68,7 @@ const wallsOf = (ring: Metres[]) => ring.map((p, i): Wall => [p, ring[(i + 1) % 
 const dot = (a: Metres, b: Metres) => a[0] * b[0] + a[1] * b[1];
 
 export function checkForm(form: FittedForm, lot: FitLot): StandardsResult {
-  const footprint = footprintOf(form.ring, lot.parcel, lot.trim);
+  const footprint = joinedFootprint(pierced(form.ring, cutoutsOf(form.ring, lot.openings)).map((r) => footprintOf(r, lot.parcel, lot.trim)));
   const tiers = tiersIn(form, lot);
   const roofs = roofsOver(tiers, footprint.kind === 'ok' && footprint.trimmed ? [] : lot.roofs, form.ring);
   // The apartments are not laid out again for every try, so a core could be under any faceted roof, even against a wall.
@@ -200,10 +202,11 @@ function pullToSetbacks(start: FittedForm, lot: FitLot, ground: Ground, need: Ne
 }
 
 /** Pulls the rear wall in until the building covers no more than `limitM2`, then the other walls if that isn't enough. */
-function pullToCoverage(form: FittedForm, limitM2: number, street: ParcelEdge | null, ground: Ground): FittedForm | null {
+function pullToCoverage(form: FittedForm, limitM2: number, street: ParcelEdge | null, ground: Ground, openings: Opening[] | undefined): FittedForm | null {
   let { ring } = form;
+  const coveredM2 = (r: Position[]) => builtAreaM2(r, openings);
   const tried = new Set<number>();
-  while (polygonAreaM2(ring) > limitM2) {
+  while (coveredM2(ring) > limitM2) {
     const m = ring.map(ground.project);
     const turn = Math.sign(signedAreaM(m));
     const order = wallsOf(m)
@@ -214,14 +217,14 @@ function pullToCoverage(form: FittedForm, limitM2: number, street: ParcelEdge | 
     const { i, lengthM } = order[0];
     tried.add(i);
     const pull = (t: number) => pushPullEdge(ring, i, -t, null)?.ring ?? ring;
-    let [lo, hi] = [0, (2 * (polygonAreaM2(ring) - limitM2)) / Math.max(lengthM, 1)];
+    let [lo, hi] = [0, (2 * (coveredM2(ring) - limitM2)) / Math.max(lengthM, 1)];
     // Leave at least half the building's depth: the next wall takes the rest.
     const across = m.map((p) => dot(p, outward([m[i], m[(i + 1) % m.length]], turn)));
     hi = Math.min(hi, (Math.max(...across) - Math.min(...across)) / 2);
-    if (polygonAreaM2(pull(hi)) <= limitM2) {
+    if (coveredM2(pull(hi)) <= limitM2) {
       for (let k = 0; k < 40; k++) {
         const mid = (lo + hi) / 2;
-        if (polygonAreaM2(pull(mid)) <= limitM2) hi = mid;
+        if (coveredM2(pull(mid)) <= limitM2) hi = mid;
         else lo = mid;
       }
     }
@@ -230,10 +233,10 @@ function pullToCoverage(form: FittedForm, limitM2: number, street: ParcelEdge | 
   return { ...form, ring };
 }
 
-const floorAreaM2 = (f: FittedForm, lot: FitLot) => tiersIn(f, lot).reduce((sum, t) => sum + polygonAreaM2(t.ring) * floorsOf(t), 0);
+const floorAreaM2 = (f: FittedForm, lot: FitLot) => tiersOf(f.ring, f.split ?? { storeys: f.storeys }, lot.steps, lot.openings).reduce((sum, t) => sum + polygonAreaM2(t.ring) * floorsOf(t), 0);
 const m2 = (v: number) => `${Math.round(v).toLocaleString('en-AU')} m²`;
 
-function summaryOf(before: FittedForm, after: FittedForm): string {
+function summaryOf(before: FittedForm, after: FittedForm, openings: Opening[] | undefined): string {
   const parts: string[] = [];
   const old = blocksIn(before);
   if (old.length > 1) {
@@ -243,7 +246,7 @@ function summaryOf(before: FittedForm, after: FittedForm): string {
     if (lowered) parts.push(`lowers ${lowered} ${lowered === 1 ? 'block' : 'blocks'}`);
     if (gone) parts.push(`removes ${gone} ${gone === 1 ? 'block' : 'blocks'}`);
   } else if (after.storeys < before.storeys) parts.push(`${before.storeys} to ${after.storeys} ${after.storeys === 1 ? 'storey' : 'storeys'}`);
-  const [a, b] = [polygonAreaM2(before.ring), polygonAreaM2(after.ring)];
+  const [a, b] = [builtAreaM2(before.ring, openings), builtAreaM2(after.ring, openings)];
   if (Math.round(a) !== Math.round(b)) parts.push(`footprint ${m2(a)} to ${m2(b)}`);
   const text = parts.join(', ') || 'nudges the walls in';
   return `${text[0].toUpperCase()}${text.slice(1)}.`;
@@ -296,7 +299,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
     const cover = maxCoverage(zone, code);
     const fits = rules.flatMap((rule): FittedForm[] => {
       const inside = pullToSetbacks(capped, lot, ground, needWith(rule));
-      const pulled = inside && cover !== null ? pullToCoverage(inside, cover * lotM2 - othersM2, longestStreet, ground) : inside;
+      const pulled = inside && cover !== null ? pullToCoverage(inside, cover * lotM2 - othersM2, longestStreet, ground, lot.openings) : inside;
       if (!pulled) return [];
       // Pulling a wall past a cut can drop the tallest block.
       const form = { ...pulled, storeys: maxStoreys(blocksIn(pulled)) };
@@ -308,7 +311,7 @@ export function fitToStandards(start: FittedForm, lot: FitLot): FitPlan | null {
     });
     if (fits.length) {
       const form = fits.reduce((a, b) => (floorAreaM2(b, lot) > floorAreaM2(a, lot) ? b : a));
-      return { kind: 'fit', form, summary: summaryOf(start, form) };
+      return { kind: 'fit', form, summary: summaryOf(start, form, lot.openings) };
     }
   }
   return { kind: 'cannot', reason: "Fit can't meet these figures without making the building too small to use. Move or redraw it." };

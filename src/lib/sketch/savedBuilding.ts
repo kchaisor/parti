@@ -5,6 +5,7 @@ import { findBuildingType } from './buildingTypes';
 import type { UseRule } from './floors';
 import type { CorePin, Layout } from './layout';
 import { validFloorHeight, validStoreys, type Suggestions } from './mass';
+import type { Opening } from './openings';
 import { ROOF_FORMS, validPitch, type RoofRule } from './roofs';
 import { buildingsOf, type Building, type SavedDesign, type Snap } from './state';
 import type { StepBack } from './stepBacks';
@@ -51,6 +52,7 @@ const BUILDING: Checks<Building> = {
   uses: optional(listOf(matches<UseRule>({ floor: isWhole(1), block: optional(isText), use: oneOf(...Object.keys(PROGRAMS)) }))),
   steps: optional(listOf(matches<StepBack>({ from: isWhole(2), depthM: isPositive, facingDeg: optional((v) => Number.isFinite(v)) }))),
   roofs: optional(listOf(matches<RoofRule>({ block: optional(isText), form: oneOf(...ROOF_FORMS), pitchDeg: (v) => validPitch(v as number), facingDeg: optional((v) => Number.isFinite(v)) }))),
+  openings: optional(listOf(matches<Opening>({ ring: isLine(4, 4), open: optional(listOf(oneOf(0, 1, 2, 3))) }))),
   layout: optional(
     matches<Layout>({
       access: optional(oneOf('stairs')),
