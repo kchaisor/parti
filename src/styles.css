@@ -122,6 +122,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
 .sketch p.muted { margin: 1px 0; }
 .sketch fieldset { border: 0; margin: 0; padding: 0; }
 .sketch label { display: block; padding: 2px 0; }
+.sketch input[data-testid='line-width'] { display: block; width: 88px; min-height: 44px; margin-top: 4px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; }
 .sketch .modes { display: flex; gap: 6px; }
 .sketch .row { display: flex; gap: 8px; }
 .panel .sketch .row button.primary { background: var(--close-enabled-bg); border: 0; color: var(--close-enabled-text); }

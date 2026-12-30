@@ -1,7 +1,7 @@
 import type { FilterSpecification, GeoJSONSource, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry, Position } from '../lib/geo';
 import { EDGE_LABEL_TEXT_PX, edgeLabels, placeEdgeLabels, visibleEdgeLabels, type ScreenProjector, type ScreenUnprojector } from '../lib/sketch/edgeLabels';
-import { othersOf, type SketchState } from '../lib/sketch/state';
+import { lineOutline, othersOf, placesPoints, type SketchState } from '../lib/sketch/state';
 import { guideLine, type OrthoSnap } from '../lib/sketch/orthoSnap';
 import { SKETCH_COLOURS, SKETCH_STYLE } from '../theme';
 import { MASS_LAYER } from './mass';
@@ -70,12 +70,17 @@ export function sketchCollection(state: SketchState, cursor: Position | null, pr
     pushEdgeLabels(features, edgeLabels(state.ring, null, true), state.ring, project, unproject, parcel);
   }
   if (state.kind === 'drawing') {
+    const band = lineOutline(state, cursor);
+    if (band) {
+      features.push({ type: 'Feature', properties: { role: 'fill' }, geometry: { type: 'Polygon', coordinates: [[...band, band[0]]] } });
+      features.push({ type: 'Feature', properties: { role: 'line', confirmed: true }, geometry: { type: 'LineString', coordinates: [...band, band[0]] } });
+    }
     if (state.points.length > 1) {
       const path: SketchFeature['geometry'] = { type: 'LineString', coordinates: state.points };
       features.push({ type: 'Feature', properties: { role: 'casing' }, geometry: path });
       features.push({ type: 'Feature', properties: { role: 'line' }, geometry: path });
     }
-    if (state.mode === 'polyline') {
+    if (placesPoints(state.mode)) {
       const last = state.points[state.points.length - 1];
       if (cursor) features.push({ type: 'Feature', properties: { role: 'live' }, geometry: { type: 'LineString', coordinates: [last, cursor] } });
       if (cursor && snap?.kind && snap.edge) {
@@ -214,7 +219,7 @@ export function setSketchData(map: MapLibreMap, state: SketchState, cursor: Posi
 }
 
 export function syncSnapPill(map: MapLibreMap, state: SketchState, cursor: Position | null, snap: SnapView | null): void {
-  if (state.kind === 'drawing' && state.mode === 'polyline' && cursor && snap?.kind) showSnapPill(map, cursor, snap.kind);
+  if (state.kind === 'drawing' && placesPoints(state.mode) && cursor && snap?.kind) showSnapPill(map, cursor, snap.kind);
   else removeSnapPill(map);
 }
 
