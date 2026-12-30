@@ -100,6 +100,7 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
     ['Mix', mix?.join(', ') || NO_NUMBER],
     ['Other uses', premises || NO_NUMBER],
     ['Net area', stats ? `${m2(stats.netM2)}, ${Math.round(stats.efficiency * 100)}% of gross` : NO_NUMBER],
+    ['Air from 2 sides', stats?.homes ? `${Math.floor(stats.crossVentilated * 100 + 1e-6)}% of apartments` : NO_NUMBER],
     ['Lifts and stairs', stats ? `${cores.reduce((n, c) => n + c.lifts.length, 0)} and ${cores.length}` : NO_NUMBER],
     ['Housing standards', standards],
   ];

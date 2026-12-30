@@ -52,7 +52,7 @@ const countBlocks = (t: Tree): number => (t ? countBlocks(t.left) + countBlocks(
  */
 export function autoSplit(outline: Position[], storeys: number, heights: FloorHeights, minM2?: Layout['minM2']): Split | null {
   const local = localProjector(outline[0]);
-  if (planApartments(outline, [{ path: '', ring: outline, storeys }], heights).kind === 'none') return null;
+  if (planApartments(outline, [{ path: '', ring: outline, storeys }], heights, {}, EFFORT.draft).kind === 'none') return null;
   const stairs = storeys === 1 ? 0 : topOf(heights, storeys - 1) > EGRESS.twoStairsAboveM ? 2 : 1;
 
   const sizes = [SIZES.noStair, SIZES.oneStair, SIZES.twoStairs][stairs];

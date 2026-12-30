@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from '../geo';
-import { EGRESS, HOME_SIZES, homeSize, liftsFor } from './apartmentRules';
+import { EGRESS, HOMES_PER_CORE, HOME_SIZES, homeSize, liftsFor } from './apartmentRules';
 import { NOT_SQUARE, TOO_NARROW, planApartments, type FloorPlan } from './apartments';
 import { apartmentStats, floorRange } from './apartmentStats';
 import { addCut, blocksOf, cornerCuts, type Split } from './blocks';
@@ -165,6 +165,46 @@ describe('faults an architect would send back', () => {
     const first = planApartments(ring, blocks, FLOOR_M);
     if (first.kind !== 'ok') throw new Error(first.reason);
     expect(planApartments(ring, blocks, FLOOR_M, { cores: first.cores })).toMatchObject({ kind: 'ok', stairs: first.stairs, floors: [{ homes: first.floors[0].homes.map((h) => ({ kind: h.kind })) }] });
+  });
+});
+
+describe('lift cores and air from two sides', () => {
+  const liftCores = (f: FloorPlan) => f.cores.filter((c) => c.lifts.length > 0).length;
+
+  it.each<[string, Metres[], number]>([['long bar', rect(60, 18), 5], ['deep block', rect(45, 28), 6], ['L', ell(45, 40, 17), 4], ['wide L', [[0, 0], [65.7, 0], [65.7, 21.7], [30.4, 21.7], [30.4, 32.6], [0, 32.6]], 5]])('gives a big floor more than one lift core: %s', (_, pts, storeys) => {
+    const [f] = floorsOf(pts, storeys);
+    expect(liftCores(f)).toBeGreaterThan(1);
+    expect(f.homes.length / liftCores(f)).toBeLessThanOrEqual(HOMES_PER_CORE + 1);
+    expect(faultsOf(f)).toEqual([]);
+  });
+
+  it('keeps one lift core on a small floor', () => {
+    expect(liftCores(floorsOf(rect(24, 17), 4)[0])).toBe(1);
+    expect(liftCores(floorsOf(rect(40, 18), 4)[0])).toBe(1);
+  });
+
+  it('counts corner homes as cross ventilated, and not the ones between them', () => {
+    const [f] = floorsOf(rect(60, 18), 5);
+    const outline = ringAt(rect(60, 18)).map(project);
+    const [left, right] = [Math.min(...outline.map((p) => p[0])), Math.max(...outline.map((p) => p[0]))];
+    for (const h of f.homes) {
+      const xs = h.ring.map((p) => project(p)[0]);
+      expect(h.crossVentilated).toBe(Math.min(...xs) < left + 0.1 || Math.max(...xs) > right - 0.1);
+    }
+    expect(apartmentStats([f]).crossVentilated).toBeCloseTo(4 / f.homes.length, 5);
+  });
+
+  it('gives the same plan whatever the rounding in the last digits', () => {
+    const ring = ringAt([[0, 0], [65.7, 0], [65.7, 21.7], [30.4, 21.7], [30.4, 32.6], [0, 32.6]]);
+    const homesOf = (r: Position[]) => {
+      const plan = planApartments(r, blocksOf(r, { storeys: 5 }), FLOOR_M);
+      return plan.kind === 'ok' ? plan.floors[0].homes.map((h) => [h.kind, Math.round(h.areaM2)]) : null;
+    };
+    const plain = homesOf(ring);
+    expect(plain).not.toBeNull();
+    for (const nudge of [1, 2, 3]) {
+      expect(homesOf(ring.map(([x, y], k): Position => [x + Math.sin(nudge * 7 + k) * 1e-10, y + Math.cos(nudge * 5 + k) * 1e-10]))).toEqual(plain);
+    }
   });
 });
 

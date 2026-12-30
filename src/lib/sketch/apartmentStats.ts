@@ -17,6 +17,8 @@ export interface ApartmentStats {
   netM2: number;
   /** Net over the whole floor area. */
   efficiency: number;
+  /** Share of the apartments with air from two sides. */
+  crossVentilated: number;
   mix: MixRow[];
 }
 
@@ -40,7 +42,8 @@ export function apartmentStats(floors: FloorPlan[]): ApartmentStats {
     }),
   ];
   const count = (kind: PremisesKind) => premises.filter((p) => p.kind === kind).length;
-  return { homes: sum((f) => f.homes.length), townhouses: count('town2') + count('town3'), shops: count('shop'), offices: count('office'), netM2, efficiency: netM2 / sum((f) => f.areaM2), mix };
+  const homes = sum((f) => f.homes.length);
+  return { homes, crossVentilated: homes ? sum((f) => f.homes.filter((h) => h.crossVentilated).length) / homes : 0, townhouses: count('town2') + count('town3'), shops: count('shop'), offices: count('office'), netM2, efficiency: netM2 / sum((f) => f.areaM2), mix };
 }
 
 /** 'Floors 1–4', 'Floor 5' or 'Ground floor'. */

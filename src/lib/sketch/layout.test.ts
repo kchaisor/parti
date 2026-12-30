@@ -62,8 +62,12 @@ describe('moving stairs and lifts', () => {
   });
 
   it('never removes the last lift', () => {
-    expect(withoutCore(plan, undefined, lift)).toBeNull();
-    expect(withoutCore(plan, undefined, 1 - lift)!.cores).toHaveLength(plan.cores.length - 1);
+    const single = { cores: plan.cores.map((c, i) => ({ ...c, lift: i === lift })) };
+    const one = planOf(BAR, single);
+    expect(one.cores.filter((c) => c.lift)).toHaveLength(1);
+    const last = one.cores.findIndex((c) => c.lift);
+    expect(withoutCore(one, single, last)).toBeNull();
+    expect(withoutCore(one, single, one.cores.findIndex((c) => !c.lift))!.cores).toHaveLength(one.cores.length - 1);
   });
 
   it('keeps placed stairs when the building changes', () => {

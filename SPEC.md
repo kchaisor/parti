@@ -240,7 +240,7 @@ Kelvin (25 Dec 2026): "I want the massing to be properly broken up so that each 
 6. Lifts and stairs run straight down through lower blocks. Where blocks have different heights, each range of floors has its own plan.
 7. The side bar shows apartments, net area, net to gross, lifts, stairs, the mix with sizes, and for each range of floors the loading, depth, leftover floor and a table of every apartment, numbered as on the building. "Showing floor" lifts floors off to look inside.
 8. Parti's own guesses, in `src/lib/sketch/apartmentRules.ts`: smallest homes 37, 50, 70 and 90 m² (Victoria sets none), corridor 1.5 m, stair 2.8 × 5.5 m, lift 2.5 × 2.6 m, and the number of lifts.
-9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies, rooms or cross-ventilation check. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
+9. Limits. Walls must be within about 12 degrees of square; curves and angled walls get a message. An outline cut by Trim is not laid out. No parking, balconies or rooms. The plan waits while a wall is being pulled. The NCC text was read from search excerpts because its site is blocked here: check it before relying on it.
 
 ### Smarter floor plans (merged to main 30 Dec 2026, PR #40)
 Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this down tight and with a much smarter planning logic. I wan't no mistakes", on a screenshot of an L-shaped building with grey areas, homes with no corridor and repeated numbers. Read as the apartment layout, not planning rules.
@@ -253,6 +253,16 @@ Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this do
 7. Guesses: 12.5 m deepest home, 20 m for a pair, 3 m of corridor wall for a wrapped home.
 8. Limits. A wing about 30 m deep keeps a dark middle that only suits storage: a courtyard or a notch would fix it, and Parti does not cut one. A small raised block may be too small for its own stairs, so its floor is left over or Parti warns. Not tried on a real iPad.
 9. How it works: `network.ts` (corridors), `stairs.ts`, `rows.ts` (homes) and `apartments.ts` (picks the best), all in `src/lib/sketch/`.
+
+### Lift cores and cross ventilation (draft PR, not merged)
+Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge PR 40, then build" for its first two findings: https://claude.ai/artifact/Gbzo1bF8BuibJWSMF7vvny
+1. A floor gets another lift core when more than 9 homes would share one, aiming for about 8. That is the most the NSW Apartment Design Guide allows (4F-1). It is a guide only: Victoria sets no number. Lifts are shared out between the cores before any are added.
+2. Parti gives some shapes one lift core all the same, when a second would cost too much floor or a front door its stair.
+3. "Air from 2 sides" in the side bar and in Compare is the share of apartments with outside walls facing two ways, 5 to 18 m apart. Under 40%, the share in Clauses 57.03-9 and 58.07-4, the side bar says so and what would help. It reads the plan's shape only, so it is not a compliance check: window sizes are not known.
+4. Layouts that waste good corners score worse, but the outline sets how many corners there are. Parti does not change the outline to reach 40%.
+5. An extra lift can be removed under Corridors and stairs. The last one can't.
+6. The same building gets the same plan in every browser. Walls are put on a 1 cm grid while planning. Before this, rounding far below a millimetre could move a plan between 75% and 80% net. Moving a wall a few centimetres can still change the layout, by a percent or two on the building tested.
+7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways, and suggesting a courtyard or notch.
 
 ### Entrances
 Kelvin (25 Dec 2026): "it also needs abit of flexibility on where to locate entrances let's say I want the entrance to be the other way etc or it's open on both ends".

@@ -1,5 +1,5 @@
 import type { Dispatch } from 'react';
-import { CORE_RISE_M, CORRIDOR_M, homeSize, premisesSize } from './lib/sketch/apartmentRules';
+import { CORE_RISE_M, CORRIDOR_M, CROSS_VENTILATION, homeSize, premisesSize } from './lib/sketch/apartmentRules';
 import { LayoutControls } from './LayoutControls';
 import type { FloorPlan } from './lib/sketch/apartments';
 import type { SketchAction } from './lib/sketch/state';
@@ -53,6 +53,7 @@ function Table({ of, wall, rows }: { of: string; wall: string; rows: { number: n
 
 function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null }) {
   const [stored, spare] = [true, false].map((storage) => plan.spare.reduce((sum, s) => sum + (s.storage === storage ? s.areaM2 : 0), 0));
+  const liftCores = plan.cores.filter((c) => c.lifts.length > 0).length;
   const wings = plan.wings.filter((w) => !w.link);
   const parts = PREMISES.map((p) => ({ ...p, units: plan.premises.filter((u) => (p.kinds as readonly string[]).includes(u.kind)) })).filter((p) => p.units.length);
   const inside = plan.homes.length > 0 || plan.uses.includes('offices');
@@ -77,6 +78,7 @@ function Floor({ plan, streetDeg }: { plan: FloorPlan; streetDeg: number | null 
         )}
       <p>
         {counted(plan.cores.length, 'fire stair')}, {counted(plan.cores.reduce((n, c) => n + c.lifts.length, 0), 'lift')}
+        {liftCores > 1 && plan.homes.length > 0 ? ` in ${liftCores} places, about ${Math.round(plan.homes.length / liftCores)} homes to each` : ''}
       </p>
       {parts
         .filter((p) => p.use !== 'offices')
@@ -206,7 +208,18 @@ export function ApartmentsView(props: Apartments & { dispatch: Dispatcher }) {
           <dt>Corridor</dt>
           <dd>{m1(CORRIDOR_M)}</dd>
         </div>
+        {stats.homes > 0 && (
+          <div>
+            <dt>Air from 2 sides</dt>
+            <dd data-testid="cross-ventilated">{Math.floor(stats.crossVentilated * 100 + 1e-6)}%</dd>
+          </div>
+        )}
       </dl>
+      {stats.homes > 0 && stats.crossVentilated < CROSS_VENTILATION.share - 1e-6 && (
+        <p className="muted" data-testid="vent-short">
+          Victoria asks for {CROSS_VENTILATION.share * 100}% of homes with air from two sides. More corners would help: a notch, a courtyard or a shorter wing.
+        </p>
+      )}
       <ul className="mix" data-testid="mix">
         {stats.mix.map((r) => (
           <li key={r.kind}>

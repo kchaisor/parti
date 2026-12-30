@@ -1,4 +1,4 @@
-import { HOME_SIZES, MIN_HOME_DEPTH_M, PROGRAMS, type FloorUse, type HomeKind, type HomeSize, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
+import { CROSS_VENTILATION, HOME_SIZES, MIN_HOME_DEPTH_M, PROGRAMS, TYPICAL_HOME_M2, type FloorUse, type HomeKind, type HomeSize, type PremisesKind, type Program, type UnitSize } from './apartmentRules';
 import { EPS, acrossOf, corridorRect, overlap, rectOf, type Axis, type Corridor, type Rect } from './corridors';
 import type { FloorPlate } from './floorPlate';
 import type { Metres } from './projection';
@@ -23,7 +23,7 @@ export const MAX_DARK_SHARE = 0.25;
 export const MAX_OVERSIZE = 1.6;
 
 /** Weights for choosing between layouts, all in square metres of wasted floor. Working guesses. */
-export const COST = { spare: 2.5, oversize: 4, core: 1, failedDoor: 2000, northCore: 4, cornerCore: 90, liftWalkPerM: 1.5, wrap: 0.4, window: 8, long: 40, hall: 40, crossed: 8, emptyBlock: 3000, kind: { studio: 40, one: 0, two: 0, three: 4, shop: 0, office: 0, town2: 0, town3: 0 } as Record<UnitKind, number> };
+export const COST = { spare: 2.5, oversize: 4, core: 2.5, stair: 80, failedDoor: 2000, northCore: 4, cornerCore: 90, liftWalkPerM: 1.5, wrap: 0.4, window: 8, long: 40, hall: 40, crossed: 8, emptyBlock: 3000, crowded: 80, oneSided: 60, kind: { studio: 40, one: 0, two: 0, three: 4, shop: 0, office: 0, town2: 0, town3: 0 } as Record<UnitKind, number> };
 
 export interface Bay {
   a0: number;
@@ -273,6 +273,46 @@ function darkArea(slices: Slice[], i: number, j: number, reachM: number): number
     if (!byStart && !byEnd) dark += sliceArea(s);
   }
   return dark;
+}
+
+/** Narrowest outside wall that can take a window worth opening. */
+const MIN_VENT_WALL_M = 1;
+/** Whether air can cross a home: outside walls facing two ways, neither too close together nor too far apart. */
+export function crossVentilated(slices: Slice[]): boolean {
+  const [first, last] = [slices[0], slices[slices.length - 1]];
+  const lit = slices.filter((s) => s.lit);
+  const openings: [number, number][] = [];
+  if (lit.reduce((sum, s) => sum + s.a1 - s.a0, 0) >= MIN_VENT_WALL_M - EPS) openings.push([(lit[0].a0 + lit[lit.length - 1].a1) / 2, lit[0].outer]);
+  if (first.startWall >= MIN_VENT_WALL_M) openings.push([first.a0, first.outer - first.startWall / 2]);
+  if (last.endWall >= MIN_VENT_WALL_M) openings.push([last.a1, last.outer - last.endWall / 2]);
+  return openings.some((p, i) => openings.slice(0, i).some((q) => {
+    const path = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    return path >= CROSS_VENTILATION.minM - EPS && path <= CROSS_VENTILATION.maxM + EPS;
+  }));
+}
+
+export const unitArea = (u: Unit) => u.slices.reduce((sum, s) => sum + sliceArea(s), 0);
+
+/** Rows are filled once and scored many times. */
+const ventCounts = new WeakMap<Filled, { m2: number; crossed: number }>();
+function ventCount(f: Filled): { m2: number; crossed: number } {
+  let count = ventCounts.get(f);
+  if (!count) {
+    const homes = f.units.filter((u) => isHome(u.kind));
+    ventCounts.set(f, (count = { m2: homes.reduce((sum, u) => sum + unitArea(u), 0), crossed: homes.filter((u) => crossVentilated(u.slices)).length }));
+  }
+  return count;
+}
+
+/** Roughly how many homes short a floor is of the share that should have air from two sides. */
+export function ventShort(filled: Iterable<Filled>): number {
+  let [m2, crossed] = [0, 0];
+  for (const f of filled) {
+    const count = ventCount(f);
+    m2 += count.m2;
+    crossed += count.crossed;
+  }
+  return Math.max(0, (CROSS_VENTILATION.share * m2) / TYPICAL_HOME_M2 - crossed);
 }
 
 /** Joins a home that starts too far in to the corridor, by a hall along its first door. */
