@@ -68,6 +68,7 @@ const CARRY: Carry = {
   suggestions: same,
   confirmed: same,
   uses: same,
+  stepped: same,
   ring: (ring, move) => ring.map(move),
   snap: (snap, move) => ({ ...snap, original: snap.original.map(move) }),
   split: moveSplit,

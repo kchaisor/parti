@@ -20,6 +20,8 @@ export interface FloorPlate {
   storeys: number[][];
   /** The block each cell belongs to, by path, and that block's full storeys, whatever steps back above it. */
   owner: ({ path: string; storeys: number } | null)[][];
+  /** The blocks stand on different levels, so nothing runs from one into the next. */
+  apart: boolean;
   /** Takes a point on a squared-up wall back to the wall as drawn. Other points stay. */
   toDrawn(p: Metres): Metres;
   toMap(p: Metres): Position;
@@ -144,6 +146,7 @@ export function floorPlate(outline: Position[], blocks: Block[], cutouts: Positi
     ys: gy,
     storeys,
     owner,
+    apart: blocks.some((b) => b.apart),
     toDrawn,
     toMap: (p) => local.unproject(unspin(p)),
     fromMap: (p) => spin(local.project(p)),

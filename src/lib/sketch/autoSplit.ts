@@ -1,8 +1,10 @@
 import type { Position } from '../geo';
+import type { Ground } from '../ground';
 import { EGRESS } from './apartmentRules';
 import { planApartments } from './apartments';
 import { MAX_BLOCKS, ccw, chordsOf, cornerChords, cross, cutRing, dot, minus, unit, type Chord, type Split } from './blocks';
 import { signedAreaM } from './clip';
+import { earthwork } from './earthwork';
 import { heightsOf, topOf, type FloorHeights, type UseRule } from './floors';
 import type { Layout } from './layout';
 import type { Suggestions } from './mass';
@@ -10,7 +12,7 @@ import { localProjector, type Metres } from './projection';
 import { EFFORT } from './stairs';
 
 /** A shape this close to its bounding rectangle is laid out as one. A small notch is not worth a cut. */
-const NEARLY_RECTANGLE = 0.9;
+export const NEARLY_RECTANGLE = 0.9;
 const MIN_BLOCK_M = 6;
 /** Deeper than this, a run is mostly dark however it is cut, so it is left alone. */
 const MAX_DEPTH_M = 32;
@@ -21,16 +23,16 @@ const SIZES = { oneStair: { stepM: 0.5, maxM: 30, shallowMaxM: 40 }, twoStairs: 
 /** Outlines with more inner corners than this are left for the person to cut. */
 const MAX_SHAPES = 400;
 /** In square metres of homes on one floor. A block that can't stand alone is a last resort, and a cut has to earn its keep. */
-const COST = { misfit: 10_000, block: 5 };
+const COST = { misfit: 10_000, block: 5, digM3: 0.25 };
 
-type Tree = null | { chord: Chord; left: Tree; right: Tree };
+export type Tree = null | { chord: Chord; left: Tree; right: Tree };
 interface Best {
   score: number;
   tree: Tree;
 }
 
 /** The rectangle around a ring, square to its longest wall. */
-function frameOf(ring: Metres[]) {
+export function frameOf(ring: Metres[]) {
   let u: Metres = [1, 0];
   let longest = 0;
   ring.forEach((a, i) => {
@@ -40,17 +42,30 @@ function frameOf(ring: Metres[]) {
   const [along, across] = [ring.map((p) => dot(p, u)), ring.map((p) => cross(u, p))];
   const [a0, c0] = [Math.min(...along), Math.min(...across)];
   const [length, depth] = [Math.max(...along) - a0, Math.max(...across) - c0];
-  return length >= depth ? { u, a0, length, depth } : { u: [-u[1], u[0]] as Metres, a0: c0, length: depth, depth: length };
+  return length >= depth ? { u, a0, c0, length, depth } : { u: [-u[1], u[0]] as Metres, a0: c0, c0: -(a0 + length), length: depth, depth: length };
 }
 
-const countBlocks = (t: Tree): number => (t ? countBlocks(t.left) + countBlocks(t.right) : 1);
+/** Cuts a run across at each of these places along `u`, given furthest first, so each cut leaves the rest of the run on its other side. */
+export function cutAcross(ring: Metres[], u: Metres, [at, ...more]: number[]): Tree {
+  if (at === undefined) return null;
+  const p: Metres = [u[0] * at, u[1] * at];
+  const chord = chordsOf(ring, [p, [p[0] - u[1], p[1] + u[0]]]).sort((x, y) => y.to - y.from - (x.to - x.from))[0];
+  const parts = chord && cutRing(ring, chord);
+  return parts ? { chord, left: cutAcross(parts.left, u, more), right: null } : null;
+}
+
+export const splitFrom = (t: Tree, storeys: number, unproject: (m: Metres) => Position): Split =>
+  t ? { cut: [unproject(t.chord.a), unproject(t.chord.b)], left: splitFrom(t.left, storeys, unproject), right: splitFrom(t.right, storeys, unproject) } : { storeys };
+
+export const countBlocks = (t: Tree): number => (t ? countBlocks(t.left) + countBlocks(t.right) : 1);
 
 /**
  * Cuts an apartment building into the blocks that keep the most floor in homes when each stands on its own: a lift, no more
  * stairs than its height calls for, and whole apartments. So any of them can go up or down without upsetting the next.
+ * With `ground`, each block also stands on a level of its own, so cuts that keep the blocks close to the ground are worth more.
  * null when it is best left whole, or its walls are not square enough to lay out.
  */
-export function autoSplit(outline: Position[], storeys: number, heights: FloorHeights, layout: Pick<Layout, 'minM2' | 'access'> = {}): Split | null {
+export function autoSplit(outline: Position[], storeys: number, heights: FloorHeights, layout: Pick<Layout, 'minM2' | 'access'> = {}, ground: Ground | null = null): Split | null {
   const local = localProjector(outline[0]);
   if (planApartments(outline, [{ path: '', ring: outline, storeys }], heights, { access: layout.access }, EFFORT.draft).kind === 'none') return null;
   const stairs = storeys === 1 ? 0 : topOf(heights, storeys - 1) > EGRESS.twoStairsAboveM ? 2 : 1;
@@ -77,8 +92,10 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
 
   /** The best places to cut one straight run. */
   const cutRun = (ring: Metres[]): Best => {
-    const { u, a0, length, depth } = frameOf(ring);
+    const frame = frameOf(ring);
+    const { u, a0, length, depth } = frame;
     if (depth > MAX_DEPTH_M) return { score: -COST.misfit, tree: null };
+    const dug = ground && earthwork((m) => ground.at(local.unproject(m)), ring, frame);
     const maxM = depth <= SHALLOW_M ? sizes.shallowMaxM : sizes.maxM;
     const n = Math.max(1, Math.round(length / sizes.stepM));
     const step = length / n;
@@ -90,21 +107,13 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
         const whole = j - i === n;
         if (!whole && (size < MIN_BLOCK_M || size > maxM)) continue;
         // A run longer than its stairs can serve is a misfit, with no need to lay it out.
-        const score = best[i].score + (size > maxM ? -COST.misfit : boxScore(size, depth));
+        const score = best[i].score - (dug ? COST.digM3 * dug(i * step, j * step) : 0) + (size > maxM ? -COST.misfit : boxScore(size, depth));
         if (score > best[j].score) best[j] = { score, from: i };
       }
     }
     const cuts: number[] = [];
     for (let j = best[n].from; j > 0; j = best[j].from) cuts.push(a0 + j * step);
-    // The furthest cut first, so each one leaves the rest of the run on its other side.
-    const build = (rest: Metres[], [at, ...more]: number[]): Tree => {
-      if (at === undefined) return null;
-      const p: Metres = [u[0] * at, u[1] * at];
-      const chord = chordsOf(rest, [p, [p[0] - u[1], p[1] + u[0]]]).sort((x, y) => y.to - y.from - (x.to - x.from))[0];
-      const parts = chord && cutRing(rest, chord);
-      return parts ? { chord, left: build(parts.left, more), right: null } : null;
-    };
-    return { score: best[n].score, tree: build(ring, cuts) };
+    return { score: best[n].score, tree: cutAcross(ring, u, cuts) };
   };
 
   const shapes = new Map<string, Best>();
@@ -129,9 +138,8 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
 
   const { score, tree } = solve(ccw(outline.map(local.project)));
   if (!tree || score === -Infinity || countBlocks(tree) > MAX_BLOCKS) return null;
-  const toSplit = (t: Tree): Split => (t ? { cut: [local.unproject(t.chord.a), local.unproject(t.chord.b)], left: toSplit(t.left), right: toSplit(t.right) } : { storeys });
-  return toSplit(tree);
+  return splitFrom(tree, storeys, local.unproject);
 }
 
 /** The same for a building as it stands, at its tallest. */
-export const autoSplitOf = (s: { ring: Position[]; suggestions: Suggestions; uses?: UseRule[]; layout?: Layout }) => autoSplit(s.ring, s.suggestions.storeys, heightsOf(s), s.layout);
+export const autoSplitOf = (s: { ring: Position[]; suggestions: Suggestions; uses?: UseRule[]; layout?: Layout }, ground: Ground | null = null) => autoSplit(s.ring, s.suggestions.storeys, heightsOf(s), s.layout, ground);

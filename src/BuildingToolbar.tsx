@@ -11,6 +11,7 @@ import { NO_ROOM_TO_TURN } from './LayoutControls';
 import { homeSize } from './lib/sketch/apartmentRules';
 import { othersOf, type SketchState } from './lib/sketch/state';
 import type { PolygonGeometry } from './lib/geo';
+import type { Ground } from './lib/ground';
 
 const GAP_PX = 36;
 const EDGE_PX = 12;
@@ -20,6 +21,7 @@ interface Props {
   state: SketchState;
   blocks: Block[] | null;
   parcel: PolygonGeometry | null;
+  ground: Ground | null;
   /** The apartments are drawn, so there is a layout to arrange. */
   canArrange: boolean;
   apartments: Apartments | null;
@@ -57,7 +59,7 @@ function HomeTools({ apartments: { plan, layout, pickedHome }, dispatch }: { apa
 }
 
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apartments, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, parcel, ground, canArrange, apartments, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const building = state.kind === 'closed' && !state.pull && !state.drag ? state : null;
   const ring = building?.ring;
@@ -65,7 +67,7 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, canArrange, apa
   const [bestWhole, setBestWhole] = useState<typeof ring>(undefined);
   const autoCut = () => {
     if (!building) return;
-    const cuts = autoSplitOf(building);
+    const cuts = autoSplitOf(building, building.stepped ? ground : null);
     setBestWhole(cuts ? undefined : building.ring);
     if (cuts) dispatch({ type: 'autoSplit', split: cuts });
   };

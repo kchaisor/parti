@@ -181,6 +181,20 @@ export function groupsOf(corridors: Corridor[]): number[] {
   return group;
 }
 
+/** The parts of the corridors that are inside each block, for blocks on different levels. */
+function perBlock(plate: FloorPlate, corridors: Corridor[]): Corridor[] {
+  const cells = plate.owner.flatMap((column, i) => column.flatMap((o, j) => (o ? [{ path: o.path, rect: { x0: plate.xs[i], x1: plate.xs[i + 1], y0: plate.ys[j], y1: plate.ys[j + 1] } }] : [])));
+  return [...new Set(cells.map((c) => c.path))].flatMap((block) => {
+    const own = cells.filter((c) => c.path === block).map((c) => c.rect);
+    return within(plate, own, corridors).map((k): Corridor => {
+      // The wing goes no further than the block does.
+      const beside = own.filter((r) => overlap(r, k.wing) > EPS).map((r) => alongOf(k.axis, r));
+      const [from, to] = alongOf(k.axis, k.wing);
+      return { ...k, block, wing: rectOf(k.axis, Math.max(from, Math.min(...beside.map((b) => b[0]))), Math.min(to, Math.max(...beside.map((b) => b[1]))), ...acrossOf(k.axis, k.wing)) };
+    });
+  });
+}
+
 /** The parts of the corridors that are inside one floor. */
 function within(plate: FloorPlate, cells: Rect[], corridors: Corridor[]): Corridor[] {
   return corridors.flatMap((k): Corridor[] => {
@@ -203,7 +217,8 @@ function within(plate: FloorPlate, cells: Rect[], corridors: Corridor[]): Corrid
 
 /** The corridors of every level, tallest first. A piece that no home could open onto is left out. */
 export function corridorsOn(plate: FloorPlate, tops: number[], net: Network): Corridor[][] {
-  const ground = lay(cellsOf(plate, 1), net);
+  const all = lay(cellsOf(plate, 1), net);
+  const ground = plate.apart ? perBlock(plate, all) : all;
   return tops.map((level) => {
     const here = within(plate, cellsOf(plate, level), ground);
     const group = groupsOf(here);
@@ -221,7 +236,8 @@ export function likelyNetworks(plate: FloorPlate, tops: number[], most: number):
   const rows = new Map<string, { cost: number; homes: boolean }>();
   const seen = new Map<string, { net: Network; cost: number }>();
   const costOf = (net: Network): number => {
-    const laid = lay(ground, net);
+    const whole = lay(ground, net);
+    const laid = plate.apart ? perBlock(plate, whole) : whole;
     const key = net.strict + laid.map((k) => [k.axis, k.a0, k.a1, k.c0, ...Object.values(k.wing)].map((v) => v.toFixed(2)).join()).join('|');
     const known = seen.get(key);
     if (known) return known.cost;
@@ -265,7 +281,7 @@ export function likelyNetworks(plate: FloorPlate, tops: number[], most: number):
       });
       if (division.length > 1) for (const reversed of [true, false]) better = keep({ ...net, reversed }) || better;
       if (division.length > 1 && net.wings.some((w) => w.at.length > 1)) for (const through of [true, false]) better = keep({ ...net, through }) || better;
-      if (cut) for (const strict of [true, false]) better = keep({ ...net, strict }) || better;
+      if (cut && !plate.apart) for (const strict of [true, false]) better = keep({ ...net, strict }) || better;
       for (const linkAt of LINK_SPOTS) better = keep({ ...net, linkAt }) || better;
       if (!better) break;
     }

@@ -185,7 +185,3 @@ export function footingOf(ground: Ground, ring: Position[]): Footing {
   }
   return footing;
 }
-
-/** How far the ground at the walls of one block falls below the building's ground floor. Heights are measured from there. */
-export type DropUnder = (outline: Position[], block: Position[]) => number;
-export const dropUnder = (ground: Ground | null): DropUnder => (outline, block) => (ground ? Math.max(0, footingOf(ground, outline).floorM - footingOf(ground, block).lowM) : 0);

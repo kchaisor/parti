@@ -48,6 +48,7 @@ const BUILDING: Checks<Building> = {
   confirmed: oneOf(true),
   snap: optional(matches<Snap>({ original: isLine(3), kind: oneOf('rectangle', 'squared', 'turned'), lined: optional(oneOf(true)) })),
   split: optional(isSplitTree),
+  stepped: optional(oneOf(true)),
   entrances: optional(isLine(1)),
   uses: optional(listOf(matches<UseRule>({ floor: isWhole(1), block: optional(isText), use: oneOf(...Object.keys(PROGRAMS)) }))),
   steps: optional(listOf(matches<StepBack>({ from: isWhole(2), depthM: isPositive, facingDeg: optional((v) => Number.isFinite(v)) }))),

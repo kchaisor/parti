@@ -24,6 +24,8 @@ export interface Corridor {
   twin: boolean;
   /** Only joins two others up. */
   link: boolean;
+  /** The block it stays inside, where the blocks stand on different levels. */
+  block?: string;
 }
 
 export const EPS = 1e-6;
@@ -47,7 +49,7 @@ export function snapCorridor(lo: number, hi: number, c: number): number {
 const OPENING_M = 1;
 /** Where two corridors meet, as a place along each. */
 export function junction(p: Corridor, q: Corridor): [number, number] | null {
-  if (p.axis === q.axis) return null;
+  if (p.axis === q.axis || p.block !== q.block) return null;
   const touch = 0.05;
   const alongP = Math.min(p.a1, q.c1) - Math.max(p.a0, q.c0);
   const alongQ = Math.min(q.a1, p.c1) - Math.max(q.a0, p.c0);

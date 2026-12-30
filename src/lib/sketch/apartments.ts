@@ -398,7 +398,7 @@ const picks = new Map<string, Network | null>();
 /** The best corridors for the building itself, with the plain layout on them if it was worked out just now. The person's own changes start from these, so nothing jumps when a stair is dragged. */
 function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, effort: Effort): { net: Network | null; plain?: Laid[] } {
   const mm = (v: number) => Math.round(v * 1000);
-  const key = JSON.stringify([plate.xs.map(mm), plate.ys.map(mm), plate.storeys, plate.owner.map((c) => c.map((o) => o?.path)), Math.round(plate.facingDeg([1, 0])), heights, effort]);
+  const key = JSON.stringify([plate.xs.map(mm), plate.ys.map(mm), plate.storeys, plate.owner.map((c) => c.map((o) => o?.path)), plate.apart, Math.round(plate.facingDeg([1, 0])), heights, effort]);
   const known = picks.get(key);
   if (known !== undefined) return { net: known };
   const plain: Solving = { plate, tops, heights, homes: PROGRAMS.apartments, pins: [], kept: [], rows: new Map() };

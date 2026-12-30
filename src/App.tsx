@@ -43,7 +43,7 @@ export function App() {
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
   // Ahead of the sketch, so the ground is in place before anything is stood on it.
   const { ground, state: groundState, retry: retryGround } = useGround(mapRef, mapReady, geometry, siteShown);
-  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges, zones, ground);
+  const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges, zones, ground, groundState.state === 'loading');
   const surroundings = useSurroundings(mapRef, mapReady, geometry);
   const [searched, setSearched] = useState<AddressHit | null>(null);
   const designs = useSavedDesigns(mapReady, selection, openLot, sketch.state, sketch.settled, sketch.dispatch, searched);
@@ -137,7 +137,7 @@ export function App() {
               onShown={setSiteShown}
               onRetry={retrySite}
             />
-            <GroundView state={groundState} parcel={selection.geometry} ring={sketch.state.kind === 'closed' ? sketch.state.ring : null} onRetry={retryGround} />
+            <GroundView state={groundState} parcel={selection.geometry} building={sketch.state.kind === 'closed' ? sketch.state : null} dispatch={sketch.dispatch} onRetry={retryGround} />
             {!notesCollapsed(sketch.state, notesOpen) && <CodesNote />}
             <SketchPanel
               state={sketch.state}
@@ -187,7 +187,7 @@ export function App() {
       )}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <LayoutGrips mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} ground={ground} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address, Planning, Transport, Vegetation and Elevation data © State of Victoria, licensed CC BY 4.0. Basemap ©
