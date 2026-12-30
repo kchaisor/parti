@@ -254,7 +254,7 @@ Kelvin (29 Dec 2026): "the planning logic is a bit iffy. please lets get this do
 8. Limits. A wing about 30 m deep keeps a dark middle that only suits storage: a courtyard or a notch would fix it, and Parti does not cut one. A small raised block may be too small for its own stairs, so its floor is left over or Parti warns. Not tried on a real iPad.
 9. How it works: `network.ts` (corridors), `stairs.ts`, `rows.ts` (homes) and `apartments.ts` (picks the best), all in `src/lib/sketch/`.
 
-### Lift cores and cross ventilation (draft PR, not merged)
+### Lift cores and cross ventilation (merged to main 30 Dec 2026, PR #43, squash 84fa4df)
 Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge PR 40, then build" for its first two findings: https://claude.ai/artifact/Gbzo1bF8BuibJWSMF7vvny
 1. A floor gets another lift core when more than 9 homes would share one, aiming for about 8. That is the most the NSW Apartment Design Guide allows (4F-1). It is a guide only: Victoria sets no number. Lifts are shared out between the cores before any are added.
 2. Parti gives some shapes one lift core all the same, when a second would cost too much floor or a front door its stair.
@@ -264,7 +264,7 @@ Kelvin (30 Dec 2026) asked for research on exemplar planning, then chose "Merge 
 6. The same building gets the same plan in every browser. Walls are put on a 1 cm grid while planning. Before this, rounding far below a millimetre could move a plan between 75% and 80% net. Moving a wall a few centimetres can still change the layout, by a percent or two on the building tested.
 7. Not built from the same research: larger homes on corners, daylight to the lift lobby, open walkways, and suggesting a courtyard or notch.
 
-### Homes around stairs (not merged)
+### Homes around stairs (draft PR, not merged)
 Kelvin (30 Dec 2026) sent https://www.instagram.com/reel/DhlrOy-hVJO/, a Hektar demo, for cues, and picked "Both, layout first": this layout, then drawing a building from a centre line.
 1. "How homes are reached" in the side bar switches a building between "Off a corridor" (the default) and "Around stairs". It is saved with the building and can be undone.
 2. Around stairs, there is no corridor. Each fire stair and lift opens onto a small landing with 3 or 4 homes: one at each end running from front to back, and one or two across from the stair. Every block has its own stairs, so homes never cross a cut.
