@@ -187,7 +187,7 @@ Kelvin (26 Dec 2026): "can the blocks auto split to the most optimized sizes ins
 5. Apartments no longer run across a cut, whether Parti or the person made it, so every block holds whole apartments. Saved designs with cuts are laid out again this way, so their figures can change a little.
 6. Heights and uses stay where they were when Auto changes the cuts.
 7. How it works: `src/lib/sketch/autoSplit.ts` lays out plain rectangles with the same planner the apartments use and picks the best set of cuts. No AI, no network.
-8. Limits. Apartment buildings with near-square walls only. It sizes blocks at the tallest height, and does not run again by itself after a pull or a storey change. Each block is judged as if it had windows on all sides, but at equal heights the walls between blocks have none. Splitting can cost some apartment area: up to 3% of the floor on the shapes tried. Not tried on a real iPad.
+8. Limits. Apartment buildings only, with near-square walls or straight wings that meet at an angle. It sizes blocks at the tallest height, and does not run again by itself after a pull or a storey change. Each block is judged as if it had windows on all sides, but at equal heights the walls between blocks have none. Splitting can cost some apartment area: up to 3% of the floor on the shapes tried. Not tried on a real iPad.
 
 ### Several buildings on one lot (merged to main 26 Dec 2026, PR #24)
 Kelvin (26 Dec 2026) said "Do all 6" to a list whose fifth item was several buildings on one lot: copy, rotate and space them.
@@ -293,6 +293,16 @@ The second half of Kelvin's pick of 30 Dec 2026, from the same reel.
 5. The result is an ordinary outline: walls pull, blocks split and apartments lay out as usual. It starts with homes off a corridor. "Around stairs" is one tap away.
 6. Limits. The width can't be changed as one number after building, only by pulling walls. A line can't close into a full ring round a courtyard, but a wide building can have a courtyard cut into it, and a U or a C works. Not tried on a real iPad.
 
+### Plans on angled wings (merged to main 30 Dec 2026, PR #49)
+Kelvin (30 Dec 2026): "why can't i see any floor plans or block splits. i used the line tool to draw this", with a zigzag whose short middle wing turned about 66 degrees. Any wall more than 12 degrees off square used to stop the plans and Auto split for the whole building. Kelvin picked "Lay out plans on angled wings".
+1. Straight wings can meet at any angle up to about 120 degrees. Each wing gets homes, a corridor, stairs and lifts square to its own walls. The outline is never changed.
+2. The wall between homes at a bend runs from the inner corner to the outer corner. No home, stair or lobby crosses it. The corridor turns there.
+3. Auto split cuts along the bends as well as at square corners, and a cut drawn by hand near a bend lands on it.
+4. It works with raised blocks, Arrange, rotated cores, locked homes, moved walls, entrances, home widths, and walls or corners that have been pulled.
+5. How it works: `src/lib/sketch/bends.ts` finds the bends. `unfold.ts` swings the wings out straight, the usual planner lays out the straight building, and the result is folded back. Floor lost on the inside of a bend and gained on the outside is counted.
+6. When a corner is dragged and tilts a wall by less than 12 degrees, the wing is planned square and its outer walls then meet the tilted wall.
+7. Limits. Curved walls and walls that slant within a wing are still refused, and the side bar says so. Around stairs is not available on angled wings yet. A courtyard or notch must be square to the wing it is in. After a corner is dragged on a building that is also split, up to about 0.5% of a floor can go unaccounted for beside the bend, and the wall between homes there can sit up to about 1 m off the line between blocks. Roofs treat the building as before. Not tried on a real iPad.
+
 ### Courtyards and notches (merged to main 30 Dec 2026, PR #46, squash d927afd)
 Kelvin (30 Dec 2026) picked "Courtyards and notches" as the next thing to build: cut openings into deep buildings to bring in light and air, for some floor area.
 1. Courtyard, beside the building, starts it. Drag a box on the roof, or tap for 9 x 9 m. Inside the building it is a courtyard. Within 2 m of a wall it runs out through that wall and is a notch.
@@ -343,6 +353,17 @@ Kelvin (30 Dec 2026): "it would be good if the cores can rotate, lets say i want
 4. A way round that does not fit is skipped. When none fits, Parti says there is no room to rotate it there.
 5. The way round is kept as a compass direction, so it holds when the core is dragged or the building is moved or turned. It is saved with the building and can be undone.
 6. Limits. A core with its stair along the corridor is wider, so it can push a lobby beside it along. Every floor has the core the same way round. A core with its stair along the corridor goes back to the usual way if it is dragged where only that fits. Parti does not rotate cores by itself to suit a lobby. Not with homes around stairs. Not tried on a real iPad.
+
+### Stairs drawn as stairs (merged to main 30 Dec 2026, PR #51)
+Kelvin (30 Dec 2026), on a screenshot of a fire stair drawn as one long flight: "are these stairs?", then "yes please and make sure they make sense" to redrawing them the way a plan shows them.
+1. Every stair is two flights side by side with a half landing at the far end and a landing at the door. The door opens off the corridor, at the lift end when the stair has been turned to run along the corridor.
+2. The steps climb the real height of their floor, so a 4 m shop floor has more than a 3 m one. A 3 m floor has 16 risers of 187.5 mm and goings of 280 mm. Above about 4.5 m the stair goes round twice.
+3. Limits used, from NCC 2022 Volume One, D3D14: risers 115 to 190 mm, goings at least 250 mm, twice the riser plus the going 550 to 700 mm, 2 to 18 risers in a flight. They were read from search excerpts because the NCC site is blocked here, and the 1 m clear width was not confirmed: check them before relying on them.
+4. UP and DN arrows start at the landing on the floor being shown. The ground floor shows only the way up, cut off by a break line. The top floor still goes up, to the door onto the roof. A stair that stops under higher floors shows only the way down.
+5. Floor behind a stair that is too shallow for a room is named Services.
+6. Guesses: 0.2 m walls, 1.1 m flights with 0.2 m between them, landings at least 1.1 m deep, a 0.9 m door. The size of the stair core has not changed, so no layout moves.
+7. Limits. In small or tilted views only every second, third or fourth tread is drawn, then the words, arrows and treads are left out, so count steps from close up. The way out at the bottom, handrails and refuge space are not drawn. A floor too low for proper steps shows only the walls and door. Not tried on a real iPad.
+8. How it works: `stairSteps.ts` works out the steps and the drawing, `corePlan` in `rows.ts` says which end the door is.
 
 ### Single apartments (merged to main 26 Dec 2026, PR #25, squash 6741cd1)
 Third item of the same "Do all 6" list.

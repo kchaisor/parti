@@ -4,6 +4,7 @@ import { topOf, type FloorHeights } from './floors';
 import { storeysAt, type FloorPlate } from './floorPlate';
 import type { CoreTurn } from './layout';
 import type { Metres } from './projection';
+import { seamCuts } from './unfold';
 import { COST, MIN_DOOR_WALL_M, MIN_ROOM_M, SAME_SPOT_M, coreParts, coreRect, coreWidth, fillRow, lineOf, onStrip, rowKey, stairSize, unitArea, ventShort, type Core, type Filled, type Stretch, type Strip } from './rows';
 
 export const CORE_STEP_M = 1.5;
@@ -120,9 +121,9 @@ export interface Pin {
   turn?: CoreTurn;
 }
 /** A core's direction on the map, whichever way the plan runs. */
-export const turnOf = (plate: FloorPlate, { strip: { axis }, turn }: Core): CoreTurn => ({ liftDeg: plate.facingDeg(pointOf(axis, turn?.flip ? -1 : 1, 0)), ...(turn?.along ? { along: true } : {}) });
-/** Whether lifts this way from the stair are nearer the start of the corridor than its end. */
-const liftsFirst = (plate: FloorPlate, axis: Axis, liftDeg: number) => Math.cos(((plate.facingDeg(pointOf(axis, 1, 0)) - liftDeg) * Math.PI) / 180) < -0.01;
+export const turnOf = (plate: FloorPlate, core: Core): CoreTurn => ({ liftDeg: plate.facingDeg(pointOf(core.strip.axis, core.turn?.flip ? -1 : 1, 0), coreMiddle(core)), ...(core.turn?.along ? { along: true } : {}) });
+/** Whether lifts this way from the stair are nearer the start of the corridor than its end, for a core at this point. */
+const liftsFirst = (plate: FloorPlate, axis: Axis, liftDeg: number, at: Metres) => Math.cos(((plate.facingDeg(pointOf(axis, 1, 0), at) - liftDeg) * Math.PI) / 180) < -0.01;
 /** A core turned along the corridor stands the usual way if that keeps it this much nearer. */
 const TURN_SHIFT_M = 3;
 export const coreMiddle = (c: Core): Metres => {
@@ -224,7 +225,7 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
         const under = bays.filter((b) => b.a1 > a0 + EPS && b.a0 < a1 - EPS);
         if (under.reduce((sum, b) => sum + Math.min(b.a1, a1) - Math.max(b.a0, a0), 0) < width - EPS) return [];
         const spareDepth = Math.min(...under.map((b) => b.depth)) - depthM;
-        const core: Core = { strip: { axis: k.axis, side: s.side, line: lineOf(k, s.side) }, a0, a1, depth: spareDepth < MIN_ROOM_M ? depthM + spareDepth : depthM, lifts, ...(turn ? { turn: { flip: liftsFirst(plate, k.axis, turn.liftDeg), along: !!turn.along } } : {}) };
+        const core: Core = { strip: { axis: k.axis, side: s.side, line: lineOf(k, s.side) }, a0, a1, depth: spareDepth < MIN_ROOM_M ? depthM + spareDepth : depthM, lifts, ...(turn ? { turn: { flip: liftsFirst(plate, k.axis, turn.liftDeg, pointOf(k.axis, (a0 + a1) / 2, lineOf(k, s.side))), along: !!turn.along } } : {}) };
         // Between two corridors it can open onto either.
         const across = corridors.find((o) => o.axis === k.axis && under.every((b) => !b.lit && Math.abs(lineOf(k, s.side) + s.side * b.depth - lineOf(o, s.side > 0 ? -1 : 1)) < EPS) && a0 >= o.a0 - EPS && a1 <= o.a1 + EPS);
         const facing: Core[] = across ? [{ ...core, strip: { axis: k.axis, side: s.side > 0 ? -1 : 1, line: lineOf(across, s.side > 0 ? -1 : 1) } }] : [];
@@ -233,6 +234,7 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
         const own = placed && Math.hypot(coreMiddle(c)[0] - placed[0], coreMiddle(c)[1] - placed[1]) < 0.05;
         if (!own && taken.some((t) => t.a0 < a1 - SAME_SPOT_M && t.a1 > a0 + SAME_SPOT_M)) return false;
         const r = coreRect(c);
+        if (seamCuts(plate.bends, r)) return false;
         return !(below.some((l) => l.corridors.some((o) => overlap(corridorRect(o), r) > EPS)) || [...fixed, ...already].some((f) => overlap(coreRect(f), r) > EPS));
         });
       });
@@ -312,7 +314,7 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
     const row = rowOf(c);
     return row ? row.bays.reduce((sum, b) => sum + (b.lit ? Math.max(0, Math.min(b.a1, c.a1) - Math.max(b.a0, c.a0)) : 0), 0) : 0;
   };
-  const sunny = (c: Core) => COST.northCore * Math.max(0, Math.cos((plate.facingDeg(pointOf(c.strip.axis, 0, c.strip.side)) * Math.PI) / 180));
+  const sunny = (c: Core) => COST.northCore * Math.max(0, Math.cos((plate.facingDeg(pointOf(c.strip.axis, 0, c.strip.side), coreMiddle(c)) * Math.PI) / 180));
 
   /** The end of a wing has windows on two sides, so a stair there wastes a good corner. */
   const corner = (c: Core) => {

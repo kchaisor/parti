@@ -3,6 +3,7 @@ import { EPS, acrossOf, alongOf, areaOf, corridorRect, junction, lengthOf, overl
 import type { FloorPlate } from './floorPlate';
 import type { Metres } from './projection';
 import { COST, crossedBy, emptyBlocks, fillRow, rowKey, stripsOf, type Strip } from './rows';
+import { seamCuts } from './unfold';
 
 /** A straight part of the building, and where its corridors run across it. */
 interface Wing {
@@ -72,6 +73,10 @@ function largestRects({ xs, ys, storeys }: FloorPlate): Rect[] {
   return out.reduce<Rect[]>((kept, r) => (kept.some((k) => holds(k, r)) ? kept : [...kept, r]), []);
 }
 
+/** Whether a bend runs along inside this wing, so that homes would face into it. */
+const bentAcross = (plate: FloorPlate, axis: Axis, r: Rect) =>
+  plate.bends.some((b) => { const [[c0, c1], [a0, a1]] = [acrossOf(axis, r), alongOf(axis, r)]; return b.axis !== axis && b.at > c0 + EPS && b.at < c1 - EPS && b.lo < a1 - EPS && b.hi > a0 + EPS; });
+
 /** The ways to divide the building into straight wings. An L is two that share the corner. */
 function divisions(plate: FloorPlate): Pick<Wing, 'rect' | 'axis'>[][] {
   const rects = largestRects(plate);
@@ -84,7 +89,7 @@ function divisions(plate: FloorPlate): Pick<Wing, 'rect' | 'axis'>[][] {
         const long: Axis = rect.x1 - rect.x0 >= rect.y1 - rect.y0 ? 0 : 1;
         const ratio = lengthOf(alongOf(long, rect)) / lengthOf(acrossOf(long, rect));
         const axes: Axis[] = ratio < NEARLY_SQUARE || wings.length ? [long, (1 - long) as Axis] : [long];
-        return axes.flatMap((axis) => (lengthOf(acrossOf(axis, rect)) >= SINGLE_LOADED_M - EPS && gain / lengthOf(acrossOf(axis, rect)) >= MIN_WING_M - EPS ? [{ rect, axis, gain }] : []));
+        return axes.flatMap((axis) => (lengthOf(acrossOf(axis, rect)) >= SINGLE_LOADED_M - EPS && !bentAcross(plate, axis, rect) && gain / lengthOf(acrossOf(axis, rect)) >= MIN_WING_M - EPS ? [{ rect, axis, gain }] : []));
       })
       .sort((a, b) => b.gain - a.gain);
     if (!next.length || wings.length >= MAX_WINGS) {
@@ -241,6 +246,8 @@ export function likelyNetworks(plate: FloorPlate, tops: number[], most: number):
     const key = net.strict + laid.map((k) => [k.axis, k.a0, k.a1, k.c0, ...Object.values(k.wing)].map((v) => v.toFixed(2)).join()).join('|');
     const known = seen.get(key);
     if (known) return known.cost;
+    // A corridor can follow a bend, but not run across its seam.
+    if (laid.some((k) => seamCuts(plate.bends, corridorRect(k), k.axis))) return Infinity;
     let cost = 0;
     for (const { level, cells, floors } of levels) {
       const here = within(plate, cells, laid);

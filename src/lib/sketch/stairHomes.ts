@@ -12,7 +12,7 @@ import { storeysAt, type FloorPlate } from './floorPlate';
 import type { Targets } from './layout';
 import type { Metres } from './projection';
 import { frontOf } from './fronts';
-import { COST, MAX_DARK_SHARE, coreRect, isHome, plainCost, sizeCost, sorted, type Core, type Strip, type UnitKind } from './rows';
+import { COST, MAX_DARK_SHARE, corePlan, coreRect, isHome, plainCost, sizeCost, sorted, type Core, type Strip, type UnitKind } from './rows';
 
 const STEP_M = 0.5;
 /** Any narrower and a home beside the stair gets a slot, not a room, so the stair takes it. */
@@ -347,8 +347,8 @@ interface Drawing {
 }
 
 function drawFloor({ plate, groups, from, to, useOf, lobbies, homes: program }: Drawing): FloorPlan {
-  const toMap = (ring: Metres[]) => ring.map((p) => plate.toMap(plate.toDrawn(p)));
-  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(ring.map(plate.toDrawn)));
+  const toMap = plate.drawnOnMap;
+  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(plate.toDrawn(ring)));
   const box = (r: Rect) => outlineOf([r]);
   const middle = (r: Rect): Position => plate.toMap([(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]);
   const homes: Home[] = [];
@@ -383,15 +383,7 @@ function drawFloor({ plate, groups, from, to, useOf, lobbies, homes: program }: 
     rows: homes.map((h): Row => ({ fits: () => false, along: () => 0, at: () => h.label })),
     premises,
     corridors: groups.map(({ landing: k }) => toMap(box(rectOf(k.axis, k.a0, k.a1, k.c0, k.c1)))),
-    cores: groups.map(({ core }) => {
-      const { axis, side, line } = core.strip;
-      const part = (a0: number, a1: number, depth: number) => toMap(box(side > 0 ? rectOf(axis, a0, a1, line, line + depth) : rectOf(axis, a0, a1, line - depth, line)));
-      return {
-        ring: part(core.a0, core.a1, core.depth),
-        stair: part(core.a0, core.a0 + STAIR.widthM, STAIR.depthM),
-        lifts: Array.from({ length: core.lifts }, (_, i) => part(core.a0 + STAIR.widthM + i * LIFT.widthM, core.a0 + STAIR.widthM + (i + 1) * LIFT.widthM, LIFT.depthM)),
-      };
-    }),
+    cores: groups.map(({ core }) => corePlan(core, toMap)),
     lobbies: lobbies.map((l) => toMap(box(coreRect(l)))),
     stores: [],
     spare,

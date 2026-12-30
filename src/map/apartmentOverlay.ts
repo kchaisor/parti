@@ -1,12 +1,15 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Position } from '../lib/geo';
-import { homeSize, premisesSize } from '../lib/sketch/apartmentRules';
+import { STAIR, homeSize, premisesSize } from '../lib/sketch/apartmentRules';
 import type { FloorPlan, Home } from '../lib/sketch/apartments';
 import { frontAt, roofOf, topOfBlock } from '../lib/sketch/blocks';
 import { insideRing } from '../lib/sketch/clip';
 import { formatEdgeM } from '../lib/sketch/edgeLabels';
 import type { Front } from '../lib/sketch/fronts';
 import type { Metres } from '../lib/sketch/projection';
+import { climbsFrom } from '../lib/sketch/coreHeads';
+import { floorHeight, heightsOf } from '../lib/sketch/floors';
+import { inStair, stairDrawing, stepsFor } from '../lib/sketch/stairSteps';
 import type { Form } from '../lib/sketch/state';
 import { PLAN_COLOURS } from '../theme';
 import { isPlanPitch } from './mass';
@@ -14,8 +17,17 @@ import { blockView, hiddenBy, roofPoint, shownTiers } from './blockOverlay';
 
 export const APARTMENTS_TESTID = 'apartment-lines';
 const SVG = 'http://www.w3.org/2000/svg';
-const STAIR_TREADS = 6;
 const MIN_SAMPLES = 10;
+/** Stairs are drawn in many short lines, so each needs few looks at what hides it. */
+const STAIR_SAMPLES = 2;
+/** Closer than this, treads run together, so only every second, third or fourth is drawn. */
+const MIN_TREAD_PX = 2.5;
+const MAX_TREAD_STRIDE = 4;
+const MIN_ARROWS_PX = 22;
+const MIN_STAIR_TEXT_PX = 44;
+/** Room for the words on the landing, beside the door. */
+const MIN_STAIR_LENGTH_PX = 60;
+const STAIR_TEXT_PX = 8;
 const LINE_PX = 13;
 const WIDTH_TEXT_PX = 9.5;
 /** From the outside wall in to the middle of its width. */
@@ -31,6 +43,8 @@ interface Overlay {
   svg: SVGSVGElement;
   walls: SVGPathElement;
   symbols: SVGPathElement;
+  treads: SVGPathElement;
+  words: SVGGElement;
   selected: SVGPathElement;
   labels: SVGGElement;
   widths: SVGGElement;
@@ -54,6 +68,7 @@ function overlayFor(map: MapLibreMap): Overlay {
     return el;
   };
   const walls = path(PLAN_COLOURS.line, 1.25);
+  const treads = path(PLAN_COLOURS.coreLine, 0.6);
   const symbols = path(PLAN_COLOURS.coreLine, 1);
   const selected = path(PLAN_COLOURS.selected, 3);
   const text = (attributes: Record<string, string>) => {
@@ -64,8 +79,9 @@ function overlayFor(map: MapLibreMap): Overlay {
   };
   // Widths are for a second look: smaller and greyer than the names, with no halo.
   const widths = text({ 'font-size': String(WIDTH_TEXT_PX), fill: PLAN_COLOURS.width });
+  const words = text({ 'font-size': String(STAIR_TEXT_PX), fill: PLAN_COLOURS.coreLine });
   const labels = text({ 'font-size': '11', fill: PLAN_COLOURS.text, stroke: PLAN_COLOURS.halo, 'stroke-width': '3', 'stroke-linejoin': 'round', 'paint-order': 'stroke' });
-  const overlay = { svg, walls, symbols, selected, labels, widths };
+  const overlay = { svg, walls, symbols, treads, words, selected, labels, widths };
   overlays.set(map, overlay);
   map.getContainer().querySelector('.maplibregl-canvas-container')?.after(svg);
   return overlay;
@@ -77,14 +93,6 @@ const between = (a: Position, b: Position, t: number): Position => [a[0] + (b[0]
 
 /** Just inside a room's corner, so it is read as on that room's block. */
 const inward = (p: Position, ring: Position[]): Position => between(p, [ring.reduce((n, q) => n + q[0], 0) / ring.length, ring.reduce((n, q) => n + q[1], 0) / ring.length], 0.002);
-
-/** Treads across the short way of a stair. */
-function treads([a, b, c, d]: Position[], wide: boolean): Segment[] {
-  return Array.from({ length: STAIR_TREADS - 1 }, (_, i): Segment => {
-    const t = (i + 1) / STAIR_TREADS;
-    return wide ? [between(a, b, t), between(d, c, t)] : [between(a, d, t), between(b, c, t)];
-  });
-}
 
 interface Label {
   at: Px;
@@ -163,12 +171,21 @@ export interface PlannedBuilding {
   picked?: Position[] | null;
 }
 
+interface Drawn {
+  walls: string;
+  symbols: string;
+  treads: string;
+  words: { at: Px; text: string }[];
+}
+
 /** Adds the lines and labels of one building, and returns the outline of its picked apartment or block. */
-function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: PlannedBuilding[], top: number, paths: { walls: string; symbols: string }, labels: Label[]): string {
+function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: PlannedBuilding[], top: number, paths: Drawn, labels: Label[]): string {
   const { form: s, floors, picked } = building;
   const view = floors && blockView(map, s);
   if (!view) return '';
   const blocks = shownTiers(map, s, top);
+  const whole = shownTiers(map, s);
+  const heights = heightsOf(s);
   const rings = blocks.map((b) => b.ring.map(view.project));
   const hidden = hiddenBy(map, s, buildings.filter((b) => b !== building).map((b) => b.form), top);
   const lone = blocks.length === 1 && buildings.length === 1;
@@ -200,7 +217,7 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
       return Math.hypot(n[0] - m[0], n[1] - m[1]);
     };
     const longer = (a: Segment, b: Segment) => (lengthM(a) >= lengthM(b) ? a : b);
-    const draw = (segments: Segment[]) =>
+    const draw = (segments: Segment[], least = MIN_SAMPLES) =>
       segments
         .map(([a, b]) => {
           if (lone) {
@@ -209,7 +226,7 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
           }
           let d = '';
           let pen = false;
-          const samples = Math.max(MIN_SAMPLES, Math.ceil(lengthM([a, b])));
+          const samples = Math.max(least, Math.ceil(lengthM([a, b])));
           for (let i = 0; i <= samples; i++) {
             const at = between(a, b, i / samples);
             const shown = seen(at);
@@ -221,13 +238,31 @@ function drawPlan(map: MapLibreMap, building: PlannedBuilding, buildings: Planne
         })
         .join('');
     paths.walls += draw([...plan.homes.map((h) => h.ring), ...plan.premises.map((p) => p.ring), ...plan.corridors, ...plan.lobbies, ...plan.cores.map((c) => c.ring)].flatMap(edges));
-    paths.symbols += draw(
-      plan.cores.flatMap((c) => {
-        const [a, b, , d] = c.stair;
-        const wide = lengthM([a, b]) > lengthM([a, d]);
-        return [...edges(c.stair), ...treads(c.stair, wide), ...c.lifts.flatMap((l) => [...edges(l), [l[0], l[2]] as Segment, [l[1], l[3]] as Segment])];
-      }),
-    );
+    const inPx = (a: Position, b: Position) => {
+      const [p, q] = [px(a), px(b)];
+      return Math.hypot(q.x - p.x, q.y - p.y);
+    };
+    for (const c of plan.cores) {
+      paths.symbols += draw(c.lifts.flatMap((l) => [...edges(l), [l[0], l[2]] as Segment, [l[1], l[3]] as Segment]));
+      const up = climbsFrom(storeys, c.ring, floors, whole) ? stepsFor(floorHeight(heights, storeys)) : null;
+      const stair = stairDrawing(up, storeys > 1 ? stepsFor(floorHeight(heights, storeys - 1)) : null, c.doorOn);
+      const place = inStair(c.stair);
+      const onMap = (lines: typeof stair.treads) => lines.map(([a, b]): Segment => [place(a), place(b)]);
+      paths.symbols += draw(onMap(stair.outline), STAIR_SAMPLES);
+      const [corner, across, , along] = c.stair;
+      if (c.services) {
+        const [p, q, , r] = c.services;
+        const at = between(p, c.services[2], 0.5);
+        const [wide, tall] = [inPx(p, q), inPx(p, r)];
+        if (Math.max(wide, tall) >= MIN_STAIR_TEXT_PX && Math.min(wide, tall) >= STAIR_TEXT_PX * 1.5 && seen(at)) paths.words.push({ at: px(at), text: 'Services' });
+      }
+      const every = Math.ceil(MIN_TREAD_PX / (inPx(corner, along) * (stair.goingM / STAIR.depthM)));
+      if (every <= MAX_TREAD_STRIDE) paths.treads += draw(onMap(stair.treads.filter((_, i) => i % every === 0)), STAIR_SAMPLES);
+      if (inPx(corner, across) < MIN_ARROWS_PX) continue;
+      paths.symbols += draw(onMap(stair.arrows), STAIR_SAMPLES);
+      if (inPx(corner, across) < MIN_STAIR_TEXT_PX || inPx(corner, along) < MIN_STAIR_LENGTH_PX) continue;
+      for (const { at, text } of stair.labels) if (seen(place(at))) paths.words.push({ at: px(place(at)), text });
+    }
     const room = (ring: Position[]) => {
       const p = ring.map(px);
       return { width: Math.max(...p.map((q) => q.x)) - Math.min(...p.map((q) => q.x)), height: Math.max(...p.map((q) => q.y)) - Math.min(...p.map((q) => q.y)) };
@@ -275,11 +310,21 @@ export function syncApartments(map: MapLibreMap, buildings: PlannedBuilding[], t
   }
   const o = overlayFor(map);
   o.svg.style.display = '';
-  const paths = { walls: '', symbols: '' };
+  const paths: Drawn = { walls: '', symbols: '', treads: '', words: [] };
   const labels: Label[] = [];
   const selected = buildings.map((b) => drawPlan(map, b, buildings, top, paths, labels)).join('');
   o.walls.setAttribute('d', paths.walls);
   o.symbols.setAttribute('d', paths.symbols);
+  o.treads.setAttribute('d', paths.treads);
+  o.words.replaceChildren(
+    ...paths.words.map(({ at, text }) => {
+      const el = document.createElementNS(SVG, 'text');
+      el.setAttribute('x', at.x.toFixed(1));
+      el.setAttribute('y', (at.y + STAIR_TEXT_PX * 0.35).toFixed(1));
+      el.textContent = text;
+      return el;
+    }),
+  );
   o.selected.setAttribute('d', selected);
 
   const dimensions: WidthLabel[] = [];

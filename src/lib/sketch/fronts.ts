@@ -40,6 +40,10 @@ function longestWall(plate: FloorPlate, level: number, ring: Metres[], axis: Axi
 export function frontOf(plate: FloorPlate, level: number, ring: Metres[], axis: Axis): Front | null {
   const wall = longestWall(plate, level, ring, axis) ?? longestWall(plate, level, ring, (1 - axis) as Axis);
   if (!wall) return null;
-  const [a, b] = wall.map(plate.toDrawn);
-  return { wall: [plate.toMap(a), plate.toMap(b)], widthM: Math.hypot(b[0] - a[0], b[1] - a[1]) };
+  // Beside a bend the wall is shorter or longer than on the plate, so its two ends are read off the wall as drawn.
+  const drawn = plate.toDrawn(wall);
+  const apart = (k: number) => Math.hypot(drawn[k][0] - drawn[0][0], drawn[k][1] - drawn[0][1]);
+  const end = drawn.reduce((far, _, k) => (apart(k) > apart(far) ? k : far), 0);
+  const onMap = plate.drawnOnMap(wall);
+  return { wall: [onMap[0], onMap[end]], widthM: apart(end) };
 }

@@ -10,7 +10,7 @@ import { frontOf, type Front } from './fronts';
 import { fitMix, type MixStrip } from './mix';
 import { corridorsOn, groupsOf, likelyNetworks, withPlaced, type Network } from './network';
 import type { Metres } from './projection';
-import { COST, coreParts, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
+import { COST, corePlan, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, sliceWall, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
 import { planStairHomes } from './stairHomes';
 import { EFFORT, apart, badSpacing, coreMiddle, doorsOf, escapeM, solveGroup, turnOf, walker, type Effort, type Level, type Pin, type Stop } from './stairs';
 
@@ -58,8 +58,13 @@ export interface Premises {
 }
 export interface CorePlan {
   ring: Position[];
+  /** From the end with the door, across the flights, then away from the door. */
   stair: Position[];
+  /** The wall of the stair on the corridor: across the end of the flights, or beside them. */
+  doorOn: 'end' | 'side';
   lifts: Position[][];
+  /** Floor behind a stair, too shallow for a room. */
+  services: Position[] | null;
 }
 export type Loading = 'double' | 'single' | 'none';
 export interface WingPlan {
@@ -131,7 +136,9 @@ export type ApartmentPlan =
     }
   | { kind: 'none'; reason: string };
 
-export const NOT_SQUARE = 'Parti can only lay out apartments where the walls are close to square. This outline has curved or angled walls.';
+export const NOT_SQUARE = 'Parti can only lay out apartments where the walls are close to square. This outline has curved or slanted walls. Straight wings that meet at an angle are fine.';
+const SKEWED_OPENING = 'A courtyard or notch sits at an angle to the wing it is in, so Parti can’t lay out the homes round it. Move it to another wing or remove it.';
+export const BENT_STAIRS = 'Homes around stairs need wings that meet square. Choose homes off a corridor for this shape.';
 const NO_FIT = 'No apartment fits here with a corridor, lift and stairs. Make the building longer or deeper.';
 export const TOO_NARROW = `Too narrow for apartments off a corridor. It needs to be at least ${SINGLE_LOADED_M.toFixed(1)} m deep.`;
 
@@ -230,8 +237,8 @@ function spareOf(plate: FloorPlate, level: number, used: Rect[], corridors: Corr
 
 /** Puts one floor's plan back on the map, with walls where they were drawn. */
 function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, cores, lobbies, escapes }: DrawnFloor): FloorPlan {
-  const toMap = (ring: Metres[]) => ring.map((p) => plate.toMap(plate.toDrawn(p)));
-  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(ring.map(plate.toDrawn)));
+  const toMap = plate.drawnOnMap;
+  const drawnArea = (ring: Metres[]) => Math.abs(signedAreaM(plate.toDrawn(ring)));
   const homes: Home[] = [];
   const rows: Row[] = [];
   const premises: Premises[] = [];
@@ -251,7 +258,7 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
     for (const u of f.units) {
       const ring = sliceRing(u.slices, k, strip.side);
       const areaM2 = drawnArea(ring);
-      const wall = u.slices.reduce((sum, s) => sum + (s.lit ? s.a1 - s.a0 : 0), u.slices[0].startWall + u.slices[u.slices.length - 1].endWall);
+      const wall = u.slices.reduce((sum, s) => sum + sliceWall(s), u.slices[0].startWall + u.slices[u.slices.length - 1].endWall);
       // Leaning walls can take a little floor, so the size is read again from the walls as drawn.
       const use = useFor(u.kind);
       const sizes: readonly UnitSize[] = (use === 'apartments' ? program : PROGRAMS[use]).sizes;
@@ -271,7 +278,7 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
         const floors = use === 'townhouses' ? TOWNHOUSE_FLOORS : 1;
         const [first, last] = [u.slices[0], u.slices[u.slices.length - 1]];
         const ways = [u.slices.some((s) => s.lit) && pointOf(k.axis, 0, strip.side), first.startWall > 0 && pointOf(k.axis, -1, 0), last.endWall > 0 && pointOf(k.axis, 1, 0)];
-        premises.push({ number: 0, kind, ring: toMap(ring), areaM2: areaM2 * floors, floors, frontageM: wall, front, facingDeg: ways.flatMap((w) => (w ? [plate.facingDeg(w)] : [])), label });
+        premises.push({ number: 0, kind, ring: toMap(ring), areaM2: areaM2 * floors, floors, frontageM: wall, front, facingDeg: ways.flatMap((w) => (w ? [plate.facingDeg(w, centre)] : [])), label });
       }
       if (PROGRAMS[use].door === 'corridor') homesOn.add(`${strip.corridor}|${strip.side}`);
     }
@@ -291,10 +298,7 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
     rows,
     premises,
     corridors: [...halls.map(([main]) => main), ...halls.flatMap(([, ...rest]) => rest)].map((r) => toMap(ringOf(r))),
-    cores: cores.map((core) => {
-      const { stair, lifts } = coreParts(core);
-      return { ring: toMap(ringOf(coreRect(core))), stair: toMap(ringOf(stair)), lifts: lifts.map((l) => toMap(ringOf(l))) };
-    }),
+    cores: cores.map((core) => corePlan(core, toMap)),
     lobbies: lobbies.map((l) => toMap(ringOf(coreRect(l)))),
     spare: spare.map(({ rect, region }) => ({ ring: toMap(ringOf(rect)), areaM2: drawnArea(ringOf(rect)), storage: region !== null })),
     stores: [...new Set(spare.flatMap((s) => s.region ?? []))].map((id) => {
@@ -398,7 +402,7 @@ const picks = new Map<string, Network | null>();
 /** The best corridors for the building itself, with the plain layout on them if it was worked out just now. The person's own changes start from these, so nothing jumps when a stair is dragged. */
 function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, effort: Effort): { net: Network | null; plain?: Laid[] } {
   const mm = (v: number) => Math.round(v * 1000);
-  const key = JSON.stringify([plate.xs.map(mm), plate.ys.map(mm), plate.storeys, plate.owner.map((c) => c.map((o) => o?.path)), plate.apart, Math.round(plate.facingDeg([1, 0])), heights, effort]);
+  const key = JSON.stringify([plate.xs.map(mm), plate.ys.map(mm), plate.storeys, plate.owner.map((c) => c.map((o) => o?.path)), plate.apart, Math.round(plate.facingDeg([1, 0])), plate.bends, heights, effort]);
   const known = picks.get(key);
   if (known !== undefined) return { net: known };
   const plain: Solving = { plate, tops, heights, homes: PROGRAMS.apartments, pins: [], kept: [], rows: new Map() };
@@ -435,11 +439,12 @@ function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, ef
  * in what is left. Nothing here changes the building. `blocks` can be tiers, and `cutouts` are courtyards and notches. A draft is quicker and a little less tight.
  */
 export function planApartments(outline: Position[], blocks: Block[], heights: FloorHeights, layout: Layout = {}, effort: Effort = EFFORT.full, cutouts: Position[][] = []): ApartmentPlan {
-  const plate = floorPlate(outline, blocks, cutouts);
-  if (!plate) return { kind: 'none', reason: NOT_SQUARE };
+  const plate = floorPlate(outline, blocks, cutouts, true);
+  if (!plate) return { kind: 'none', reason: cutouts.length && floorPlate(outline, [{ path: '', ring: outline, storeys: 1 }], [], true) ? SKEWED_OPENING : NOT_SQUARE };
   const tops = [...new Set(blocks.map((b) => b.storeys))].sort((a, b) => b - a);
   const homes: Program = { ...PROGRAMS.apartments, sizes: sizesFor(layout) };
   if (layout.access === 'stairs') {
+    if (plate.bends.length) return { kind: 'none', reason: BENT_STAIRS };
     const plan = planStairHomes(plate, tops, heights, homes, targetsOf(layout)?.targets);
     return plan.kind === 'ok' ? { ...plan, floors: numbered(plan.floors) } : plan;
   }
@@ -507,11 +512,12 @@ function gripsOf(plate: FloorPlate, levels: Laid[]): CorridorGrip[] {
       const along = alongOf(k.axis, k.wing);
       const middle = (along[0] + along[1]) / 2;
       const at = (c0: number, a = middle) => plate.toMap(pointOf(k.axis, a, c0 + CORRIDOR_M / 2));
+      const grip = pointOf(k.axis, Math.max(k.a0, Math.min(k.a1, middle)), k.c0 + CORRIDOR_M / 2);
       const full = ([-1, 1] as const).map((side) => strips.some((s) => s.corridor === i && s.side === side && filled.get(s)!.units.length > 0));
       return [
         {
-          at: at(k.c0, Math.max(k.a0, Math.min(k.a1, middle))),
-          sidesDeg: [plate.facingDeg(pointOf(k.axis, 0, -1)), plate.facingDeg(pointOf(k.axis, 0, 1))],
+          at: plate.toMap(grip),
+          sidesDeg: [plate.facingDeg(pointOf(k.axis, 0, -1), grip), plate.facingDeg(pointOf(k.axis, 0, 1), grip)],
           loading: full[0] && full[1] ? 'double' : full[0] || full[1] ? 'single' : 'none',
           homesOn: full[0] === full[1] ? null : full[0] ? 0 : 1,
           depthM: hi - lo,

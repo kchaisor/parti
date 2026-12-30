@@ -1,4 +1,5 @@
 import type { Position } from '../geo';
+import { bendsOf } from './bends';
 import { insideRing, signedAreaM } from './clip';
 import { localProjector, type Metres } from './projection';
 import { topOf, type FloorHeights } from './floors';
@@ -175,10 +176,15 @@ interface CornerLine {
   corner: Metres;
   line: Line;
 }
-/** The two walls at each inner corner, carried on into the building. The ring runs counter-clockwise. */
+/** The seams where wings meet at an angle: from each inner corner to the outer wall. */
+const seamsOf = (outline: Metres[]) => bendsOf(outline).map((b): Line => [b.inner, b.outer]);
+/** The two walls at each inner corner, carried on into the building, or the seam where the wings meet at an angle. The ring runs counter-clockwise. */
 function cornerLines(outline: Metres[]): CornerLine[] {
   const n = outline.length;
+  const seams = seamsOf(outline);
   return outline.flatMap((v, i): CornerLine[] => {
+    const seam = seams.find(([corner]) => corner === v);
+    if (seam) return [{ corner: v, line: seam }];
     const [before, after] = [outline[(i + n - 1) % n], outline[(i + 1) % n]];
     const [u, w] = [unit(minus(v, before)), unit(minus(after, v))];
     if (!u || !w || cross(u, w) > -0.5) return [];
@@ -264,6 +270,7 @@ export function hitAt<B extends Block>(blocks: B[], px: Px, view: BlockView): { 
 }
 
 const SNAP_ANGLE = Math.sin((12 * Math.PI) / 180);
+const SEAM_ANGLE = Math.sin((25 * Math.PI) / 180);
 const SNAP_CORNER_PX = 16;
 const MIN_COVER = 0.5;
 
@@ -272,6 +279,12 @@ function snapLine(line: Line, ring: Metres[], roof: number, view: BlockView): Li
   let u = unit(minus(line[1], line[0]));
   if (!u) return line;
   const centre = mid(...line);
+  // Drawn across a bend, near enough along its seam.
+  const seam = seamsOf(ring).find(([p, q]) => {
+    const [a, b, c] = [p, q, centre].map((m) => view.cam.project([...m, roof]));
+    return Math.abs(cross(u!, unit(minus(q, p))!)) < SEAM_ANGLE && distToEdge([c.x, c.y], [a.x, a.y], [b.x, b.y]) < 2 * SNAP_CORNER_PX;
+  });
+  if (seam) return seam;
   const n = ring.length;
   let off = SNAP_ANGLE;
   const drawn = u;
