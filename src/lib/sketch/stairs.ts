@@ -1,9 +1,9 @@
-import { EGRESS, LIFT, MIN_HOME_DEPTH_M, STAIR, liftsFor, type Program } from './apartmentRules';
+import { EGRESS, HOMES_PER_CORE, LIFT, MIN_HOME_DEPTH_M, STAIR, TYPICAL_HOME_M2, liftsFor, type Program } from './apartmentRules';
 import { EPS, acrossOf, alongOf, corridorRect, junction, overlap, pointOf, rectOf, type Corridor } from './corridors';
 import { topOf, type FloorHeights } from './floors';
 import { storeysAt, type FloorPlate } from './floorPlate';
 import type { Metres } from './projection';
-import { COST, MIN_DOOR_WALL_M, MIN_ROOM_M, SAME_SPOT_M, coreRect, fillRow, lineOf, onStrip, rowKey, type Core, type Filled, type Stretch, type Strip } from './rows';
+import { COST, MIN_DOOR_WALL_M, MIN_ROOM_M, SAME_SPOT_M, coreRect, fillRow, lineOf, onStrip, rowKey, unitArea, ventShort, type Core, type Filled, type Stretch, type Strip } from './rows';
 
 export const CORE_STEP_M = 1.5;
 /** Finer steps for a stair the person drags. */
@@ -13,6 +13,8 @@ export const EFFORT = { full: { trials: 24, stepM: CORE_STEP_M, tune: true, fina
 export type Effort = typeof EFFORT.full;
 export const SEEDS = 24;
 export const TUNING_ROUNDS = 2;
+/** Corridor samples, 3 m apart, that may look out of reach of a stair and still turn out fine. */
+const NEAR_MISS = 2;
 
 /** Up to n of a list, evenly spaced, so the trials differ. */
 export const spread = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]));
@@ -228,12 +230,13 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
   };
 
   // The person's own stairs first. With a lift among them they are the whole answer, and Parti only says if they fall short.
+  const share = Math.ceil(wanted / Math.max(1, pins.filter((p) => p.lift && p.to >= level).length));
   for (const pin of pins) {
     if (pin.landed || pin.to < level || (!lowest && storeysAt(plate, pin.at) < level)) continue;
     const off = (c: Core) => Math.hypot(coreMiddle(c)[0] - pin.at[0], coreMiddle(c)[1] - pin.at[1]);
-    let spots = candidates(pin.lift ? wanted : 0, PIN_STEP_M, pin.at);
+    let spots = candidates(pin.lift ? share : 0, PIN_STEP_M, pin.at);
     // One Parti made smaller to fit goes back as it was.
-    for (let fewer = wanted - 1; pin.lift && fewer > 0 && !spots.some((c) => off(c) < 0.05); fewer--) {
+    for (let fewer = share - 1; pin.lift && fewer > 0 && !spots.some((c) => off(c) < 0.05); fewer--) {
       const same = candidates(fewer, PIN_STEP_M, pin.at).filter((c) => !spots.length || off(c) < 0.05);
       if (same.length) spots = same;
     }
@@ -302,6 +305,34 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
     return samples.reduce((most, _, p) => Math.max(most, lift.reduce((least, w) => Math.min(least, w[p]), Infinity)), 0);
   };
 
+  const frontDoors = new Map<Filled, { from: Stop; typical: number }[]>();
+  const frontDoorsOf = (f: Filled, corridor: number) => {
+    let list = frontDoors.get(f);
+    if (!list) {
+      list = f.units.flatMap((u) => {
+        const open = u.slices.filter((s) => s.door);
+        return open.length ? [{ from: { corridor, a: (open[0].a0 + open[open.length - 1].a1) / 2 }, typical: unitArea(u) / TYPICAL_HOME_M2 }] : [];
+      });
+      frontDoors.set(f, list);
+    }
+    return list;
+  };
+  /** How many homes use each lift, when each uses its nearest, and roughly how many that would be if all were middling ones. */
+  const sharing = (cores: Core[], filled: Filled[]): { homes: number; typical: number }[] => {
+    const lifts = cores.filter((c) => c.lifts > 0).map(doorsTo);
+    const using = lifts.map(() => ({ homes: 0, typical: 0 }));
+    filled.forEach((f, i) => {
+      for (const { from, typical } of lifts.length ? frontDoorsOf(f, mine[i].corridor) : []) {
+        const walks = lifts.map((d) => nearestDoor(from, d, distance));
+        const nearest = using[walks.indexOf(Math.min(...walks))];
+        nearest.homes++;
+        nearest.typical += typical;
+      }
+    });
+    return using;
+  };
+  const crowding = (cores: Core[], filled: Filled[]) => sharing(cores, filled).reduce((sum, l) => sum + Math.max(0, Math.max(l.homes, l.typical) - HOMES_PER_CORE), 0);
+
   const hasLift = already.some((c) => c.lifts > 0);
   let main = hasLift ? [] : candidates(wanted);
   // A small block may only have room for fewer lifts.
@@ -309,7 +340,7 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
   const extra = candidates(0);
   /** Fewer spots while working out how many stairs it takes. Each is moved to the best of them all afterwards. */
   const sparse = candidates(0, Math.max(3, effort.stepM));
-  let sets: Core[][] = hasLift ? [already] : main.map((c) => [...already, c]);
+  const starts: Core[][] = hasLift ? [already] : main.map((c) => [...already, c]);
   let best: (Solved & { score: number }) | null = null;
   const tryAll = (options: Core[][]) => {
     let better = false;
@@ -317,7 +348,7 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
       const filled = fill([...fixed.filter((f) => !cores.includes(f)), ...cores]);
       const failed = failures(cores, filled);
       const added = cores.filter((c) => !fixed.includes(c));
-      const score = failed * COST.failedDoor + filled.reduce((sum, f) => sum + f.cost, 0) + added.reduce((sum, c) => sum + COST.core * (c.a1 - c.a0) * c.depth + sunny(c) + corner(c), COST.liftWalkPerM * longestWalk(cores));
+      const score = failed * COST.failedDoor + filled.reduce((sum, f) => sum + f.cost, 0) + added.reduce((sum, c) => sum + COST.stair + COST.core * (c.a1 - c.a0) * c.depth + sunny(c) + corner(c), COST.liftWalkPerM * longestWalk(cores) + (effort.tune ? COST.crowded * crowding(cores, filled) : 0)) + COST.oneSided * ventShort(filled);
       if (best && score >= best.score - EPS) continue;
       best = { cores: added, filled, failed, score };
       better = true;
@@ -325,6 +356,12 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
     return better;
   };
   const clear = (cores: Core[]) => cores.every((c, i) => cores.every((o, j) => j >= i || overlap(coreRect(o), coreRect(c)) <= EPS));
+  const byLifts = new Map([[0, extra], [wanted, main]]);
+  const optionsFor = (lifts: number) => {
+    let list = byLifts.get(lifts);
+    if (!list) byLifts.set(lifts, (list = candidates(lifts)));
+    return list;
+  };
   /** Moves one stair at a time to wherever the floor works better. */
   const tune = () => {
     for (let round = 0; round < TUNING_ROUNDS; round++) {
@@ -332,31 +369,67 @@ export function solveGroup(plate: FloorPlate, here: Level, below: Level[], strip
       const own = () => (best as unknown as Solved).cores.filter((c) => !placed.includes(c));
       for (let i = 0; i < own().length; i++) {
         const cores = own();
-        const options = (cores[i].lifts ? main : extra).map((c) => [...already, ...cores.map((o, j) => (j === i ? c : o))]);
+        const options = optionsFor(cores[i].lifts).map((c) => [...already, ...cores.map((o, j) => (j === i ? c : o))]);
         better = tryAll(options.filter(clear)) || better;
       }
       if (!better) return;
     }
   };
-  let lastGap = Infinity;
-  for (let count = already.length + (hasLift ? 0 : 1); sets.length && count <= effort.mostStairs; count++) {
-    const ranked = sets.map((cores) => {
-      const { gap, over } = uncovered(cores);
-      return { cores, gap, rough: over + cores.reduce((sum, c) => sum + (fixed.includes(c) ? 0 : rough(c)), 0) };
-    }).sort((a, b) => a.gap - b.gap || a.rough - b.rough);
-    // While some door is sure to be out of reach there is no point laying homes out, unless more stairs have stopped helping.
-    const helping = ranked[0].gap > 0 && ranked[0].gap < lastGap && count < effort.mostStairs;
-    lastGap = ranked[0].gap;
-    if (count >= minStairs && !helping) {
-      const good = ranked.filter((r) => r.gap === ranked[0].gap);
-      // Half the likeliest, half from right across the range.
-      const half = effort.trials / 2;
-      tryAll([...good.slice(0, half), ...spread(good.slice(half), half)].map((r) => r.cores));
-      if (effort.tune) tune();
-      if ((best as Solved | null)?.failed === 0) break;
+  /** Adds stairs to these starting points until every door is close enough to one. */
+  const grow = (sets: Core[][]) => {
+    let lastGap = Infinity;
+    for (let count = sets[0]?.length ?? 0; sets.length && count <= effort.mostStairs; count++) {
+      const ranked = sets.map((cores) => {
+        const { gap, over } = uncovered(cores);
+        return { cores, gap, rough: over + cores.reduce((sum, c) => sum + (fixed.includes(c) ? 0 : rough(c)), 0) };
+      }).sort((a, b) => a.gap - b.gap || a.rough - b.rough);
+      // While some door is sure to be out of reach there is no point laying homes out, unless more stairs have stopped helping.
+      const helping = ranked[0].gap > 0 && ranked[0].gap < lastGap && count < effort.mostStairs;
+      lastGap = ranked[0].gap;
+      // The estimate is a little harsh, so a near miss gets a proper look before another stair goes in.
+      if (count >= minStairs && (!helping || ranked[0].gap <= NEAR_MISS)) {
+        const good = ranked.filter((r) => r.gap === ranked[0].gap);
+        // Half the likeliest, half from right across the range.
+        const half = effort.trials / 2;
+        tryAll([...good.slice(0, half), ...spread(good.slice(half), half)].map((r) => r.cores));
+        if (effort.tune) tune();
+        if ((best as Solved | null)?.failed === 0) break;
+      }
+      const seeds = count === 1 ? ranked : [...ranked.slice(0, SEEDS / 3), ...spread(ranked.slice(SEEDS / 3, Math.ceil(ranked.length / 2)), SEEDS - SEEDS / 3)];
+      sets = seeds.flatMap(({ cores }) => sparse.flatMap((c) => (cores.some((o) => overlap(coreRect(o), coreRect(c)) > EPS) ? [] : [[...cores, c]])));
     }
-    const seeds = count === 1 ? ranked : [...ranked.slice(0, SEEDS / 3), ...spread(ranked.slice(SEEDS / 3, Math.ceil(ranked.length / 2)), SEEDS - SEEDS / 3)];
-    sets = seeds.flatMap(({ cores }) => sparse.flatMap((c) => (cores.some((o) => overlap(coreRect(o), coreRect(c)) > EPS) ? [] : [[...cores, c]])));
+  };
+  grow(starts);
+  // A long floor is better as a few small groups of homes, so more of its stairs get lifts while that pays.
+  if (effort.tune) {
+    for (let count = already.concat((best as Solved | null)?.cores ?? []).filter((c) => c.lifts > 0).length; best && count > 0; count++) {
+      const cores = [...already, ...(best as Solved).cores.filter((c) => !already.includes(c))];
+      // One home over is not worth another lift.
+      if (sharing(cores, (best as Solved).filled).every((l) => l.homes <= HOMES_PER_CORE + 1)) break;
+      const [one, each] = [optionsFor(1), Math.max(1, Math.ceil(wanted / (count + 1)))];
+      // The lifts there already are shared out, not doubled up.
+      const shared = cores.map((c) => (c.lifts > each && !already.includes(c) ? { ...c, a1: c.a1 - (c.lifts - each) * LIFT.widthM, lifts: each } : c));
+      const own = shared.filter((c) => !already.includes(c));
+      const swaps = own.flatMap((s) => (s.lifts ? [] : one.map((c) => shared.map((o) => (o === s ? c : o)))));
+      let better = tryAll([...swaps, ...one.map((c) => [...shared, c])].filter(clear));
+      // Two lift cores placed afresh can need fewer stairs than one that was added to.
+      if (count === 1 && !already.length) {
+        const first = optionsFor(each);
+        const pairs = first.flatMap((p, i) => one.flatMap((q, j) => (each === 1 && j <= i ? [] : [[p, q]]))).filter(clear);
+        const before = best as Solved & { score: number };
+        best = null;
+        grow(pairs);
+        const fresh = best as (Solved & { score: number }) | null;
+        if (fresh && fresh.score < before.score - EPS) better = true;
+        else best = before;
+      }
+      if (!better) break;
+      tune();
+      // Together they may do the job of one already there.
+      const now = [...already, ...(best as Solved).cores.filter((c) => !already.includes(c))];
+      const fewer = now.filter((c) => !already.includes(c)).map((c) => now.filter((o) => o !== c));
+      if (now.length > minStairs && tryAll(fewer.filter((rest) => rest.reduce((sum, c) => sum + c.lifts, 0) >= wanted))) tune();
+    }
   }
   return done(best ?? { cores: placed, filled: fill([...fixed, ...placed]), failed: 1 });
 }

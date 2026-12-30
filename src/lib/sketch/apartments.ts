@@ -9,7 +9,7 @@ import { sizesFor, targetsOf, type CorePin, type Layout } from './layout';
 import { fitMix, type MixStrip } from './mix';
 import { corridorsOn, groupsOf, likelyNetworks, withPlaced, type Network } from './network';
 import type { Metres } from './projection';
-import { COST, coreRect, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, slicesOf, stretchOf, stretchesIn, stripsOf, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
+import { COST, coreRect, crossVentilated, crossedBy, emptyBlocks, fillByUse, fillRow, isHome, lineOf, onStrip, plainCost, sliceArea, slicesOf, stretchOf, stretchesIn, stripsOf, ventShort, type Core, type Filled, type Slice, type Stretch, type Strip, type UnitKind } from './rows';
 import { EFFORT, apart, badSpacing, coreMiddle, doorsOf, escapeM, solveGroup, walker, type Effort, type Level, type Pin, type Stop } from './stairs';
 
 export interface Home {
@@ -25,6 +25,8 @@ export interface Home {
   row: number;
   a0: number;
   a1: number;
+  /** Outside walls facing two ways, so air can cross it. */
+  crossVentilated: boolean;
   /** Locked, merged or resized by hand. */
   kept: boolean;
 }
@@ -257,7 +259,7 @@ function drawFloor(plate: FloorPlate, { program, from, to, corridors, filled, co
       const deepest = open[Math.floor(open.length / 2)];
       const centre = pointOf(k.axis, (a0 + a1) / 2, lineOf(k, strip.side) + (strip.side * (deepest.inner + deepest.outer)) / 2);
       const label = plate.toMap(centre);
-      if (isHome(kind)) homes.push({ number: 0, kind, ring: toMap(ring), areaM2, windowWallM: wall, label, row, a0: u.slices[0].a0, a1: u.slices[u.slices.length - 1].a1, kept: u.held !== undefined });
+      if (isHome(kind)) homes.push({ number: 0, kind, ring: toMap(ring), areaM2, windowWallM: wall, label, row, a0: u.slices[0].a0, a1: u.slices[u.slices.length - 1].a1, crossVentilated: crossVentilated(u.slices), kept: u.held !== undefined });
       else {
         const floors = use === 'townhouses' ? TOWNHOUSE_FLOORS : 1;
         const [first, last] = [u.slices[0], u.slices[u.slices.length - 1]];
@@ -383,17 +385,17 @@ function solve({ plate, tops, heights, homes, pins, kept, rows }: Solving, net: 
 
 /** Floor lost on every storey, with a stiff price for escape paths that are too long. */
 const wasteOf = (levels: Laid[]) =>
-  total(levels, (l) => (l.level - l.from + 1) * (COST.spare * (total(l.left, areaOf) + total(l.corridors, (k) => areaOf(corridorRect(k))) + total(l.cores, (c) => areaOf(coreRect(c)))) + total([...l.filled.values()], (f) => f.cost) + COST.crossed * total(l.strips, crossedBy)) + COST.failedDoor * l.failed + COST.emptyBlock * l.empty);
+  total(levels, (l) => (l.level - l.from + 1) * (COST.spare * (total(l.left, areaOf) + total(l.corridors, (k) => areaOf(corridorRect(k))) + total(l.cores, (c) => areaOf(coreRect(c)))) + total([...l.filled.values()], (f) => f.cost) + COST.crossed * total(l.strips, crossedBy) + COST.oneSided * ventShort(l.filled.values())) + COST.failedDoor * l.failed + COST.emptyBlock * l.empty);
 
 const REMEMBERED = 400;
 const picks = new Map<string, Network | null>();
 
-/** The best corridors for the building itself. The person's own changes start from these, so nothing jumps when a stair is dragged. */
-function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, effort: Effort): Network | null {
+/** The best corridors for the building itself, with the plain layout on them if it was worked out just now. The person's own changes start from these, so nothing jumps when a stair is dragged. */
+function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, effort: Effort): { net: Network | null; plain?: Laid[] } {
   const mm = (v: number) => Math.round(v * 1000);
   const key = JSON.stringify([plate.xs.map(mm), plate.ys.map(mm), plate.storeys, plate.owner.map((c) => c.map((o) => o?.path)), Math.round(plate.facingDeg([1, 0])), heights, effort]);
   const known = picks.get(key);
-  if (known !== undefined) return known;
+  if (known !== undefined) return { net: known };
   const plain: Solving = { plate, tops, heights, homes: PROGRAMS.apartments, pins: [], kept: [], rows: new Map() };
   const likely = likelyNetworks(plate, tops, effort.finalists + effort.reserves);
   const clean = (levels: Laid[]) => levels.every((l) => l.failed + l.empty === 0);
@@ -408,17 +410,18 @@ function networkFor(plate: FloorPlate, tops: number[], heights: FloorHeights, ef
   }
   const finalists = drafts.sort((a, b) => a.waste - b.waste).slice(0, effort.finalists);
   let best: Network | null = null;
+  let laid: Laid[] | undefined;
   let least = Infinity;
   for (const { net } of finalists) {
     const levels = solve(plain, net, effort);
     const waste = wasteOf(levels);
-    if (waste < least - EPS) [best, least] = [net, waste];
+    if (waste < least - EPS) [best, least, laid] = [net, waste, levels];
     // The first clean one will do. Otherwise the rest get a proper look too.
     if (clean(levels)) break;
   }
   if (picks.size >= REMEMBERED) picks.delete(picks.keys().next().value!);
   picks.set(key, best);
-  return best;
+  return { net: best, plain: laid };
 }
 
 /**
@@ -433,9 +436,10 @@ export function planApartments(outline: Position[], blocks: Block[], heights: Fl
   const homes: Program = { ...PROGRAMS.apartments, sizes: sizesFor(layout) };
   const pins: Pin[] = (layout.cores ?? []).map((c) => ({ at: plate.fromMap(c.at), lift: c.lift, to: c.to !== undefined && tops.includes(c.to) ? c.to : Infinity, landed: false }));
   const kept = (layout.kept ?? []).map(([p, q]): [Metres, Metres] => [plate.fromMap(p), plate.fromMap(q)]);
-  const net = networkFor(plate, tops, heights, effort);
+  const { net, plain } = networkFor(plate, tops, heights, effort);
   if (!net) return { kind: 'none', reason: TOO_NARROW };
-  const solvedLevels = solve({ plate, tops, heights, homes, pins, kept, rows: new Map() }, layout.corridors ? withPlaced(net, layout.corridors.map(plate.fromMap)) : net, effort);
+  const untouched = !layout.cores && !layout.corridors && !layout.kept && !layout.minM2;
+  const solvedLevels = (untouched && plain) || solve({ plate, tops, heights, homes, pins, kept, rows: new Map() }, layout.corridors ? withPlaced(net, layout.corridors.map(plate.fromMap)) : net, effort);
   if (!solvedLevels.some((l) => l.corridors.length)) return { kind: 'none', reason: NO_FIT };
   const { cores } = solvedLevels[solvedLevels.length - 1];
   /** The highest floor a stair reaches. */

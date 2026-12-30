@@ -71,7 +71,7 @@ export function LayoutControls({ plan, layout, homes, dispatch }: Apartments & {
         })}
         <ul>
           {plan.cores.map((c, i) => {
-            const without = c.lift ? null : withoutCore(plan, layout, i);
+            const without = withoutCore(plan, layout, i);
             return (
               <li key={i}>
                 <span>{c.lift ? 'Lifts and fire stair' : 'Fire stair'}</span>

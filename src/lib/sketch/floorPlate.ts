@@ -70,10 +70,15 @@ function wallRuns(ring: Metres[]): Run[] | null {
 }
 
 /** `blocks` can be tiers. null when walls are curved or clearly angled. */
+/** Walls sit on a 1 cm grid while planning, so rounding in one browser or another can't change the plan. */
+const SNAP_M = 0.01;
+const snapped = (v: number) => Math.round(v / SNAP_M) * SNAP_M;
+const lengthOf = ([a, b]: [Metres, Metres]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
 export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | null {
   const local = localProjector(outline[0]);
   const flatRing = outline.map(local.project);
-  const [la, lb] = edgesOf(flatRing).reduce((best, e) => (Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]) > Math.hypot(best[1][0] - best[0][0], best[1][1] - best[0][1]) ? e : best));
+  const [la, lb] = edgesOf(flatRing).reduce((best, e) => (lengthOf(e) > lengthOf(best) + SNAP_M ? e : best));
   const turn = Math.atan2(lb[1] - la[1], lb[0] - la[0]);
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const spin = ([x, y]: Metres): Metres => [x * cos + y * sin, y * cos - x * sin];
@@ -90,14 +95,14 @@ export function floorPlate(outline: Position[], blocks: Block[]): FloorPlate | n
     return r.flat ? [before.at, r.at] : [r.at, before.at];
   });
 
-  const lines = (flat: boolean) => runs.filter((r) => r.flat === flat).map((r) => r.at);
+  const lines = (flat: boolean) => runs.filter((r) => r.flat === flat).map((r) => snapped(r.at));
   const [xs, ys] = [lines(false), lines(true)];
   const rings = blocks.map((b) => b.ring.map((p) => spin(local.project(p))));
   for (const e of rings.flatMap(edgesOf)) {
     const middle: Metres = [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2];
     if (edgesOf(ring).some((w) => pointSegmentDistance(middle, w) < ON_WALL_M)) continue;
     if (!isSquare(e)) return null;
-    (isFlat(e) ? ys : xs).push(isFlat(e) ? middle[1] : middle[0]);
+    (isFlat(e) ? ys : xs).push(snapped(isFlat(e) ? middle[1] : middle[0]));
   }
   const tidy = (values: number[]) => {
     const kept: number[] = [];
