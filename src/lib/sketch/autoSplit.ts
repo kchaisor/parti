@@ -107,7 +107,7 @@ export function autoSplit(outline: Position[], storeys: number, heights: FloorHe
         const whole = j - i === n;
         if (!whole && (size < MIN_BLOCK_M || size > maxM)) continue;
         // A run longer than its stairs can serve is a misfit, with no need to lay it out.
-        const score = best[i].score - (dug ? COST.digM3 * dug(i * step, j * step) : 0) + (size > maxM ? -COST.misfit : boxScore(size, depth));
+        const score = best[i].score - (dug ? COST.digM3 * dug(i * step, j * step).m3 : 0) + (size > maxM ? -COST.misfit : boxScore(size, depth));
         if (score > best[j].score) best[j] = { score, from: i };
       }
     }

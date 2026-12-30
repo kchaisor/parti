@@ -15,11 +15,19 @@ const ACROSS_M = 2;
 /** Samples sit this far in from the edges, so they are inside the walls. */
 const INSET = 0.02;
 
+export interface Stand {
+  /** Cubic metres dug out and built up. */
+  m3: number;
+  floorM: number;
+  /** The deepest dig, which is also the tallest build-up, because the floor is halfway. */
+  digM: number;
+}
+
 /**
  * Cubic metres dug out and built up to stand one level floor on the ground between two places along a run. The floor is
  * halfway between the lowest and highest ground there, as it is for a real block. The ground is looked up once, here.
  */
-export function earthwork(at: (m: Metres) => number, ring: Metres[], { u, a0, c0, length, depth }: Frame): (from: number, to: number) => number {
+export function earthwork(at: (m: Metres) => number, ring: Metres[], { u, a0, c0, length, depth }: Frame): (from: number, to: number) => Stand {
   const columns = Math.max(1, Math.round(length / ALONG_M));
   const rows = Math.max(2, Math.round(depth / ACROSS_M) + 1);
   const cellM2 = (length / columns) * (depth / rows);
@@ -37,10 +45,10 @@ export function earthwork(at: (m: Metres) => number, ring: Metres[], { u, a0, c0
     const last = Math.max(first + 1, Math.min(columns, Math.round((to / length) * columns)));
     let [low, high] = [Infinity, -Infinity];
     for (let i = first; i < last; i++) [low, high] = [Math.min(low, lows[i]), Math.max(high, highs[i])];
-    if (low === Infinity) return 0;
+    if (low === Infinity) return { m3: 0, floorM: 0, digM: 0 };
     const floor = (low + high) / 2;
     let sum = 0;
     for (let i = first; i < last; i++) for (const z of heights[i]) sum += Math.abs(z - floor);
-    return sum * cellM2;
+    return { m3: sum * cellM2, floorM: floor, digM: (high - low) / 2 };
   };
 }

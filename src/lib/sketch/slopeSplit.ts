@@ -19,6 +19,14 @@ const STEP_M3_PER_M = 2;
 export const LEAST_STEP_M = 0.3;
 /** Guess. The shallowest block when a building is cut from front to back. */
 const MIN_BLOCK_M = 5;
+/** The most the ground floors of two homes side by side should differ. From a NSW pattern design for terraces, read second hand. */
+export const HOME_STEP_M = 0.6;
+/** The most a floor should step inside a home. NSW's design guide for low-rise housing, read second hand. */
+export const INSIDE_STEP_M = 1.5;
+/** The deepest a block should dig in or build up. Cardinia's slope guidelines and Camden's controls both use a metre. */
+export const DIG_M = 1;
+/** What each metre past one of those costs, in cubic metres: they give way only where the ground is too steep to keep them. */
+const PAST_LIMIT = 1000;
 const CUT_EVERY_M = 0.5;
 /** Outlines with more inner corners than this are left for the person to cut. */
 const MAX_SHAPES = 400;
@@ -35,7 +43,8 @@ const turned = ({ u, a0, c0, length, depth }: Frame): Frame => ({ u: [-u[1], u[0
 
 /**
  * Cuts a building into blocks that each stand on a level of their own, so together they follow the ground. It weighs the
- * earth moved against the length of every step, along the building and across it. A row of townhouses is only cut along
+ * earth moved against the length of every step, along the building and across it, and keeps steps and digging within
+ * limits where the ground lets it. A row of townhouses is only cut along
  * its length at the walls between homes. null when one level does as well.
  */
 function followSlope(outline: Position[], storeys: number, kind: BuildingKind, ground: Ground): Split | null {
@@ -48,18 +57,34 @@ function followSlope(outline: Position[], storeys: number, kind: BuildingKind, g
     const n = Math.max(1, homes ? Math.round(length / TOWNHOUSE_M) : Math.round(length / CUT_EVERY_M));
     const step = length / n;
     const least = homes ? 0 : MIN_BLOCK_M;
-    const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }];
-    for (let j = 1; j <= n; j++) {
-      best[j] = { cost: Infinity, from: 0 };
-      for (let i = 0; i < j; i++) {
-        if (j - i < n && (j - i) * step < least) continue;
-        const cost = best[i].cost + dug(i * step, j * step) + (i ? STEP_M3_PER_M * depth : 0);
-        if (cost < best[j].cost) best[j] = { cost, from: i };
-      }
+    const over = (m: number, limit: number) => PAST_LIMIT * Math.max(0, m - limit);
+    const stepLimit = homes ? HOME_STEP_M : INSIDE_STEP_M;
+    // ends[k][j] holds, for each start i, the cheapest k + 1 blocks up to j whose last block runs from i to j.
+    type End = { i: number; cost: number; floorM: number; before?: End };
+    const stands = Array.from({ length: n + 1 }, (_, j) => Array.from({ length: j }, (__, i) => (j - i < n && (j - i) * step < least ? null : dug(i * step, j * step))));
+    const alone = (j: number, i: number) => { const s = stands[j][i]; return s && { cost: s.m3 + over(s.digM, DIG_M), floorM: s.floorM }; };
+    let ends: End[][] = stands.map((_, j) => { const s = j ? alone(j, 0) : null; return s ? [{ i: 0, ...s }] : []; });
+    let best = ends[n][0];
+    for (let k = 1; k < Math.min(MAX_BLOCKS, n); k++) {
+      ends = stands.map((_, j) => {
+        const next: End[] = [];
+        for (let i = 1; i < j; i++) {
+          const s = ends[i].length ? alone(j, i) : null;
+          if (!s) continue;
+          let least: End | undefined;
+          for (const before of ends[i]) {
+            const cost = before.cost + s.cost + STEP_M3_PER_M * depth + over(Math.abs(s.floorM - before.floorM), stepLimit);
+            if (!least || cost < least.cost) least = { i, cost, floorM: s.floorM, before };
+          }
+          next.push(least!);
+        }
+        return next;
+      });
+      for (const end of ends[n]) if (end.cost < best.cost) best = end;
     }
     const cuts: number[] = [];
-    for (let j = best[n].from; j > 0; j = best[j].from) cuts.push(a0 + j * step);
-    return { cost: best[n].cost, tree: cutAcross(ring, u, cuts) };
+    for (let end = best; end.before; end = end.before) cuts.push(a0 + end.i * step);
+    return { cost: best.cost, tree: cutAcross(ring, u, cuts) };
   };
 
   const shapes = new Map<string, Best>();
@@ -74,7 +99,8 @@ function followSlope(outline: Position[], storeys: number, kind: BuildingKind, g
       const [along, across] = [cutRun(ring, frame, kind === 'townhouses'), cutRun(ring, turned(frame), false)];
       best = across.cost < along.cost ? across : along;
     } else {
-      best = { cost: earthwork(at, ring, frame)(0, frame.length), tree: null };
+      const whole = earthwork(at, ring, frame)(0, frame.length);
+      best = { cost: whole.m3 + PAST_LIMIT * Math.max(0, whole.digM - DIG_M), tree: null };
       for (const chord of corners) {
         const parts = shapes.size < MAX_SHAPES && cutRing(ring, chord);
         if (!parts) continue;

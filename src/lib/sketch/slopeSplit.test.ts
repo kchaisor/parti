@@ -10,7 +10,7 @@ import { dropUnder, footingsOf } from './levels';
 import { polygonAreaM2 } from './measure';
 import { localProjector, type Metres } from './projection';
 import { readDesign } from './savedBuilding';
-import { LEAST_STEP_M, TOWNHOUSE_M, slopeSplit } from './slopeSplit';
+import { DIG_M, HOME_STEP_M, INSIDE_STEP_M, LEAST_STEP_M, TOWNHOUSE_M, slopeSplit } from './slopeSplit';
 import { designOf, tiersIn, type Closed } from './state';
 import { ORIGIN, ringAt } from './testGeo';
 import { rotate } from './testShapes';
@@ -49,6 +49,25 @@ describe('stepping a building down a slope', () => {
   it('steps more often where the ground is steeper', () => {
     const count = (g: Ground) => footingsOf(g, closed(step(row, g))).length;
     expect(count(slope(0.15))).toBeGreaterThan(count(gentle));
+  });
+
+  /** Floor levels in order along the slope. */
+  const levels = (s: Closed, ground: Ground) => footingsOf(ground, s).map((f) => f.floorM).sort((a, b) => a - b);
+  const steps = (s: Closed, ground: Ground) => levels(s, ground).slice(1).map((m, i) => m - levels(s, ground)[i]);
+
+  it('keeps the step between homes small, and steps at every home once the ground is too steep for that', () => {
+    const s = closed(step(row, gentle));
+    expect(Math.max(...steps(s, gentle))).toBeLessThan(HOME_STEP_M + 0.05);
+    const steep = slope(0.15);
+    expect(footingsOf(steep, closed(step(row, steep)))).toHaveLength(Math.round(48.9 / TOWNHOUSE_M));
+  });
+
+  it('never digs a block in, or steps inside a home, further than the limits on a moderate slope', () => {
+    for (const [d, ground] of [[drawn('house', rect(20, 12)), slope(0.15)], [row, slope(0, 0.2)]] as const) {
+      const s = closed(step(d, ground));
+      expect(Math.max(...falls(s, ground)) / 2).toBeLessThanOrEqual(DIG_M);
+      expect(Math.max(...steps(s, ground))).toBeLessThanOrEqual(INSIDE_STEP_M);
+    }
   });
 
   it('cuts along the building where the ground falls from front to back', () => {
