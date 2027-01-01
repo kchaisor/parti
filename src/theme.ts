@@ -195,4 +195,6 @@ export const maskOf = (strength: number): string => `rgb(0 0 0 / ${strength.toFi
 
 export const GROUND_COLOURS = { lawn: '#D5E5C3', planting: '#9DBB84', paving: '#DDD6CA', picked: '#1A73E8' };
 export const TREE_COLOURS = { crown: '#86A96B', existing: '#5E8B62', trunk: '#8A7560', picked: '#4D8FE0' };
+/** Outlines on the small garden plans. */
+export const GARDEN_PLAN = { line: '#5B6573', crownEdge: '#FFFFFF' };
 export const GROUNDS_STYLE = { areaOpacity: 0.9, crownOpacity: 0.45, pickedWidth: 2.5 };

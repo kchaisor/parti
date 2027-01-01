@@ -3,15 +3,14 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PolygonGeometry, Position } from './lib/geo';
 import type { Ground } from './lib/ground';
 import { itemsOf, type SiteData, type Tree } from './lib/site';
-import type { Grounds } from './lib/sketch/grounds';
-import { buriedTrees, countsAsKept, groundFigures, suggestGrounds, type GroundFigures, type OpenLot } from './lib/sketch/landscape';
+import { buriedTrees, countsAsKept, groundFigures, gardenIdeas, type GardenIdea, type GroundFigures, type OpenLot } from './lib/sketch/landscape';
 import { easementsOn } from './lib/sketch/siteFacts';
 import { insideRing } from './lib/sketch/clip';
 import { openGroundM2 } from './lib/sketch/openGround';
 import { canopyRule, type CanopyRule } from './lib/sketch/standards';
 import type { StandardsResult } from './lib/sketch/standardChecks';
 import { buildingsOf, type Building, type SketchState } from './lib/sketch/state';
-import type { ParcelEdge } from './lib/sketch/streetEdge';
+import { streetFacingDeg, type ParcelEdge } from './lib/sketch/streetEdge';
 import { setGrounds } from './map/grounds';
 import { builtFootprint } from './useOthers';
 
@@ -38,7 +37,12 @@ export interface GroundsReport {
   rule: CanopyRule | null;
   /** Mapped trees or easements didn't load, so they can't be worked around. */
   siteMissing: boolean;
-  suggest: () => Grounds;
+  lot: OpenLot & { standing: Tree[] };
+  /** Which way the street is, so a small plan can have it at the bottom. */
+  streetDeg: number | null;
+  /** Changes when anything a suggestion works around does. */
+  basis: string;
+  suggest: () => GardenIdea[];
 }
 
 const NONE: number[] = [];
@@ -72,6 +76,9 @@ export function useGrounds(
 
   const figures = useMemo(() => (lot && grounds && !busy ? groundFigures(lot, grounds) : null), [lot, grounds, busy]);
   const rule = standards?.state === 'checked' && lot ? canopyRule(standards.code, openGroundM2(lot.parcel, [])) : null;
+  const siteMissing = !site || site.trees.state === 'failed' || site.easements.state === 'failed';
+  const needM2 = rule?.needM2 ?? null;
+  const basis = useMemo(() => JSON.stringify([lot?.built, doors, needM2, lot?.existing.length, siteMissing]), [lot, doors, needM2, siteMissing]);
   if (!lot) return null;
   return {
     figures,
@@ -79,7 +86,10 @@ export function useGrounds(
     uncounted: lot.standing.length - lot.existing.length,
     buried,
     rule,
-    siteMissing: !site || site.trees.state === 'failed' || site.easements.state === 'failed',
-    suggest: () => suggestGrounds({ ...lot, edges, doors, easements: site ? easementsOn(lot.parcel, itemsOf(site.easements)) : [], canopyNeedM2: rule?.needM2 ?? null }),
+    siteMissing,
+    lot,
+    streetDeg: streetFacingDeg(edges),
+    basis,
+    suggest: () => gardenIdeas({ ...lot, edges, doors, easements: site ? easementsOn(lot.parcel, itemsOf(site.easements)) : [], canopyNeedM2: needM2 }),
   };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PolygonGeometry, Position } from '../geo';
+import { insideRing } from './clip';
 import { TREE_SIZES, areaAt, type Grounds } from './grounds';
-import { buriedTrees, canPlant, countsAsKept, groundFigures, suggestGrounds, type ToSuggest } from './landscape';
+import { GARDEN_STYLES, buriedTrees, canPlant, countsAsKept, gardenIdeas, groundFigures, suggestGrounds, type ToSuggest } from './landscape';
 import { polygonAreaM2 } from './measure';
 import { localProjector } from './projection';
 import { canopyRule, codeFor } from './standards';
@@ -12,7 +13,7 @@ import { at, parcelRect, ringAt } from './testGeo';
 const parcel = parcelRect(0, 0, 20, 40) as PolygonGeometry;
 const building = ringAt([[4, 10], [16, 10], [16, 30], [4, 30]]);
 const edges = parcelEdges(parcel, []).map((e) => ({ ...e, street: Math.abs(e.facingDeg - 180) < 1 }));
-const lot: ToSuggest = { parcel, built: [building], footprintsM2: [240], existing: [], edges, doors: [at(10, 10)], easements: [], canopyNeedM2: 80 };
+const lot: ToSuggest = { parcel, built: [building], footprintsM2: [240], existing: [], standing: [], edges, doors: [at(10, 10)], easements: [], canopyNeedM2: 80 };
 const metres = (p: Position) => localProjector(at(0, 0)).project(p);
 
 describe('measuring the open ground', () => {
@@ -51,7 +52,7 @@ describe('measuring the open ground', () => {
 });
 
 describe('suggesting landscaping', () => {
-  const made = suggestGrounds(lot);
+  const made = suggestGrounds(lot)!;
   it('reaches the canopy asked for, with a tree in the front garden', () => {
     expect(groundFigures(lot, made).canopyM2).toBeGreaterThanOrEqual(80);
     expect(made.trees!.some((t) => metres(t.at)[1] < 10)).toBe(true);
@@ -79,22 +80,57 @@ describe('suggesting landscaping', () => {
   });
 
   it('leaves a path out when a building is in its way', () => {
-    expect(suggestGrounds({ ...lot, doors: [at(10, 30)] }).areas!.some((a) => a.kind === 'paving')).toBe(false);
+    expect(suggestGrounds({ ...lot, doors: [at(10, 30)] })!.areas!.some((a) => a.kind === 'paving')).toBe(false);
   });
 
   it('plants nothing but the front tree when the trees already there are enough, and keeps off easements', () => {
     const existing = [{ at: at(10, 35), canopyRadiusM: 6, heightM: 12, year: null }];
-    expect(suggestGrounds({ ...lot, existing }).trees).toHaveLength(1);
-    const along = suggestGrounds({ ...lot, easements: [ringAt([[0, 35], [20, 35]])] });
+    expect(suggestGrounds({ ...lot, existing, standing: existing })!.trees).toHaveLength(1);
+    const along = suggestGrounds({ ...lot, easements: [ringAt([[0, 35], [20, 35]])] })!;
     for (const t of along.trees!) expect(Math.abs(metres(t.at)[1] - 35)).toBeGreaterThanOrEqual(1.99);
   });
 
   it('stops when there is no room, and is quick on a big lot', () => {
-    expect(suggestGrounds({ ...lot, built: [ringAt([[0, 0], [20, 0], [20, 40], [0, 40]])], footprintsM2: [800] }).trees ?? []).toEqual([]);
+    expect(suggestGrounds({ ...lot, built: [ringAt([[0, 0], [20, 0], [20, 40], [0, 40]])], footprintsM2: [800] })!.trees ?? []).toEqual([]);
     const big = parcelRect(0, 0, 150, 130) as PolygonGeometry;
     const start = performance.now();
-    suggestGrounds({ ...lot, parcel: big, edges: parcelEdges(big, []), canopyNeedM2: 3900 });
+    gardenIdeas({ ...lot, parcel: big, edges: parcelEdges(big, []), canopyNeedM2: 3900 });
     expect(performance.now() - start).toBeLessThan(3000);
+  });
+});
+
+describe('offering several layouts', () => {
+  const ideas = gardenIdeas(lot);
+  it('offers all four where there is room, each different and each meeting the canopy', () => {
+    expect(ideas.map((i) => i.style)).toEqual(Object.keys(GARDEN_STYLES));
+    for (const i of ideas) expect(i.figures.canopyM2, i.style).toBeGreaterThanOrEqual(80);
+    const by = Object.fromEntries(ideas.map((i) => [i.style, i]));
+    expect(by.woodland.figures.byKind.planting).toBeGreaterThan(by.lawn.figures.byKind.planting * 2);
+    expect(by.woodland.figures.canopyM2).toBeGreaterThan(by.lawn.figures.canopyM2 * 1.4);
+    expect(by.terrace.figures.byKind.paving).toBeGreaterThan(by.lawn.figures.byKind.paving + 30);
+    expect(by.rows.grounds.trees!.filter((t) => t.size === 'small').length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('puts the terrace behind the building, with no tree in it or the clearing', () => {
+    const terrace = ideas.find((i) => i.style === 'terrace')!.grounds.areas!.find((a) => a.kind === 'paving')!;
+    expect(Math.min(...terrace.ring.map((p) => metres(p)[1]))).toBeCloseTo(30, 1);
+    for (const { grounds } of ideas) for (const t of grounds.trees!) expect(canPlant(lot, t.at)).toBe(true);
+    for (const style of ['terrace', 'woodland']) {
+      const { areas, trees } = ideas.find((i) => i.style === style)!.grounds;
+      const kind = style === 'terrace' ? 'paving' : 'lawn';
+      for (const t of trees!) expect(areas![areaAt({ areas }, t.at)!].kind).not.toBe(kind);
+    }
+  });
+
+  it('keeps the terrace off a tree already there', () => {
+    const standing = [{ at: at(10, 32), canopyRadiusM: 2, heightM: 4, year: null }];
+    const terrace = gardenIdeas({ ...lot, standing }).find((i) => i.style === 'terrace');
+    expect(terrace?.grounds.areas!.filter((a) => a.kind === 'paving' && insideRing(metres(standing[0].at), a.ring.map(metres))) ?? []).toEqual([]);
+  });
+
+  it('leaves out a layout there is no room for', () => {
+    const tight = { ...lot, built: [ringAt([[2, 3], [18, 3], [18, 37], [2, 37]])], footprintsM2: [544] };
+    expect(gardenIdeas(tight).map((i) => i.style)).not.toContain('terrace');
   });
 });
 

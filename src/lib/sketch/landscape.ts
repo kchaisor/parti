@@ -142,8 +142,18 @@ export function groundFigures(on: OpenLot, grounds: Grounds): GroundFigures {
 
 /** All of these are Parti's own guesses. */
 const BED_M = 1.5;
-/** A bed needs this much clear ground in from the boundary, so a side path isn't planted over. */
-const BED_CLEAR_M = 3;
+const DEEP_BED_M = 2.5;
+/** A bed needs this much clear ground past it, so a side path isn't planted over. */
+const BED_PASS_M = 1.5;
+const TERRACE_M = 4;
+const LEAST_TERRACE_M = 4;
+/** A clearing smaller than this across isn't worth having. */
+const LEAST_CLEARING_M = 5;
+/** Trees in a row along the boundary. */
+const ROW_EVERY_M = 5;
+const ROW_IN_M = 2;
+/** The woodland goes this far past the canopy figure. */
+const WOODLAND_TIMES = 2;
 const LEAST_BED_M = 3;
 const PATH_M = 1.5;
 const LONGEST_PATH_M = 40;
@@ -163,25 +173,26 @@ type Segment = [Metres, Metres];
 const midway = ([a, b]: Segment, t: number): Metres => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 /** Beds along the side and rear boundaries, wherever there is room to walk past them. */
-function bedsIn(lot: Lot, edges: ParcelEdge[]): Metres[][] {
+function bedsIn(lot: Lot, edges: ParcelEdge[], deepM: number): Metres[][] {
+  const clearM = deepM + BED_PASS_M;
   return edges.filter((e) => !e.street && e.lengthM >= LEAST_BED_M).flatMap(({ a, b, lengthM }) => {
     const left: Metres = [-(b[1] - a[1]) / lengthM, (b[0] - a[0]) / lengthM];
     const mid = midway([a, b], 0.5);
     const side = lot.inLot([mid[0] + left[0] * 0.1, mid[1] + left[1] * 0.1]) ? 1 : -1;
     const inward = (p: Metres, m: number): Metres => [p[0] + left[0] * side * m, p[1] + left[1] * side * m];
     const n = Math.round(lengthM);
-    const clear = Array.from({ length: n }, (_, i) => [0.5, BED_M, BED_CLEAR_M].every((m) => lot.isOpen(inward(midway([a, b], (i + 0.5) / n), m))));
+    const clear = Array.from({ length: n }, (_, i) => [0.5, deepM, clearM].every((m) => lot.isOpen(inward(midway([a, b], (i + 0.5) / n), m))));
     // The last metre into a corner always looks across another boundary, so the run carries on into it.
     const beds: Metres[][] = [];
     for (let i = 0; i < n; i++) {
       if (!clear[i]) continue;
       let j = i;
       while (j + 1 < n && clear[j + 1]) j++;
-      const reach = Math.ceil(BED_CLEAR_M);
+      const reach = Math.ceil(clearM);
       const from = i <= reach && Array.from({ length: i }, (_, k) => lot.isOpen(inward(midway([a, b], (k + 0.5) / n), 0.5))).every(Boolean) ? 0 : i;
       const to = n - 1 - j <= reach && Array.from({ length: n - 1 - j }, (_, k) => lot.isOpen(inward(midway([a, b], (j + 1.5 + k) / n), 0.5))).every(Boolean) ? n : j + 1;
       const [p, q] = [midway([a, b], from / n), midway([a, b], to / n)];
-      if (((to - from) / n) * lengthM >= LEAST_BED_M) beds.push([p, q, inward(q, BED_M), inward(p, BED_M)]);
+      if (((to - from) / n) * lengthM >= LEAST_BED_M) beds.push([p, q, inward(q, deepM), inward(p, deepM)]);
       i = j;
     }
     return beds;
@@ -207,6 +218,8 @@ function pathFrom(lot: Lot, door: Metres, streets: Segment[]): { ring: Metres[];
 }
 
 export interface ToSuggest extends OpenLot {
+  /** Every tree kept on the lot, counted or not. */
+  standing: Tree[];
   edges: ParcelEdge[];
   doors: Position[];
   easements: Position[][];
@@ -214,20 +227,47 @@ export interface ToSuggest extends OpenLot {
   canopyNeedM2: number | null;
 }
 
-/** Lawn over the open ground, beds along the side and rear boundaries, a path to each door, and enough trees for the canopy. */
-export function suggestGrounds(q: ToSuggest): Grounds {
+export const GARDEN_STYLES = {
+  lawn: { label: 'Lawn and borders', about: 'Open lawn with planting along the boundaries' },
+  woodland: { label: 'Woodland', about: 'Planting and trees throughout, around a clearing' },
+  terrace: { label: 'Terrace garden', about: 'Paved terrace behind the building, lawn and deep beds' },
+  rows: { label: 'Tree-lined edges', about: 'Small trees in rows along the boundaries, lawn inside' },
+} as const;
+export type GardenStyle = keyof typeof GARDEN_STYLES;
+
+/** A terrace along the wall furthest from the street that has open ground beyond it, clear of trunks already there. */
+function terraceIn(lot: Lot, walls: Segment[], trunks: Metres[], frontM: number, fromStreet: (p: Metres) => number): Metres[] | null {
+  let best: { ring: Metres[]; score: number } | null = null;
+  for (const [a, b] of walls) {
+    const lengthM = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (lengthM < LEAST_TERRACE_M) continue;
+    for (const side of [1, -1]) {
+      const out = (p: Metres, m: number): Metres => [p[0] - ((b[1] - a[1]) / lengthM) * side * m, p[1] + ((b[0] - a[0]) / lengthM) * side * m];
+      const clear = [0.05, 0.25, 0.5, 0.75, 0.95].every((t) => [0.3, TERRACE_M / 2, TERRACE_M, TERRACE_M + BED_PASS_M].every((m) => lot.isOpen(out(midway([a, b], t), m))));
+      const middle = fromStreet(out(midway([a, b], 0.5), TERRACE_M / 2));
+      const ring = [a, b, out(b, TERRACE_M), out(a, TERRACE_M)];
+      if (!clear || middle < frontM || trunks.some((t) => insideRing(t, ring))) continue;
+      // With no street known, the longest wall.
+      const score = Number.isFinite(middle) ? middle : lengthM;
+      if (!best || score > best.score) best = { ring, score };
+    }
+  }
+  return best && best.ring;
+}
+
+/** One way to lay out the open ground, with a path to each door and enough trees for the canopy. Null where the lot has no room for what makes this one different. */
+export function suggestGrounds(q: ToSuggest, style: GardenStyle = 'lawn'): Grounds | null {
   const lot = lotIn(q);
   const lotM2 = openGroundM2(q.parcel, []);
   const streets = q.edges.filter((e) => e.street).map((e): Segment => [e.a, e.b]);
   const paths = q.doors.flatMap((d) => pathFrom(lot, lot.at(d), streets) ?? []);
-  const beds = bedsIn(lot, q.edges);
+  const beds = style === 'woodland' ? [] : bedsIn(lot, q.edges, style === 'terrace' ? DEEP_BED_M : BED_M);
   const area = (kind: GroundKind) => (ring: Metres[]): GroundArea => ({ kind, ring: (signedAreaM(ring) < 0 ? [...ring].reverse() : ring).map(lot.unproject) });
   const whole = lot.polygons.map(([outer]) => outer.slice(0, -1));
-  const areas = [...whole.map(area('lawn')), ...beds.map(area('planting')), ...paths.map((p) => area('paving')(p.ring))];
 
   // Trees go where each covers the most new ground, the first of them in the front garden.
   const { cells, open, cellM, within } = gridOf(lot, lotM2);
-  const need = ((q.canopyNeedM2 ?? USUAL_CANOPY * lotM2) * OVER) / cellM ** 2;
+  const need = ((q.canopyNeedM2 ?? USUAL_CANOPY * lotM2) * OVER * (style === 'woodland' ? WOODLAND_TIMES : 1)) / cellM ** 2;
   const covered = new Uint8Array(cells.length);
   let total = 0;
   const shade = ({ at, radiusM }: Crown) =>
@@ -236,8 +276,8 @@ export function suggestGrounds(q: ToSuggest): Grounds {
       covered[i] = 1;
       total++;
     });
-  const standing = crownsOf(lot, [], q.existing);
-  standing.forEach(shade);
+  crownsOf(lot, [], q.existing).forEach(shade);
+  const standing = crownsOf(lot, [], q.standing);
 
   const edgesOf = (rings: Metres[][]) => rings.flatMap((r) => r.map((p, i): Segment => [p, r[(i + 1) % r.length]]));
   const walls = edgesOf(lot.walls);
@@ -252,27 +292,76 @@ export function suggestGrounds(q: ToSuggest): Grounds {
   });
   // In front of every building: nearer the street than any wall is.
   const frontM = lot.walls.flat().reduce((m, p) => Math.min(m, least(p, streets)), Infinity);
+  const terrace = style === 'terrace' ? terraceIn(lot, walls, standing.map((c) => c.at), frontM, (p) => least(p, streets)) : null;
+  if (style === 'terrace' && !terrace) return null;
+  // The middle of the biggest open space behind the front garden.
+  const room = (s: (typeof spots)[number]) => Math.min(s.wallM, s.edgeM);
+  const middle = style === 'woodland' ? spots.filter((s) => s.streetM >= frontM).reduce<(typeof spots)[number] | null>((all, s) => (all && room(all) >= room(s) ? all : s), null) : null;
+  const clearingM = middle ? room(middle) * 0.6 : 0;
+  const clearing = middle && clearingM * 2 >= LEAST_CLEARING_M ? Array.from({ length: 24 }, (_, i): Metres => [middle.at[0] + clearingM * Math.cos((i * Math.PI) / 12), middle.at[1] + clearingM * Math.sin((i * Math.PI) / 12)]) : null;
+  const areas = [
+    ...whole.map(area(style === 'woodland' ? 'planting' : 'lawn')),
+    ...beds.map(area('planting')),
+    ...(clearing ? [area('lawn')(clearing)] : []),
+    ...(terrace ? [area('paving')(terrace)] : []),
+    ...paths.map((p) => area('paving')(p.ring)),
+  ];
   const placed: Crown[] = [...standing];
   const trees: PlantedTree[] = [];
+  /** The crown clears the walls and its neighbours. It may reach a little over the boundary. */
+  const fits = (s: Omit<(typeof spots)[number], 'streetM'>, radiusM: number) =>
+    s.wallM >= radiusM && s.edgeM >= radiusM / 2 && !(terrace && insideRing(s.at, terrace)) && !(clearing && middle && Math.hypot(s.at[0] - middle.at[0], s.at[1] - middle.at[1]) < clearingM + radiusM * 0.6) && !placed.some((t) => Math.hypot(s.at[0] - t.at[0], s.at[1] - t.at[1]) < (radiusM + t.radiusM) * 0.9);
+  const put = (at: Metres, size: TreeSize) => {
+    const crown = { at, radiusM: TREE_SIZES[size].canopyM / 2 };
+    shade(crown);
+    placed.push(crown);
+    trees.push({ at: lot.unproject(at), size });
+  };
+  // A spot's gain only ever falls, so its last one says whether it is worth counting again.
+  const gains = { small: spots.map(() => Infinity), medium: spots.map(() => Infinity), large: spots.map(() => Infinity) };
   const plant = (size: TreeSize, front: boolean): boolean => {
     const radiusM = TREE_SIZES[size].canopyM / 2;
     let best: { at: Metres; gain: number } | null = null;
-    for (const s of spots) {
-      // The crown clears the walls. It may reach a little over the boundary.
-      if (s.wallM < radiusM || s.edgeM < radiusM / 2 || (front && s.streetM >= frontM)) continue;
-      if (placed.some((t) => Math.hypot(s.at[0] - t.at[0], s.at[1] - t.at[1]) < (radiusM + t.radiusM) * 0.9)) continue;
+    for (const [k, s] of spots.entries()) {
+      if ((best && gains[size][k] <= best.gain) || (front && s.streetM >= frontM) || !fits(s, radiusM)) continue;
       const gain = within(s.at, radiusM).reduce((n, i) => n + 1 - covered[i], 0);
+      gains[size][k] = gain;
       if (!best || gain > best.gain) best = { at: s.at, gain };
     }
     if (!best) return false;
-    const crown = { at: best.at, radiusM };
-    shade(crown);
-    placed.push(crown);
-    trees.push({ at: lot.unproject(best.at), size });
+    put(best.at, size);
     return true;
   };
-  const sizes: TreeSize[] = lotM2 > LARGE_LOT_M2 ? ['large', 'medium', 'small'] : ['medium', 'small'];
+  if (style === 'rows') {
+    const radiusM = TREE_SIZES.small.canopyM / 2;
+    for (const { a, b, street, lengthM } of q.edges) {
+      if (street) continue;
+      const left: Metres = [-(b[1] - a[1]) / lengthM, (b[0] - a[0]) / lengthM];
+      const n = Math.floor((lengthM - 2 * ROW_IN_M) / ROW_EVERY_M + 1e-6);
+      for (let i = 0; i <= n && trees.length < MOST_TREES; i++) {
+        const along = midway([a, b], (lengthM / 2 + (i - n / 2) * ROW_EVERY_M) / lengthM);
+        const at = [1, -1].map((side): Metres => [along[0] + left[0] * side * ROW_IN_M, along[1] + left[1] * side * ROW_IN_M]).find(lot.isOpen);
+        if (!at || least(at, easements) < EASEMENT_CLEAR_M || least(at, paths.map((p) => p.line)) < PATH_M / 2 + PATH_CLEAR_M) continue;
+        if (fits({ at, wallM: least(at, walls), edgeM: least(at, boundary) }, radiusM)) put(at, 'small');
+      }
+    }
+    if (trees.length < 3) return null;
+  }
+  const sizes: TreeSize[] = lotM2 <= LARGE_LOT_M2 ? ['medium', 'small'] : ['large', 'medium', 'small'];
   if (streets.length) sizes.some((size) => plant(size, true));
   for (const size of sizes) while (total < need && trees.length < MOST_TREES && plant(size, false));
   return { areas, trees };
 }
+
+export interface GardenIdea {
+  style: GardenStyle;
+  grounds: Grounds;
+  figures: GroundFigures;
+}
+
+/** Every layout the lot has room for, each with its figures. */
+export const gardenIdeas = (q: ToSuggest): GardenIdea[] =>
+  (Object.keys(GARDEN_STYLES) as GardenStyle[]).flatMap((style) => {
+    const grounds = suggestGrounds(q, style);
+    return grounds ? [{ style, grounds, figures: groundFigures(q, grounds) }] : [];
+  });
