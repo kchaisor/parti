@@ -418,7 +418,7 @@ Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, 
 9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. Easements are lines only, with no purpose or width.
 10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
 
-## Landscaping (draft PR #57, 1 Jan 2027)
+## Landscaping (merged to main 1 Jan 2027, PR #57)
 Kelvin (1 Jan 2027): "Let's add landscaping as well". Read as trees, lawn, planting and paving on the open ground around the buildings.
 Kelvin (1 Jan 2027, later): "It should give me a few landscaping options". Read as several layouts to compare and pick from.
 1. "Suggest options", near the end of the side bar, shows up to four layouts as small plans with the street at the bottom, each with its new trees and canopy. Lawn and borders: lawn with beds on the side and rear boundaries. Woodland: planting throughout, a round clearing, and trees to twice the canopy figure. Terrace garden: 4 m of paving along the wall furthest from the street, lawn and deeper beds. Tree-lined edges: small trees every 5 m along the side and rear boundaries. All have a straight path from each apartment entrance to the street and aim for the canopy figure; one that misses it says so. A layout the lot has no room for is left out. Mapped trees that no building stands on are kept and counted first. Nothing is planted until a plan is tapped. Tapping replaces any landscaping there, and undo brings it back. Moving a wall or door closes the plans, because they no longer fit.
