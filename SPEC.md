@@ -373,6 +373,17 @@ Third item of the same "Do all 6" list.
 4. Stairs dragged onto a locked home land beside it. If the building changes so much that a locked home fits nowhere, Parti lays that part out again and says so in the side bar.
 5. Homes can only be merged along one side of a corridor, not across it or round a stair.
 
+## Parking and shared space (draft PR, not merged)
+Kelvin (1 Jan 2027) picked "Parking first": work out the car parking and shared open space a design needs from its number of apartments, to see whether the scheme fits the lot.
+1. A "Parking and shared space" box follows the apartments in the side bar. It counts every building on the lot: apartments, townhouses on the lower floors, houses, shops and offices. Compare shows the same two figures for each option.
+2. Car parking depends on the lot's category, 1 to 4, on the state's Car Parking Requirement Maps. No Vicmap layer has them (all its services were checked on 1 Jan 2027), so Parti shows what each category would need and the person picks the one they looked up in VicPlan. Parti never guesses it. The pick is kept with the lot on that device, and isn't part of undo.
+3. Spaces for each home: category 1 at least 1.2, category 2 at least 1, categories 3 and 4 none needed and at most 2. Shops and offices have their own rates. The total is rounded down. Clause 52.06-5, as of VC277 (18 Dec 2025).
+4. A Parking Overlay can set other rates. Parti warns when the lot has one, and doesn't read its schedule.
+5. Shared open space, Clauses 57.03 and 58.03: 30 m² outdoors from 10 homes, and from 13 homes 2.5 m² more for each home, up to 220 m², indoors or out. For apartments up to 3 storeys (Clause 55) Parti found no figure and says to check by hand.
+6. Once a category is picked, Parti compares the parking and outdoor shared space with the open ground, which is the lot less its buildings' footprints, and says how many levels the parking would fill under the buildings. A car takes at least 21 m²: a 2.6 × 4.9 m space and half of a 6.4 m lane (Clause 52.06-9, Table 2).
+7. Limits. Areas only: nothing is laid out or drawn, and a shape that fits by area may not take cars. Ramps, columns, driveways and bicycle parking are left out. Open ground includes setbacks. Sun on the shared space is not checked. Buildings of the Townhouses type, and apartments Parti can't lay out, have no home count, so the box says it can't work the lot out. The scheme site is blocked in the cloud container, so the clauses were read from search excerpts: check them before relying on them.
+8. How it works: `src/lib/sketch/parkingSpace.ts`. Open ground is `openGroundM2` in `openGround.ts`, shared with landscaping.
+
 ## Different floors (merged to main 26 Dec 2026, PR #23, squash d680497)
 Kelvin (26 Dec 2026) said "Do all 6" to a list whose fourth item was: "a taller ground floor for shops, upper levels that step back, and a different use on each floor or part of a floor".
 1. A Floors box in the side bar shows the building in section, one row a floor. Tap a floor to change it. Every change is one undo.
