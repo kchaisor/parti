@@ -1,5 +1,5 @@
 import type { PolygonGeometry } from '../geo';
 import { parcelAreaM2 } from './standardChecks';
 
-/** The lot less the ground its buildings cover. Pass footprints after any trim, without courtyards and notches. */
-export const openGroundM2 = (parcel: PolygonGeometry, footprintsM2: readonly number[]): number => Math.max(0, parcelAreaM2(parcel) - footprintsM2.reduce((sum, f) => sum + f, 0));
+/** The lot less the ground each building covers. Footprints leave out courtyards and notches, and respect Trim. */
+export const openGroundM2 = (parcel: PolygonGeometry, footprintsM2: number[]): number => Math.max(0, parcelAreaM2(parcel) - footprintsM2.reduce((sum, m2) => sum + m2, 0));
