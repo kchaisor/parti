@@ -161,7 +161,13 @@ interface Drawn {
   fresh: boolean;
   open?: boolean;
 }
-const drawings = new WeakMap<object, Drawn>();
+/** For each map, what every layer of this kind draws. */
+const drawings = new WeakMap<object, Map<string, Drawn>>();
+function drawingsOn(map: object): Map<string, Drawn> {
+  const all = drawings.get(map) ?? new Map<string, Drawn>();
+  drawings.set(map, all);
+  return all;
+}
 const shades = new WeakMap<object, Drawn>();
 
 /** Shade lies this far off the face under it, and is pulled a little nearer the eye, so the two don't flicker. */
@@ -188,7 +194,7 @@ export function matrixFrom(m: ArrayLike<number>, [x, y]: [number, number]): Floa
 }
 
 /** Sloped roofs and the edges of every roof, sharing the map's depth so whatever stands in front covers them. */
-function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterface {
+function roofLayer(map: MapLibreMap, hidden: () => boolean, id: string): CustomLayerInterface {
   let faces: Mesh | null = null;
   let lines: Mesh | null = null;
   let shade: Mesh | null = null;
@@ -198,14 +204,14 @@ function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterfac
     mesh.count = data.length / floats;
   };
   return {
-    id: ROOF_LAYER,
+    id,
     type: 'custom',
     renderingMode: '3d',
     onAdd(_map, gl) {
       faces = meshOf(gl, programOf(gl, FACE_VERTEX, FACE_FRAGMENT), [['a_pos', 3], ['a_colour', 3], ['a_still', 1], ['a_foot', 1]], FACE_FLOATS);
       lines = meshOf(gl, programOf(gl, LINE_VERTEX, LINE_FRAGMENT), [['a_pos', 3], ['a_other', 3], ['a_colour', 3], ['a_width', 1], ['a_side', 1], ['a_still', 1], ['a_foot', 1]], LINE_FLOATS);
       shade = meshOf(gl, programOf(gl, FACE_VERTEX, SHADE_FRAGMENT), [['a_pos', 3], ['a_colour', 3], ['a_still', 1], ['a_foot', 1]], FACE_FLOATS);
-      for (const drawn of [drawings.get(map), shades.get(map)]) if (drawn) drawn.fresh = true;
+      for (const drawn of [drawingsOn(map).get(id), shades.get(map)]) if (drawn) drawn.fresh = true;
     },
     onRemove(_map, gl) {
       for (const mesh of [faces, lines, shade]) {
@@ -217,9 +223,10 @@ function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterfac
       faces = lines = shade = null;
     },
     render(gl, { defaultProjectionData, nearZ, farZ }: CustomRenderMethodInput) {
-      const drawn = drawings.get(map);
+      const drawn = drawingsOn(map).get(id);
       if (!drawn?.data || !faces || !lines || !shade || hidden()) return;
-      const cast = drawn.open ? undefined : shades.get(map);
+      // Only the buildings have shade, not the trees.
+      const cast = drawn.open || id !== ROOF_LAYER ? undefined : shades.get(map);
       if (drawn.fresh) {
         upload(gl, faces, drawn.data.faces, FACE_FLOATS);
         upload(gl, lines, drawn.data.lines, LINE_FLOATS);
@@ -261,13 +268,13 @@ function roofLayer(map: MapLibreMap, hidden: () => boolean): CustomLayerInterfac
 }
 
 /** Over the building and under the marks for editing it. */
-export function addRoofLayer(map: MapLibreMap, hidden: () => boolean, beforeId?: string): void {
-  if (map.getLayer(ROOF_LAYER)) return;
-  map.addLayer(roofLayer(map, hidden), beforeId);
+export function addRoofLayer(map: MapLibreMap, hidden: () => boolean, beforeId?: string, id = ROOF_LAYER): void {
+  if (map.getLayer(id)) return;
+  map.addLayer(roofLayer(map, hidden, id), beforeId);
 }
 
-export function setRoofs(map: MapLibreMap, drawing: RoofDrawing): void {
-  drawings.set(map, { data: roofBuffers(drawing), fresh: true, open: drawing.open });
+export function setRoofs(map: MapLibreMap, drawing: RoofDrawing, id = ROOF_LAYER): void {
+  drawingsOn(map).set(id, { data: roofBuffers(drawing), fresh: true, open: drawing.open });
   map.triggerRepaint?.();
 }
 

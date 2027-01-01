@@ -5,12 +5,19 @@ import { LayoutGrips } from './LayoutGrips';
 import { SketchPanel } from './SketchPanel';
 import { useSketch } from './useSketch';
 import { BuildingsView } from './BuildingsView';
+import { ParkingSpaceView } from './ParkingSpaceView';
+import { lotBuildings } from './lotBuildings';
+import { useParkingCategory } from './useParkingCategory';
 import { useMisses, useStandards } from './useStandards';
 import { SiteView } from './SiteView';
 import { GroundView } from './GroundView';
+import { LandscapeView } from './LandscapeView';
+import { useGrounds } from './useGrounds';
 import { useGround } from './useGround';
 import { setSiteData } from './map/siteLayers';
 import { parcelEdges, type ParcelEdge } from './lib/sketch/streetEdge';
+import { itemsOf } from './lib/site';
+import { treesOn } from './lib/sketch/siteFacts';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
@@ -41,6 +48,8 @@ export function App() {
     if (mapRef.current && mapReady) setSiteData(mapRef.current, geometry, siteShown ? site : null);
   }, [mapRef, mapReady, geometry, site, siteShown]);
   const zones = selection?.lookup.state === 'done' ? selection.lookup.codes.zones : null;
+  const overlays = selection?.lookup.state === 'done' ? selection.lookup.codes.overlays : null;
+  const [parkingCategory, setParkingCategory] = useParkingCategory(selection?.pfi ?? null);
   // Ahead of the sketch, so the ground is in place before anything is stood on it.
   const { ground, state: groundState, retry: retryGround } = useGround(mapRef, mapReady, geometry, siteShown);
   const sketch = useSketch(mapRef, mapReady, selectionLocked, selection?.pfi ?? null, geometry, edges, zones, ground, groundState.state === 'loading');
@@ -50,12 +59,16 @@ export function App() {
   const [comparing, setComparing] = useState(false);
   const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, sketch.apartments?.heads, sketch.others, geometry, lotsNear, tileStatus, ground);
   const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.apartments?.heads, sketch.others, zones, geometry, edges, ground);
+  const doors = useMemo(() => sketch.apartments?.entrances.map((e) => e.door) ?? [], [sketch.apartments?.entrances]);
+  const mappedTrees = useMemo(() => (geometry && site ? treesOn(geometry, itemsOf(site.trees)) : []), [geometry, site]);
+  const grounds = useGrounds(mapRef, mapReady, sketch.state, geometry, site, mappedTrees, siteShown, edges, doors, ground, standards?.result ?? null);
   const current = useMemo(
     () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),
     [sketch.state, sketch.footprint],
   );
   const misses = useMisses(sketch.others, current, zones, geometry, edges, ground);
   const outlines = useMemo(() => [...(current ? [current.ring] : []), ...sketch.others.map((o) => o.building.ring)], [current, sketch.others]);
+  const onLot = useMemo(() => lotBuildings(sketch.state, sketch.tiers, sketch.footprint, sketch.apartments, sketch.others), [sketch.state, sketch.tiers, sketch.footprint, sketch.apartments, sketch.others]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [scrollMore, setScrollMore] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -150,12 +163,14 @@ export function App() {
               apartments={sketch.apartments}
               standards={standards}
               site={<BuildingsView state={sketch.state} blocks={sketch.blocks} tiers={sketch.tiers} footprint={sketch.footprint} others={sketch.others} apartments={sketch.apartments} misses={misses} parcel={selection.geometry} dispatch={sketch.dispatch} />}
+              needs={onLot && <ParkingSpaceView buildings={onLot} parcel={selection.geometry} zones={zones} overlays={overlays} category={parkingCategory} onCategory={setParkingCategory} />}
               frame={sketch.frame}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((open) => !open)}
               penOnly={sketch.penOnly}
               onPenOnly={sketch.setPenOnly}
             />
+            {sketch.state.kind === 'closed' && grounds && <LandscapeView state={sketch.state} report={grounds} notesOpen={notesOpen} dispatch={sketch.dispatch} />}
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
             <div className="pair">
@@ -175,7 +190,7 @@ export function App() {
       {selection && comparing && (
         <CompareView
           designs={designs}
-          site={{ geometry: selection.geometry, edges, zones, streetDeg: sketch.streetDeg, ground }}
+          site={{ geometry: selection.geometry, edges, zones, streetDeg: sketch.streetDeg, ground, trees: mappedTrees, parkingCategory }}
           onClose={() => setComparing(false)}
         />
       )}

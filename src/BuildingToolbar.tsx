@@ -92,7 +92,7 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, ground, canArra
       map.off('move', place);
       map.off('resize', place);
     };
-  }, [mapRef, ring, building?.splitting, building?.opening, building?.selectedOpening, building?.placing, building?.arranging, apartments?.pickedHome]);
+  }, [mapRef, ring, building?.splitting, building?.opening, building?.selectedOpening, building?.placing, building?.arranging, building?.landscaping, apartments?.pickedHome]);
 
   if (state.kind === 'none' || state.kind === 'needType') return null;
   const ink = state.kind === 'drawing' ? state.ink : undefined;
@@ -117,7 +117,8 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, ground, canArra
           </button>
         )}
       </div>
-      {building && (
+      {/* The landscaping tools are in the side bar, so the lot stays in view. */}
+      {building && !building.landscaping && (
         <div ref={ref} className="tools beside" role="toolbar" aria-label="Building" data-testid="building-toolbar">
           {building.splitting ? (
             <>

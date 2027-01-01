@@ -136,7 +136,7 @@ export function attachPullEdge({ map, getState, getParcel, getSetbacks, dispatch
 
   const editable = () => {
     const s = getState();
-    return s.kind === 'closed' && s.confirmed && !s.splitting && !s.opening && !s.arranging && !s.placing ? s : null;
+    return s.kind === 'closed' && s.confirmed && !s.splitting && !s.opening && !s.arranging && !s.placing && !s.landscaping ? s : null;
   };
   const hitAt = (point: { x: number; y: number }, touch = false): EditHit | null => {
     const s = editable();
