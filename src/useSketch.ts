@@ -29,6 +29,7 @@ import { attachMassView, setMassData, type MassBuilding } from './map/mass';
 import { standingBlocks } from './map/standingBlocks';
 import { finishRise, startRise } from './map/massRise';
 import { onTurnHandle, removePlacing, syncPlacing } from './map/placeOverlay';
+import { groundsStroke } from './map/groundsTool';
 import { attachPullEdge, type PullEdgeHandle, type PullMap } from './map/pullEdge';
 import { nearFirstVertex, setSketchData } from './map/sketch';
 import { removeEdgeOverlay } from './map/edgeOverlay';
@@ -50,7 +51,7 @@ type Px = { x: number; y: number };
 
 /** Freehand strokes and pulls own the mouse drag, so the map's own drag pan is off for them. */
 const drawsForm = (s: SketchState) => (s.kind === 'idle' || s.kind === 'drawing') && s.mode === 'form';
-const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && (!!s.pull || !!s.splitting || !!s.opening || !!s.drag));
+const ownsMouseDrag = (s: SketchState) => drawsForm(s) || (isSketching(s) && 'mode' in s && s.mode === 'freehand') || (s.kind === 'closed' && (!!s.pull || !!s.splitting || !!s.opening || !!s.landscaping || !!s.drag));
 
 const NO_HEADS: Tier[] = [];
 
@@ -288,6 +289,12 @@ export function useSketch(
         cancel: () => show(null),
       };
     };
+    const landscaping = () => stateRef.current.kind === 'closed' && !!stateRef.current.landscaping;
+    const groundGesture = (at: Px): DirectGesture | null => {
+      const s = stateRef.current;
+      const parcel = geometryRef.current;
+      return s.kind === 'closed' && parcel ? groundsStroke({ map, state: s, parcel, top: topRef.current, act }, at) : null;
+    };
     const splitting = () => stateRef.current.kind === 'closed' && !!stateRef.current.splitting;
 
     let mouseGesture: DirectGesture | null = null;
@@ -316,7 +323,7 @@ export function useSketch(
       const pointer = touch.lastPointer();
       const built = stateRef.current;
       if (built.kind === 'closed') {
-        if (!built.splitting && !built.opening && !built.placing && !pressUsed && (built.arranging || !pull.hits(e.point, pointer !== 'mouse'))) pickAt(e.point);
+        if (!built.splitting && !built.opening && !built.landscaping && !built.placing && !pressUsed && (built.arranging || !pull.hits(e.point, pointer !== 'mouse'))) pickAt(e.point);
         return;
       }
       // Pencil corners are placed by penLine below. A finger tap arrives here as a click.
@@ -334,13 +341,17 @@ export function useSketch(
     const onMouseDown = (e: PointerEvent) => {
       if (!isPrimaryButton(e.originalEvent) || touch.lastPointer() !== 'mouse') return;
       const s = stateRef.current;
-      pressUsed = splitting() || opening() || (s.kind === 'closed' && pull.hits(e.point, false));
+      pressUsed = splitting() || opening() || landscaping() || (s.kind === 'closed' && pull.hits(e.point, false));
       if (splitting()) {
         mouseGesture = cutStroke(e.point);
         return;
       }
       if (opening()) {
         mouseGesture = openingStroke(e.point);
+        return;
+      }
+      if (landscaping()) {
+        mouseGesture = groundGesture(e.point);
         return;
       }
       if (placing()) {
@@ -394,10 +405,11 @@ export function useSketch(
         return;
       }
       if (e.key === 'Escape') {
-        if (mouseGesture && (placing() || opening())) {
+        if (mouseGesture && (placing() || opening() || landscaping())) {
           mouseGesture.cancel();
           mouseGesture = null;
-        } else act({ type: splitting() ? 'endSplit' : opening() ? 'endOpening' : placing() ? 'endPlacing' : arranging() ? 'endArrange' : 'cancel' });
+        } else if (landscaping()) act({ type: 'setLandscaping', tool: null });
+        else act({ type: splitting() ? 'endSplit' : opening() ? 'endOpening' : placing() ? 'endPlacing' : arranging() ? 'endArrange' : 'cancel' });
       }
       if (e.key === 'Enter' && stateRef.current.kind === 'drawing' && placesPoints(stateRef.current.mode) && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') act({ type: 'finish' });
       if (e.key === 'Backspace' && backspaceUndoes(stateRef.current, e.target as HTMLElement | null)) {
@@ -462,6 +474,7 @@ export function useSketch(
       pressUsed = false;
       if (splitting()) return cutStroke(at);
       if (opening()) return openingStroke(at);
+      if (landscaping()) return groundGesture(at);
       if (placing()) return placeStroke(at);
       if (!isSketching(s)) return pull.begin(at) ?? (kind === 'pen' ? buildingTap(at) : null);
       if (drawsForm(s)) return formStroke(at);
@@ -513,7 +526,7 @@ export function useSketch(
     else map.dragPan.enable();
     if (sketching) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
-    map.getCanvas().style.cursor = sketching || (state.kind === 'closed' && (state.splitting || state.opening)) ? 'crosshair' : '';
+    map.getCanvas().style.cursor = sketching || (state.kind === 'closed' && (state.splitting || state.opening || state.landscaping)) ? 'crosshair' : '';
     pullRef.current?.sync();
     const placing = state.kind === 'drawing' && placesPoints(state.mode);
     if (!placing) setCursor(null);

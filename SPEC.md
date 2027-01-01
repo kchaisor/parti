@@ -373,7 +373,7 @@ Third item of the same "Do all 6" list.
 4. Stairs dragged onto a locked home land beside it. If the building changes so much that a locked home fits nowhere, Parti lays that part out again and says so in the side bar.
 5. Homes can only be merged along one side of a corridor, not across it or round a stair.
 
-## Parking and shared space (draft PR, not merged)
+## Parking and shared space (merged to main 1 Jan 2027, PR #56)
 Kelvin (1 Jan 2027) picked "Parking first": work out the car parking and shared open space a design needs from its number of apartments, to see whether the scheme fits the lot.
 1. A "Parking and shared space" box follows the apartments in the side bar. It counts every building on the lot: apartments, townhouses on the lower floors, houses, shops and offices. Compare shows the same two figures for each option.
 2. Car parking depends on the lot's category, 1 to 4, on the state's Car Parking Requirement Maps. No Vicmap layer has them (all its services were checked on 1 Jan 2027), so Parti shows what each category would need and the person picks the one they looked up in VicPlan. Parti never guesses it. The pick is kept with the lot on that device, and isn't part of undo.
@@ -428,6 +428,19 @@ Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, 
 8. Slope is the flat plane that best fits the contours within about 40 m, rounded to half a metre.
 9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. Easements are lines only, with no purpose or width.
 10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
+
+## Landscaping (merged to main 1 Jan 2027, PR #57)
+Kelvin (1 Jan 2027): "Let's add landscaping as well". Read as trees, lawn, planting and paving on the open ground around the buildings.
+Kelvin (1 Jan 2027, later): "It should give me a few landscaping options". Read as several layouts to compare and pick from.
+1. "Suggest options", near the end of the side bar, shows up to four layouts as small plans with the street at the bottom, each with its new trees and canopy. Lawn and borders: lawn with beds on the side and rear boundaries. Woodland: planting throughout, a round clearing, and trees to twice the canopy figure. Terrace garden: 4 m of paving along the wall furthest from the street, lawn and deeper beds. Tree-lined edges: small trees every 5 m along the side and rear boundaries. All have a straight path from each apartment entrance to the street and aim for the canopy figure; one that misses it says so. A layout the lot has no room for is left out. Mapped trees that no building stands on are kept and counted first. Nothing is planted until a plan is tapped. Tapping replaces any landscaping there, and undo brings it back. Moving a wall or door closes the plans, because they no longer fit.
+2. "Draw it" (or Edit) turns on the tools. Tap open ground to plant a small, medium or large tree (4, 8 or 12 m wide and 6, 8 or 12 m high when grown). Draw a loop for lawn, planting or paving; near-square loops are squared. Tap a tree to pick, resize or remove it, or drag it. With a ground tool on, tap a piece to pick it. The tools are in the side bar, so the lot stays in view.
+3. Trees stand up in 3D on the shaped ground, new ones lighter than mapped ones, and show as circles in plan. Courtyards and notches are open ground.
+4. The panel gives the open ground, the area of each kind, the trees and the canopy. Crowns that overlap count once, and nothing past the boundary counts. A kept tree counts only when it is at least 5 m high and 4 m from a building (Mid-Rise Code Guidelines).
+5. The canopy figure: 10% of the lot up to 1,000 m², 15% up to 1,500 m² and 20% above, in Clauses 55.02 and 57.02; 5% up to 1,000 m², then stepping up, in Clause 58.03. Clause 54 counts trees, so a house says "Check by hand". These were read through search extracts of the scheme, because its site can't be opened from the cloud. Check them against the scheme.
+6. Landscaping belongs to the lot, not to a building. It is saved, kept in options and has a row in Compare. A tree a building is moved over is left out, and the panel offers to remove it.
+7. How it works: `grounds` on the lot (`src/lib/sketch/grounds.ts`) holds `trees` and `areas`, a list of kinds and outlines with later ones on top. Parking or shared space laid out on the ground should be more kinds in that list. `openGround.ts` gives the open area, `landscape.ts` the figures and the layouts, `src/GardenPlan.tsx` the small plans, and `src/map/grounds.ts` the drawing.
+8. Guesses, not confirmed: the four layouts and their sizes, 1.5 m beds and paths (2.5 m beds with a terrace), a crown's width kept clear of walls, medium trees on lots up to 1,500 m² and large ones above, and 10% canopy where there is no figure.
+9. Limits. Trees cast no shadow in Sun and shadow, and Compare's drawings leave landscaping out. Soil depth, deep soil, basements under the garden, species, fences and driveways are not covered. Paths are only for apartments. On a slope, the ground is not terraced. Tested with a mouse and simulated touch in Chromium, not on a real iPad.
 
 ## Save and compare options (merged to main 26 Dec 2026, PR #22)
 Kelvin (26 Dec 2026) said "Do all 6" to a list that included "Save and compare options: keep versions of a scheme and see them side by side".

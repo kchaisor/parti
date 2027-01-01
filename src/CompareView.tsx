@@ -4,6 +4,8 @@ import { gfaOf } from './BuildingsView';
 import { Notice, cannotOpen, m2, storeysText } from './OptionsView';
 import type { PolygonGeometry, Position } from './lib/geo';
 import type { Ground } from './lib/ground';
+import type { Tree } from './lib/site';
+import { buriedTrees, groundFigures } from './lib/sketch/landscape';
 import { CORE_RISE_M, HOME_SIZES } from './lib/sketch/apartmentRules';
 import { apartmentStats } from './lib/sketch/apartmentStats';
 import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
@@ -21,6 +23,7 @@ import { apartmentCollection, massParts, roofCollection } from './map/mass';
 import { MASS_COLOURS, PLAN_COLOURS, ROOF_COLOUR } from './theme';
 import type { SavedDesigns } from './useSavedDesigns';
 import { builtBlocks, builtTiers, reachM, useOthers, type BuiltBlock, type BuiltTier, type OtherOnSite } from './useOthers';
+import { openLotOf } from './useGrounds';
 import { checkEach } from './useStandards';
 import { asLotBuilding } from './lotBuildings';
 import { sharedText } from './ParkingSpaceView';
@@ -33,6 +36,8 @@ export interface Site {
   streetDeg: number | null;
   ground: Ground | null;
   parkingCategory: ParkingCategory | null;
+  /** Mapped trees on the lot. */
+  trees: Tree[];
 }
 
 const NO_NUMBER = '–';
@@ -90,12 +95,22 @@ function openingsText(all: OtherOnSite[]): string {
   return [...counted(openings.length - notches, 'courtyard'), ...(notches === 1 ? ['1 notch'] : notches ? [`${notches} notches`] : [])].join(', ');
 }
 
+function landscapeText(design: SavedDesign, { geometry, trees }: Site): string {
+  const { grounds } = design;
+  if (!grounds) return 'None';
+  const lot = openLotOf(buildingsOf(design), geometry, trees);
+  const { canopyM2, lotM2 } = groundFigures(lot, grounds);
+  const planted = (grounds.trees?.length ?? 0) - buriedTrees(grounds.trees ?? [], lot).length;
+  return `${planted} new ${planted === 1 ? 'tree' : 'trees'}, canopy over ${Math.floor((canopyM2 / lotM2) * 100 + 1e-6)}% of the lot`;
+}
+
 /** One design's drawing and numbers, for every building on the lot. */
 function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
   const { geometry, streetDeg } = site;
   const all = useAll(design, site);
   const axo = useMemo(() => axoOf(all.flatMap((o) => standing(o.building, o.blocks, o.tiers, o.floors, o.heads)), geometry, streetDeg), [all, geometry, streetDeg]);
   const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges, site.ground]);
+  const landscaping = useMemo(() => landscapeText(design, site), [design, site.geometry, site.trees]);
   const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
   const stats = planned.length ? apartmentStats(planned.flat()) : null;
   const tallestM = Math.max(...all.map((o) => reachM(o.tiers, heightsOf(o.building))));
@@ -111,6 +126,7 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
     ['Height', `${storeysText(all.flatMap((o) => o.blocks))}, ${tallestM.toFixed(1)} m`],
     ['Footprint', m2(all.reduce((sum, o) => sum + o.footprintM2, 0))],
     ['Openings', openingsText(all) || 'None'],
+    ['Landscaping', landscaping],
     ['GFA', m2(all.reduce((sum, o) => sum + gfaOf(o.tiers), 0))],
     ['Apartments', stats ? `${stats.homes}` : NO_NUMBER],
     ['Mix', mix?.join(', ') || NO_NUMBER],

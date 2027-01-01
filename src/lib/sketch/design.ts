@@ -30,7 +30,7 @@ export const canUndo = (d: Design) => (inkOf(d.sketch)?.strokes.length ?? 0) > 0
 export const canRedo = (d: Design) => (inkOf(d.sketch)?.undone.length ?? 0) > 0 || (d.future.length > 0 && (!isBusy(d.sketch) || !!inkOf(d.sketch)));
 
 function sameDesign(a: SketchState, b: SketchState): boolean {
-  if (siteOf(a).others !== siteOf(b).others) return false;
+  if (siteOf(a).others !== siteOf(b).others || siteOf(a).grounds !== siteOf(b).grounds) return false;
   if (a.kind === 'closed' && b.kind === 'closed') return a.ring === b.ring && a.suggestions === b.suggestions && a.split === b.split && a.stepped === b.stepped && a.entrances === b.entrances && a.uses === b.uses && a.steps === b.steps && a.roofs === b.roofs && a.openings === b.openings && a.layout === b.layout && a.buildingType === b.buildingType;
   return a.kind === b.kind;
 }
@@ -47,7 +47,7 @@ const restore = (sketch: SketchState, past: SketchState[], future: SketchState[]
 /** Undoing a cut or a move leaves that tool on, ready for another go. */
 function keepTool({ sketch }: Design, s: SketchState): SketchState {
   if (sketch.kind !== 'closed' || s.kind !== 'closed') return s;
-  return { ...s, ...(sketch.splitting ? { splitting: true } : sketch.opening ? { opening: true } : sketch.placing ? { placing: true } : sketch.arranging ? { arranging: true } : {}) };
+  return { ...s, ...(sketch.splitting ? { splitting: true } : sketch.opening ? { opening: true } : sketch.placing ? { placing: true } : sketch.arranging ? { arranging: true } : sketch.landscaping ? { landscaping: sketch.landscaping } : {}) };
 }
 
 function step(sketch: SketchState, action: SketchAction): SketchState {

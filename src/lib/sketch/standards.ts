@@ -118,3 +118,22 @@ export const LIVING_WIDTH = { oneBedM: 3.3, twoBedM: 3.6 };
 /** How deep a room with windows on one side can be. */
 export const ROOM_DEPTH = { timesCeiling: 2.5, openPlanM: 9, openPlanCeilingM: 2.7 };
 export const ROOM_CLAUSE: Record<ClauseId, string | null> = { '54': null, '55': '55.03', '57': '57.03', '58': '58.07' };
+
+/** A tree already there counts towards the canopy when it is this high and this far from a building: Mid-Rise Code Guidelines. It needs a 0.5 m girth too, which Vicmap doesn't have. */
+export const KEPT_TREE = { heightM: 5, clearM: 4 };
+
+export interface CanopyRule {
+  needM2: number;
+  clause: string;
+}
+/**
+ * Tree canopy to have when the trees are grown, or null where Parti has no figure it can show as a share of the lot.
+ * Clauses 55.02 and 57.02 (VC315) and 58.03-5 Table D2. Read through search extracts of the scheme on 1 Jan 2027, not on the page itself.
+ * Clause 54 counts trees, not canopy.
+ */
+export function canopyRule(code: Code, lotM2: number): CanopyRule | null {
+  if (code.clause === '55' || code.clause === '57') return { needM2: lotM2 * (lotM2 > 1500 ? 0.2 : lotM2 > 1000 ? 0.15 : 0.1), clause: `${code.clause}.02` };
+  if (code.clause !== '58') return null;
+  const needM2 = lotM2 > 2500 ? 350 + 0.2 * (lotM2 - 2500) : lotM2 > 1500 ? 150 + 0.2 * (lotM2 - 1500) : lotM2 > 1000 ? 50 + 0.2 * (lotM2 - 1000) : 0.05 * lotM2;
+  return { needM2, clause: '58.03' };
+}

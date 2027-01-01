@@ -16,6 +16,7 @@ import { setbackGuard, type SetbackLot } from './pullLimits';
 import { centreOf, dragShift, dragTurn, furthest, hitsAny, moveBuilding, type Motion } from './placing';
 import { LINE_WIDTH_M, bandRing, validLineWidth } from './bandLine';
 import { MAX_OPENINGS, cutoutsOf, type Opening } from './openings';
+import { tidyGrounds, type Grounds, type GroundTool, type Picked } from './grounds';
 import { tidyLayout, type Layout } from './layout';
 import { rationalise, type SnapKind } from './rationalise';
 import { RIGID_PLACED, rigidOutline } from './rigid';
@@ -43,6 +44,8 @@ interface Site {
   slot?: number;
   /** The saved option these buildings were opened from or last saved as. */
   option?: string;
+  /** What is on the open ground around the buildings. */
+  grounds?: Grounds;
 }
 
 /** A building being dragged or turned. */
@@ -101,6 +104,10 @@ export type SketchState =
       /** Dragging moves and turns the whole building. */
       placing?: boolean;
       drag?: BuildingDrag;
+      /** Trees and ground can be drawn now, with this tool. */
+      landscaping?: GroundTool;
+      /** The tree or piece of ground picked. */
+      selectedGround?: Picked;
     } & Site);
 
 interface PullBase {
@@ -196,7 +203,11 @@ export type SketchAction =
   | { type: 'dragStart'; kind: BuildingDrag['kind']; point: Position }
   | { type: 'dragMove'; point: Position; parcel: PolygonGeometry | null }
   | { type: 'dragEnd' }
-  | { type: 'dragCancel' };
+  | { type: 'dragCancel' }
+  /** Turns landscaping on with this tool, or off with null. */
+  | { type: 'setLandscaping'; tool: GroundTool | null }
+  | { type: 'selectGround'; picked: Picked | null }
+  | { type: 'setGrounds'; grounds: Grounds; picked?: Picked };
 
 
 export const initialSketch: SketchState = { kind: 'none' };
@@ -217,19 +228,20 @@ export const solidTiersIn = (s: Form) => tiersOf(s.ring, splitOf(s), s.steps);
 /** What the courtyards and notches take from a building. */
 export const cutoutsIn = (s: Pick<Form, 'ring' | 'openings'>) => cutoutsOf(s.ring, s.openings);
 
-type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'selectedBlock' | 'splitting' | 'opening' | 'selectedOpening' | 'arranging' | 'placing' | 'drag';
+type Passing = 'selectedEdge' | 'selectedVertex' | 'changingType' | 'pull' | 'selectedBlock' | 'splitting' | 'opening' | 'selectedOpening' | 'arranging' | 'placing' | 'drag' | 'landscaping' | 'selectedGround';
 
 /** One building on the lot: the design, without the selection or anything half done. */
 export type Building = Omit<Closed, 'kind' | keyof Site | Passing>;
 
 export function buildingOf(s: Closed): Building {
-  const { kind: _kind, others: _others, slot: _slot, option: _option, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, opening: _opening, selectedOpening: _picked, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
+  const { kind: _kind, others: _others, slot: _slot, option: _option, grounds: _grounds, landscaping: _landscaping, selectedGround: _ground, selectedEdge: _edge, selectedVertex: _vertex, changingType: _open, pull: _pull, selectedBlock: _block, splitting: _splitting, opening: _opening, selectedOpening: _picked, arranging: _arranging, placing: _placing, drag: _drag, ...building } = s;
   return building;
 }
 
 export const siteOf = (s: SketchState): Site => ({
   ...('others' in s && s.others?.length ? { others: s.others, slot: s.slot ?? s.others.length } : {}),
   ...('option' in s && s.option ? { option: s.option } : {}),
+  ...('grounds' in s && s.grounds ? { grounds: s.grounds } : {}),
 });
 
 export const othersOf = (s: SketchState): Building[] => siteOf(s).others ?? [];
@@ -242,9 +254,9 @@ export function buildingsOf(s: SketchState): Building[] {
 
 export const slotOf = (s: SketchState): number | null => (s.kind === 'closed' ? (siteOf(s).slot ?? 0) : null);
 
-const openBuilding = (all: Building[], slot: number, option?: string): SavedDesign => {
+const openBuilding = (all: Building[], slot: number, { option, grounds }: Site): SavedDesign => {
   const others = all.filter((_, i) => i !== slot);
-  return { kind: 'closed', ...all[slot], ...(others.length ? { others, slot } : {}), ...(option ? { option } : {}) };
+  return { kind: 'closed', ...all[slot], ...(others.length ? { others, slot } : {}), ...(option ? { option } : {}), ...(grounds ? { grounds } : {}) };
 };
 
 /** Everything designed on a lot, as it is kept on the device and in options. */
@@ -253,7 +265,7 @@ export type SavedDesign = { kind: 'closed' } & Building & Site;
 /** Null when nothing has been built. While another building is being drawn, it is the ones already there. */
 export function designOf(s: SketchState): SavedDesign | null {
   const all = buildingsOf(s);
-  return all.length ? openBuilding(all, slotOf(s) ?? all.length - 1, siteOf(s).option) : null;
+  return all.length ? openBuilding(all, slotOf(s) ?? all.length - 1, siteOf(s)) : null;
 }
 
 export const ringsOf = (s: SketchState) => othersOf(s).map((b) => b.ring);
@@ -302,7 +314,7 @@ function recut(s: Closed, cuts: Split): Closed {
 }
 
 function withoutSplitting(s: Closed): Closed {
-  const { splitting: _splitting, opening: _opening, selectedOpening: _picked, arranging: _arranging, ...rest } = s;
+  const { splitting: _splitting, opening: _opening, selectedOpening: _picked, arranging: _arranging, landscaping: _landscaping, selectedGround: _ground, ...rest } = s;
   return rest;
 }
 
@@ -704,7 +716,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'closed' && state.kind !== 'idle') return state;
       const all = buildingsOf(state);
       if (!validIndex(action.index, all.length) || action.index === slotOf(state) || (state.kind === 'closed' && !isResting(state))) return state;
-      const next = openBuilding(all, action.index, state.option);
+      const next = openBuilding(all, action.index, siteOf(state));
       return state.kind === 'closed' && state.placing ? { ...next, placing: true } : next;
     }
     case 'addBuilding': {
@@ -716,14 +728,14 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (!isResting(state)) return state;
       const all = buildingsOf(state);
       const copy = moveBuilding(buildingOf(state), { shift: action.shift, turnDeg: 0, about: state.ring[0] });
-      return { ...openBuilding([...all, copy], all.length, state.option), placing: true };
+      return { ...openBuilding([...all, copy], all.length, siteOf(state)), placing: true };
     }
     case 'removeBuilding': {
       const slot = slotOf(state);
       if (!isResting(state) || slot === null) return state;
       const left = othersOf(state);
       if (!left.length) return sketchReducer(state, { type: 'redraw' });
-      return openBuilding(left, Math.min(slot, left.length - 1), state.option);
+      return openBuilding(left, Math.min(slot, left.length - 1), siteOf(state));
     }
     case 'shiftBuildings': {
       const slot = slotOf(state);
@@ -733,7 +745,7 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
         return shift && (shift[0] || shift[1]) ? moveBuilding(b, { shift, turnDeg: 0, about: b.ring[0] }) : b;
       });
       const { others: _others, slot: _slot, ...rest } = state;
-      return { ...rest, ...openBuilding(all, slot) };
+      return { ...rest, ...openBuilding(all, slot, siteOf(state)) };
     }
     case 'turnBuilding': {
       if (!isResting(state)) return state;
@@ -775,6 +787,23 @@ export function sketchReducer(state: SketchState, action: SketchAction): SketchS
       if (state.kind !== 'closed' || !state.drag) return state;
       const { drag, ...rest } = state;
       return { ...rest, ...drag.from };
+    }
+    case 'setLandscaping': {
+      if (!isResting(state) || (!action.tool && !state.landscaping)) return state;
+      if (!action.tool) return withoutSplitting(state);
+      const { selectedBlock: _block, ...rest } = withoutTools(withoutSelection(state));
+      return { ...rest, landscaping: action.tool };
+    }
+    case 'selectGround': {
+      if (!isResting(state) || !state.landscaping) return state;
+      const { selectedGround: _ground, ...rest } = state;
+      return action.picked ? { ...rest, selectedGround: action.picked } : rest;
+    }
+    case 'setGrounds': {
+      if (!isResting(state)) return state;
+      const { grounds: _before, selectedGround: _ground, ...rest } = state;
+      const grounds = tidyGrounds(action.grounds);
+      return { ...rest, ...(grounds ? { grounds } : {}), ...(action.picked && state.landscaping ? { selectedGround: action.picked } : {}) };
     }
     case 'openDesign':
       return state.kind === 'none' ? state : action.design;
