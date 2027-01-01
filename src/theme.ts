@@ -192,3 +192,7 @@ export const SURROUNDINGS_STYLE = {
 
 /** For masks and rubbing out, from 0 to 1. Only the strength counts, not the colour. */
 export const maskOf = (strength: number): string => `rgb(0 0 0 / ${strength.toFixed(4)})`;
+
+export const GROUND_COLOURS = { lawn: '#D5E5C3', planting: '#9DBB84', paving: '#DDD6CA', picked: '#1A73E8' };
+export const TREE_COLOURS = { crown: '#86A96B', existing: '#5E8B62', trunk: '#8A7560', picked: '#4D8FE0' };
+export const GROUNDS_STYLE = { areaOpacity: 0.9, crownOpacity: 0.45, pickedWidth: 2.5 };

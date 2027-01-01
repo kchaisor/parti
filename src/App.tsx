@@ -8,9 +8,13 @@ import { BuildingsView } from './BuildingsView';
 import { useMisses, useStandards } from './useStandards';
 import { SiteView } from './SiteView';
 import { GroundView } from './GroundView';
+import { LandscapeView } from './LandscapeView';
+import { useGrounds } from './useGrounds';
 import { useGround } from './useGround';
 import { setSiteData } from './map/siteLayers';
 import { parcelEdges, type ParcelEdge } from './lib/sketch/streetEdge';
+import { itemsOf } from './lib/site';
+import { treesOn } from './lib/sketch/siteFacts';
 import { CodesNote } from './CodesNote';
 import { notesCollapsed } from './lib/sketch/panelCopy';
 import { AddressSearch } from './AddressSearch';
@@ -50,6 +54,9 @@ export function App() {
   const [comparing, setComparing] = useState(false);
   const sun = useSun(mapRef, mapReady, sketch.state, sketch.tiers, sketch.apartments?.heads, sketch.others, geometry, lotsNear, tileStatus);
   const standards = useStandards(sketch.state, sketch.measure, sketch.footprint, sketch.tiers, sketch.apartments?.heads, sketch.others, zones, geometry, edges, ground);
+  const doors = useMemo(() => sketch.apartments?.entrances.map((e) => e.door) ?? [], [sketch.apartments?.entrances]);
+  const mappedTrees = useMemo(() => (geometry && site ? treesOn(geometry, itemsOf(site.trees)) : []), [geometry, site]);
+  const grounds = useGrounds(mapRef, mapReady, sketch.state, geometry, site, mappedTrees, siteShown, edges, doors, ground, standards?.result ?? null);
   const current = useMemo(
     () => (sketch.state.kind === 'closed' ? { ring: sketch.state.ring, footprintM2: sketch.footprint?.kind === 'ok' ? sketch.footprint.areaM2 : 0 } : null),
     [sketch.state, sketch.footprint],
@@ -156,6 +163,7 @@ export function App() {
               penOnly={sketch.penOnly}
               onPenOnly={sketch.setPenOnly}
             />
+            {sketch.state.kind === 'closed' && grounds && <LandscapeView state={sketch.state} report={grounds} notesOpen={notesOpen} dispatch={sketch.dispatch} />}
           </div>
           <div className={scrollMore ? 'panel-actions scroll-more' : 'panel-actions'} data-testid="panel-actions" data-scroll-more={scrollMore ? 'true' : 'false'}>
             <div className="pair">
@@ -175,7 +183,7 @@ export function App() {
       {selection && comparing && (
         <CompareView
           designs={designs}
-          site={{ geometry: selection.geometry, edges, zones, streetDeg: sketch.streetDeg, ground }}
+          site={{ geometry: selection.geometry, edges, zones, streetDeg: sketch.streetDeg, ground, trees: mappedTrees }}
           onClose={() => setComparing(false)}
         />
       )}

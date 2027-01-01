@@ -3,6 +3,7 @@ import { HOME_SIZES, PROGRAMS, type HomeKind } from './apartmentRules';
 import type { Split } from './blocks';
 import { findBuildingType } from './buildingTypes';
 import type { UseRule } from './floors';
+import { GROUND_KINDS, TREE_SIZES, type GroundArea, type Grounds, type PlantedTree } from './grounds';
 import type { CorePin, CoreTurn, Layout } from './layout';
 import { validFloorHeight, validStoreys, type Suggestions } from './mass';
 import type { Opening } from './openings';
@@ -72,6 +73,12 @@ const isDesign = matches<SavedDesign>({
   others: optional(listOf(matches<Building>(BUILDING))),
   slot: optional(isWhole(0)),
   option: optional(isText),
+  grounds: optional(
+    matches<Grounds>({
+      trees: optional(listOf(matches<PlantedTree>({ at: isPosition, size: oneOf(...Object.keys(TREE_SIZES)) }))),
+      areas: optional(listOf(matches<GroundArea>({ kind: oneOf(...Object.keys(GROUND_KINDS)), ring: isLine(3) }))),
+    }),
+  ),
 });
 
 /** A design read back from the device, or null if this version of Parti can't make sense of it. */
@@ -87,4 +94,4 @@ function plain(v: unknown): unknown {
 }
 
 /** Text that is the same for two designs that would look and count the same, whichever building is being worked on. */
-export const designKey = (d: SavedDesign): string => JSON.stringify(plain(buildingsOf(d)));
+export const designKey = (d: SavedDesign): string => JSON.stringify(plain([buildingsOf(d), d.grounds ?? null]));
