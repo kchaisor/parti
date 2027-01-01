@@ -187,7 +187,7 @@ export function App() {
       )}
       {selection && <EntranceMarkers mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
       {selection && <LayoutGrips mapRef={mapRef} state={sketch.state} apartments={sketch.apartments} dispatch={sketch.dispatch} />}
-      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} ground={ground} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
+      {selection && <BuildingToolbar mapRef={mapRef} state={sketch.state} blocks={sketch.blocks} parcel={selection.geometry} apartments={sketch.apartments} ground={ground} canArrange={!!sketch.apartments?.shown && sketch.apartments.plan.kind === 'ok'} white={sketch.white} onWhite={sketch.setWhite} canUndo={sketch.canUndo} canRedo={sketch.canRedo} dispatch={sketch.dispatch} />}
 
       <footer className="credit">
         Contains Vicmap Property, Address, Planning, Transport, Vegetation and Elevation data © State of Victoria, licensed CC BY 4.0. Basemap ©

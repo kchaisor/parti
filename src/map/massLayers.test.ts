@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { planApartments } from '../lib/sketch/apartments';
 import { openEntrances } from '../lib/sketch/entrances';
 import { ringAt } from '../lib/sketch/testGeo';
-import { addMassLayers, apartmentCollection, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, standingOn, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
+import { addMassLayers, apartmentCollection, attachMassView, isPlanPitch, massCollection, massParts, massPlanCollection, setMassData, standingOn, whiteDrawing, MASS_LAYER, MASS_PLAN_LAYER, MASS_PLAN_SOURCE, MASS_SOURCE, syncMassView } from './mass';
 import { facingOf } from '../lib/sketch/roofs';
 import { localProjector } from '../lib/sketch/projection';
 import { defaultSuggestions } from '../lib/sketch/mass';
 import { sketchCollection, SKETCH_SOURCE } from './sketch';
-import { MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, SKETCH_COLOURS } from '../theme';
+import { roofBuffers } from './roofLayer';
+import { MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, SKETCH_COLOURS, WHITE_VIEW_COLOURS } from '../theme';
 import { MASS_STOREY_GAP_M } from '../lib/sketch/mass';
 
 function fakeMap() {
@@ -73,6 +74,43 @@ describe('a building on shaped ground', () => {
     expect(south.length).toBe(3);
     south.forEach((f) => expect(facing(f)[1]).toBeCloseTo(-1, 3));
     faces.filter((f) => new Set(f.points.map((p) => p.z)).size === 1).forEach((f) => expect(facing(f)[2]).toBeCloseTo(1, 3));
+  });
+});
+
+describe('the white view', () => {
+  const ring = ringAt([[0, 0], [40, 0], [40, 18], [0, 18]]);
+  const plan = planApartments(ring, [{ path: '', ring, storeys: 4 }], 3);
+  if (plan.kind !== 'ok') throw new Error(plan.reason);
+  const core = plan.floors[0].cores[0].ring;
+  const building = { parts: [{ rings: [ring], path: '', storeys: 4, selected: true }], heights: 3, homes: plan.floors, heads: [{ path: '', ring: core, from: 5, storeys: 5 }] };
+
+  it('paints rooms, cores, the picked block and the base white, and keeps the outline of what is picked', () => {
+    for (const footing of [undefined, { baseM: 1.5, lowM: 0.2 }]) {
+      const { faces, lines } = whiteDrawing({ ...building, footing });
+      expect(new Set(faces.map((f) => f.colour))).toEqual(new Set([WHITE_VIEW_COLOURS.building]));
+      expect(new Set(lines.map((l) => l.colour))).toEqual(new Set([WHITE_VIEW_COLOURS.edge, PLAN_COLOURS.selected]));
+      const zs = faces.flatMap((f) => f.points.map((p) => p.z));
+      expect(Math.min(...zs)).toBeCloseTo(footing ? -0.8 : 0, 9);
+      expect(Math.max(...zs)).toBeCloseTo(15 + (footing?.baseM ?? 0), 9);
+    }
+  });
+
+  it('shades all four walls and the roof differently, so every corner shows', () => {
+    const { faces } = whiteDrawing({ parts: [{ rings: [ring], storeys: 4 }], heights: 3, bare: true });
+    const data = roofBuffers({ faces, lines: [] })!.faces;
+    const shades = new Set(Array.from({ length: data.length / 8 }, (_, i) => data[i * 8 + 3].toFixed(2)));
+    expect(shades.size).toBe(5);
+  });
+
+  it('takes the coloured building off the map while it is on, and puts it back after', () => {
+    const visibility: Record<string, unknown> = {};
+    const map = { ...fakeMap(), getPitch: () => 60, setLayoutProperty: (id: string, _name: string, value: unknown) => (visibility[id] = value) };
+    addMassLayers(map as never);
+    for (const [white, shown] of [[true, 'none'], [false, 'visible']] as const) {
+      map.getSource = () => undefined;
+      setMassData(map as never, [building], Infinity, true, white);
+      expect(visibility[MASS_LAYER]).toBe(shown);
+    }
   });
 });
 

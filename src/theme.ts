@@ -63,6 +63,9 @@ export const ROOF_COLOUR = '#E4E6E3';
 /** The base between the ground floor and sloping ground. */
 export const BASE_COLOUR = '#9AA3AC';
 
+/** The whole building in the white view, and the edges of its roofs. Light and shade alone tell its sides apart. */
+export const WHITE_VIEW_COLOURS = { building: '#FFFFFF', edge: '#8A939E' };
+
 /** The block picked for a height change, one tint per storey tone. */
 export const MASS_SELECTED_COLOURS = { toneA: '#A9CBF2', toneB: '#8DB8EA' };
 

@@ -25,6 +25,9 @@ interface Props {
   /** The apartments are drawn, so there is a layout to arrange. */
   canArrange: boolean;
   apartments: Apartments | null;
+  /** The building shows all in white. */
+  white: boolean;
+  onWhite: (on: boolean) => void;
   canUndo: boolean;
   canRedo: boolean;
   dispatch: Dispatch<DesignAction>;
@@ -59,7 +62,7 @@ function HomeTools({ apartments: { plan, layout, pickedHome }, dispatch }: { apa
 }
 
 /** Undo and redo stay put at the bottom of the map; storeys and redraw follow the building. */
-export function BuildingToolbar({ mapRef, state, blocks, parcel, ground, canArrange, apartments, canUndo, canRedo, dispatch }: Props) {
+export function BuildingToolbar({ mapRef, state, blocks, parcel, ground, canArrange, apartments, white, onWhite, canUndo, canRedo, dispatch }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const building = state.kind === 'closed' && !state.pull && !state.drag ? state : null;
   const ring = building?.ring;
@@ -104,13 +107,18 @@ export function BuildingToolbar({ mapRef, state, blocks, parcel, ground, canArra
   const corners = building?.splitting ? cornerCuts(building.ring, building.split ?? { storeys: building.suggestions.storeys }) : [];
   return (
     <>
-      <div className="tools history" role="toolbar" aria-label="History">
+      <div className="tools history" role="toolbar" aria-label="History and view">
         <button type="button" data-testid="design-undo" disabled={!canUndo} onClick={() => dispatch({ type: 'undo' })}>
           Undo
         </button>
         <button type="button" data-testid="design-redo" disabled={!canRedo} onClick={() => dispatch({ type: 'redo' })}>
           Redo
         </button>
+        {state.kind === 'closed' && !state.arranging && (
+          <button type="button" data-testid="white-view" aria-pressed={white} onClick={() => onWhite(!white)}>
+            White
+          </button>
+        )}
         {ink && (
           <button type="button" className="build" data-testid="toolbar-build" disabled={!ink.form || ink.reading} onClick={() => dispatch({ type: 'buildForm' })}>
             Build

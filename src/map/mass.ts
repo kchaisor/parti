@@ -9,7 +9,7 @@ import type { RoofPoint, RoofShape } from '../lib/sketch/roofs';
 import { signedAreaM, triangulate } from '../lib/sketch/clip';
 import { localProjector } from '../lib/sketch/projection';
 import type { Tier } from '../lib/sketch/stepBacks';
-import { BASE_COLOUR, HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS, ROOF_COLOUR } from '../theme';
+import { BASE_COLOUR, HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS, ROOF_COLOUR, WHITE_VIEW_COLOURS } from '../theme';
 import { groundOn } from './groundLayer';
 import { addRoofLayer, setRoofs, type Point3, type RoofDrawing, type RoofFace, type RoofLine } from './roofLayer';
 
@@ -78,10 +78,13 @@ interface MassViewMap {
   off(type: 'pitch', fn: () => void): unknown;
 }
 
+/** Maps showing the white view, where the roof layer draws the whole building so one light falls on all of it. */
+const whiteMaps = new WeakSet<object>();
+
 export function syncMassView(map: MassViewMap): void {
   const plan = isPlanPitch(map.getPitch());
-  // On shaped ground the floors are drawn with the roofs. The map is slow to empty a layer, so for a moment both would show.
-  if (map.getLayer(MASS_LAYER)) map.setLayoutProperty(MASS_LAYER, 'visibility', plan || groundOn(map) ? 'none' : 'visible');
+  // On shaped ground, and in the white view, the floors are drawn with the roofs. The map is slow to empty a layer, so for a moment both would show.
+  if (map.getLayer(MASS_LAYER)) map.setLayoutProperty(MASS_LAYER, 'visibility', plan || groundOn(map) || whiteMaps.has(map) ? 'none' : 'visible');
   if (map.getLayer(MASS_PLAN_LAYER)) map.setLayoutProperty(MASS_PLAN_LAYER, 'visibility', plan ? 'visible' : 'none');
 }
 
@@ -263,8 +266,22 @@ export function roofDrawing({ parts, heights, heads = [], still }: MassBuilding)
   return { faces: all.flatMap((d) => d.faces), lines: all.flatMap((d) => d.lines) };
 }
 
-/** Everything standing on the lot. Buildings made of apartments are cut off above `top` floors, and show their top floor when `roof` is off. */
-export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = Infinity, roof = true): void {
+/** One building all in white, as its form alone: no storeys, rooms or picked block, only the outline of what is picked. */
+export function whiteDrawing(given: MassBuilding): RoofDrawing {
+  const b = given.bare ? { ...given, parts: given.parts.map(({ roof: _roof, ...p }) => p) } : given;
+  const { parts, heights, heads, still, footing } = b;
+  const walls = parts.flatMap((p) => p.rings.map((ring): Box => ({ properties: { base: topOf(heights, (p.from ?? 1) - 1), height: topOf(heights, p.storeys) }, geometry: { coordinates: [[...ring, ring[0]]] } })));
+  const boxes = [...walls, ...roofCollection(parts, heights, heads).features];
+  const body = footing ? standingOn(boxes, b) : { faces: boxes.flatMap(boxFaces).map((f) => ({ ...f, still })), lines: [] };
+  const top = b.bare ? { faces: [], lines: [] } : lifted(roofDrawing(b), footing?.baseM ?? 0);
+  return {
+    faces: [...body.faces, ...top.faces].map((f) => ({ ...f, colour: WHITE_VIEW_COLOURS.building, modelled: true })),
+    lines: top.lines.map((l) => (l.colour === PLAN_COLOURS.selected ? l : { ...l, colour: WHITE_VIEW_COLOURS.edge })),
+  };
+}
+
+/** Everything standing on the lot. Buildings made of apartments are cut off above `top` floors, and show their top floor when `roof` is off. `white` draws them all as plain white forms. */
+export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = Infinity, roof = true, white = false): void {
   const boxesOf = ({ parts: given, heights, homes, heads, still, bare }: MassBuilding, plain: (parts: MassPart[], heights: FloorHeights) => { features: Box[] }, roofs: boolean): Box[] => {
     const parts = bare ? given.map(({ roof: _roof, ...p }) => p) : given;
     const built = homes ? apartmentCollection(homes, heights, top) : plain(parts, heights);
@@ -274,10 +291,12 @@ export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = I
   const collection = (features: Box[]) => ({ type: 'FeatureCollection', features }) as Parameters<GeoJSONSource['setData']>[0];
   (map.getSource(MASS_SOURCE) as GeoJSONSource | undefined)?.setData(collection(buildings.filter((b) => !b.footing).flatMap((b) => boxesOf(b, massParts, true))));
   (map.getSource(MASS_PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(collection(buildings.flatMap((b) => boxesOf(b, massPlanParts, false))));
-  const roofs = [
+  const roofs = white ? buildings.map(whiteDrawing) : [
     ...buildings.filter((b) => b.footing).map((b) => standingOn(boxesOf(b, massParts, true), b)),
     ...buildings.filter((b) => (roof || !b.homes) && !b.bare).map((b) => lifted(roofDrawing(b), b.footing?.baseM ?? 0)),
   ];
+  if (white) whiteMaps.add(map);
+  else whiteMaps.delete(map);
   syncMassView(map);
   setRoofs(map, { faces: roofs.flatMap((r) => r.faces), lines: roofs.flatMap((r) => r.lines) });
 }
