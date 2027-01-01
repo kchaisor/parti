@@ -5,6 +5,7 @@ import { editHitKey, hitTestEdit, type EditHit } from '../lib/sketch/editHit';
 import { canPushPullEdge } from '../lib/sketch/pushPull';
 import type { SketchAction, SketchState } from '../lib/sketch/state';
 import type { SetbackLot } from '../lib/sketch/pullLimits';
+import { DRAPED } from './draped';
 import { setParcelHoverLocked } from './hover';
 import { setOverlayHoverVertex } from './edgeOverlay';
 import type { DirectGesture } from './touchInput';
@@ -79,7 +80,7 @@ interface Layered {
 }
 
 export function addPullEdgeLayers(map: Layered): void {
-  if (!map.getSource(EDGE_HIGHLIGHT_SOURCE)) map.addSource(EDGE_HIGHLIGHT_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  if (!map.getSource(EDGE_HIGHLIGHT_SOURCE)) map.addSource(EDGE_HIGHLIGHT_SOURCE, { ...DRAPED, data: { type: 'FeatureCollection', features: [] } });
   if (!map.getLayer(EDGE_HIGHLIGHT_CASING_LAYER)) {
     map.addLayer({
       id: EDGE_HIGHLIGHT_CASING_LAYER,

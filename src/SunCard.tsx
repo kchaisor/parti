@@ -7,7 +7,7 @@ const LAST_MIN = 18 * 60;
 
 const share = (part: number) => (part < 0.01 ? 'under 1%' : `up to ${Math.round(part * 100)}%`);
 
-export function SunCard({ sun }: { sun: SunView }) {
+export function SunCard({ sun, shaped }: { sun: SunView; /** The ground has its real shape, and is not flat. */ shaped: boolean }) {
   if (!sun.open) {
     return (
       <div className="sun closed">
@@ -52,9 +52,10 @@ export function SunCard({ sun }: { sun: SunView }) {
         </p>
       )}
       <p className="muted">
-        A guide, not a planning check. It works the shadow out as if the ground were level, even where it slopes, and counts only the buildings you have drawn, with no trees, fences or neighbouring buildings.
+        A guide, not a planning check. {shaped ? 'Shadows follow the slope of the ground, worked out from Vicmap contours, and the hills shade the ground too.' : 'The ground is taken as level.'} Only the buildings you have drawn cast a shadow, with no trees, fences or neighbouring buildings.
       </p>
       <h3>Lots in shadow, 9 am to 3 pm</h3>
+      {shaped && <p className="muted">From your buildings only, not from the hills.</p>}
       {!sun.complete && (
         <p className="error" role="status" data-testid="sun-partial">
           Some lots the shadow reaches have not loaded, so this list may be short. Zoom out a little to load them.

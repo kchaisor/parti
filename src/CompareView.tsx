@@ -8,9 +8,10 @@ import type { Tree } from './lib/site';
 import { buriedTrees, groundFigures } from './lib/sketch/landscape';
 import { CORE_RISE_M, HOME_SIZES } from './lib/sketch/apartmentRules';
 import { apartmentStats } from './lib/sketch/apartmentStats';
-import { axoOf, boxOf, type Box, type Solid, type Standing } from './lib/sketch/axo';
+import { axoOf, boxOf, type Box, type Slope, type Solid, type Standing } from './lib/sketch/axo';
 import { findBuildingType } from './lib/sketch/buildingTypes';
 import { heightsOf, topOf } from './lib/sketch/floors';
+import { blockFooting, footingsOf } from './lib/sketch/levels';
 import { isNotch } from './lib/sketch/openings';
 import { buildingName } from './lib/sketch/panelCopy';
 import { comingThrough, partsIn } from './lib/sketch/roofCuts';
@@ -20,7 +21,7 @@ import { buildingsOf, type Building, type SavedDesign, type SketchState } from '
 import type { Tier } from './lib/sketch/stepBacks';
 import type { ParcelEdge } from './lib/sketch/streetEdge';
 import { apartmentCollection, massParts, roofCollection } from './map/mass';
-import { MASS_COLOURS, PLAN_COLOURS, ROOF_COLOUR } from './theme';
+import { BASE_COLOUR, MASS_COLOURS, PLAN_COLOURS, ROOF_COLOUR } from './theme';
 import type { SavedDesigns } from './useSavedDesigns';
 import { builtBlocks, builtTiers, reachM, useOthers, type BuiltBlock, type BuiltTier, type OtherOnSite } from './useOthers';
 import { openLotOf } from './useGrounds';
@@ -42,8 +43,25 @@ export interface Site {
 
 const NO_NUMBER = '–';
 
-/** The same solids the map draws: apartments where they are laid out, plain storeys where not. Under a sloped roof each block stands on its own, because the roof can hide what is behind it. */
-function standing(building: Building, blocks: BuiltBlock[], tiers: BuiltTier[], floors: OtherOnSite['floors'], heads: OtherOnSite['heads'] = []): Standing[] {
+/** A building or a block of it, moved up to its own ground floor, on a base that runs down to the ground. */
+function onGround({ ring, solids, roof }: Standing, building: Building, tiers: BuiltTier[], ground: Ground): Standing {
+  const footing = blockFooting(ground, building, tiers[0]?.path);
+  const [upM, lowM] = [footing.floorM - ground.datumM, footing.lowM - ground.datumM];
+  const lift = (s: Slope): Slope => ({ ...s, points: s.points.map((p) => ({ at: p.at, z: p.z + upM })) });
+  const base = tiers.flatMap((t) => (t.from === 1 && t.footprint.kind === 'ok' ? t.footprint.rings : [])).map((r): Solid => ({ ring: r, base: lowM, height: upM, colour: BASE_COLOUR }));
+  return {
+    ring,
+    solids: [...base, ...solids.map((s) => ({ ...s, base: s.base + upM, height: s.height + upM }))],
+    ...(roof ? { roof: { slopes: roof.slopes.map(lift), through: roof.through.map((c) => ({ ...c, slopes: c.slopes.map(lift) })) } } : {}),
+  };
+}
+
+/**
+ * The same solids the map draws: apartments where they are laid out, plain storeys where not. Under a sloped roof each block
+ * stands on its own, because the roof can hide what is behind it. So does each block of a building that steps down a slope.
+ */
+function standing(building: Building, ground: Ground | null, blocks: BuiltBlock[], tiers: BuiltTier[], floors: OtherOnSite['floors'], heads: OtherOnSite['heads'] = []): Standing[] {
+  const placed = (s: Standing, own: BuiltTier[]) => (ground ? onGround(s, building, own, ground) : s);
   const heights = heightsOf(building);
   const solid = (f: { geometry: { coordinates: Position[][] }; properties: { base: number; height: number } }, colour: string): Solid => ({ ring: f.geometry.coordinates[0].slice(0, -1), base: f.properties.base, height: f.properties.height, colour });
   const parts = tiers.flatMap((t) => (t.footprint.kind === 'ok' ? [{ rings: t.footprint.rings, path: t.path, storeys: t.storeys, from: t.from, roof: t.roof }] : []));
@@ -54,11 +72,12 @@ function standing(building: Building, blocks: BuiltBlock[], tiers: BuiltTier[], 
   const roofs = roofCollection(parts, heights, heads).features.map((f) => under(solid(f, f.properties.colour)));
   const rooms = floors ? apartmentCollection(floors, heights, Infinity).features.map((f) => solid(f, f.properties.colour)) : massParts(parts, heights).features.map((f) => solid(f, f.properties.tone ? MASS_COLOURS.toneB : MASS_COLOURS.toneA));
   const solids = [...roofs, ...rooms];
-  if (!sloped.length) return [{ ring: building.ring, solids }];
+  if (!sloped.length && !(ground && building.stepped)) return [placed({ ring: building.ring, solids }, tiers)];
   return blocks.map((block): Standing => {
+    const ownTiers = tiers.filter((t) => t.path === block.path);
     const top = sloped.find((t) => t.path === block.path);
     const own = solids.flatMap((s) => partsIn(s.ring, block.ring).map((ring) => ({ ...s, ring })));
-    if (!top?.roof) return { ring: block.ring, solids: own };
+    if (!top?.roof) return placed({ ring: block.ring, solids: own }, ownTiers);
     const { roof, storeys } = top;
     const from = topOf(heights, storeys);
     const slope = (colour: string) => (points: RoofPoint[]) => ({ points: points.map((p) => ({ at: p.at, z: from + p.up })), colour });
@@ -66,13 +85,13 @@ function standing(building: Building, blocks: BuiltBlock[], tiers: BuiltTier[], 
       const { lids, walls } = comingThrough(roof, h.ring, topOf(heights, h.storeys) - from);
       return { ring: h.ring, slopes: [...lids, ...walls].map(slope(PLAN_COLOURS.core[0])) };
     });
-    return { ring: block.ring, solids: own, roof: { slopes: [...roof.faces.map(slope(ROOF_COLOUR)), ...roof.walls.map(slope(MASS_COLOURS.toneA))], through } };
+    return placed({ ring: block.ring, solids: own, roof: { slopes: [...roof.faces.map(slope(ROOF_COLOUR)), ...roof.walls.map(slope(MASS_COLOURS.toneA))], through } }, ownTiers);
   });
 }
 
 /** A design without its apartments, which is quicker to work out. It leaves out the stairs and lifts above the roof. */
-export const plainAxo = (design: SavedDesign | null, geometry: PolygonGeometry, streetDeg: number | null) =>
-  axoOf(design ? buildingsOf(design).flatMap((b) => standing(b, builtBlocks(b, geometry), builtTiers(b, geometry), null)) : [], geometry, streetDeg);
+export const plainAxo = (design: SavedDesign | null, geometry: PolygonGeometry, streetDeg: number | null, ground: Ground | null = null) =>
+  axoOf(design ? buildingsOf(design).flatMap((b) => standing(b, ground, builtBlocks(b, geometry), builtTiers(b, geometry), null)) : [], geometry, streetDeg, ground);
 
 /** Every building worked out as the ones beside the active one are, by asking for the lot with none active. */
 function useAll(design: SavedDesign, { geometry, streetDeg }: Site): OtherOnSite[] {
@@ -85,6 +104,12 @@ function standardsText(all: OtherOnSite[], { zones, geometry, edges, ground }: S
   if (!lines.length) return NO_NUMBER;
   if (lines.every(([, text]) => text === lines[0][1])) return lines[0][1];
   return lines.map(([index, text]) => `${buildingName(index)}: ${text}`).join(' ');
+}
+
+/** The levels of the ground floors, highest and lowest, and how many there are. */
+function floorsText(all: OtherOnSite[], ground: Ground): string {
+  const levels = [...new Set(all.flatMap((o) => footingsOf(ground, o.building)).map((f) => f.floorM.toFixed(1)))].sort((a, b) => Number(a) - Number(b));
+  return levels.length > 1 ? `${levels[0]} to ${levels[levels.length - 1]} m above sea level, on ${levels.length} levels` : `${levels[0]} m above sea level`;
 }
 
 const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : []);
@@ -106,9 +131,9 @@ function landscapeText(design: SavedDesign, { geometry, trees }: Site): string {
 
 /** One design's drawing and numbers, for every building on the lot. */
 function Design({ design, site, box, name }: { design: SavedDesign; site: Site; box: Box; name: string }) {
-  const { geometry, streetDeg } = site;
+  const { geometry, streetDeg, ground } = site;
   const all = useAll(design, site);
-  const axo = useMemo(() => axoOf(all.flatMap((o) => standing(o.building, o.blocks, o.tiers, o.floors, o.heads)), geometry, streetDeg), [all, geometry, streetDeg]);
+  const axo = useMemo(() => axoOf(all.flatMap((o) => standing(o.building, ground, o.blocks, o.tiers, o.floors, o.heads)), geometry, streetDeg, ground), [all, geometry, streetDeg, ground]);
   const standards = useMemo(() => standardsText(all, site), [all, site.zones, site.geometry, site.edges, site.ground]);
   const landscaping = useMemo(() => landscapeText(design, site), [design, site.geometry, site.trees]);
   const planned = all.flatMap((o) => (o.floors ? [o.floors] : []));
@@ -124,6 +149,7 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
   const rows: [string, string][] = [
     ['Type', `${all.length > 1 ? `${all.length} buildings: ` : ''}${types}`],
     ['Height', `${storeysText(all.flatMap((o) => o.blocks))}, ${tallestM.toFixed(1)} m`],
+    ...(ground ? [['Ground floor', floorsText(all, ground)] as [string, string]] : []),
     ['Footprint', m2(all.reduce((sum, o) => sum + o.footprintM2, 0))],
     ['Openings', openingsText(all) || 'None'],
     ['Landscaping', landscaping],
@@ -172,10 +198,10 @@ export function CompareView({ designs, site, onClose }: { designs: SavedDesigns;
   const { options, current, showing } = designs;
   const columns = useMemo(() => [...(current && showing === null ? [{ id: null, name: 'Now, not saved', design: current }] : []), ...options], [options, current, showing]);
   const box = useMemo((): Box => {
-    const [x0, y0, x1, y1] = boxOf(columns.flatMap(({ design }) => (design ? [plainAxo(design, site.geometry, site.streetDeg)] : [])));
+    const [x0, y0, x1, y1] = boxOf(columns.flatMap(({ design }) => (design ? [plainAxo(design, site.geometry, site.streetDeg, site.ground)] : [])));
     // Room for the stairs and lifts above the roof.
     return [x0, y0 - CORE_RISE_M, x1, y1];
-  }, [columns, site.geometry, site.streetDeg]);
+  }, [columns, site.geometry, site.streetDeg, site.ground]);
   return (
     // Keys pressed in here must not reach the drawing underneath.
     <dialog ref={ref} className="compare" aria-label="Compare options" data-testid="compare-view" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>

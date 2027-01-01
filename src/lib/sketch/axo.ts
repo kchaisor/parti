@@ -1,4 +1,5 @@
 import type { PolygonGeometry, Position } from '../geo';
+import type { Ground } from '../ground';
 import { insideRing, signedAreaM } from './clip';
 import { wallsIn } from './openings';
 import { facingOf } from './roofs';
@@ -31,6 +32,8 @@ export interface Face {
 }
 export interface Axo {
   lot: [number, number][][];
+  /** The ground's contours, where they cross the lot. Empty on flat ground. */
+  contours: [number, number][][];
   faces: Face[];
 }
 export type Box = [number, number, number, number];
@@ -75,13 +78,58 @@ function backToFront<T extends { ring: Metres[] }>(items: T[], over = (a: T, b: 
   return out;
 }
 
-/** Draws buildings from above at a fixed angle, in metres, y down. `frontDeg` is the way the street front faces, from north. */
-export function axoOf(buildings: Standing[], lot: PolygonGeometry, frontDeg: number | null): Axo {
+/** How far apart the ground is looked at along a wall or a boundary. */
+const GROUND_STEP_M = 2;
+
+/** The points from `a` towards `b`, without `b`. */
+function along(a: Metres, b: Metres): Metres[] {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / GROUND_STEP_M));
+  return Array.from({ length: n }, (_, i): Metres => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+}
+const allAlong = (ring: Metres[]) => ring.flatMap((a, i) => along(a, ring[(i + 1) % ring.length]));
+
+/** The stretches of a line that lie inside a ring. */
+function stretchesIn(line: Metres[], ring: Metres[]): Metres[][] {
+  const out: Metres[][] = [];
+  let open: Metres[] | null = null;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    const d: Metres = [b[0] - a[0], b[1] - a[1]];
+    const at = (t: number): Metres => [a[0] + d[0] * t, a[1] + d[1] * t];
+    const cuts = ring.flatMap((p, k) => {
+      const q = ring[(k + 1) % ring.length];
+      const e: Metres = [q[0] - p[0], q[1] - p[1]];
+      const det = d[0] * e[1] - d[1] * e[0];
+      if (Math.abs(det) < 1e-12) return [];
+      const t = ((p[0] - a[0]) * e[1] - (p[1] - a[1]) * e[0]) / det;
+      const s = ((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]) / det;
+      return t > 0 && t < 1 && s >= 0 && s <= 1 ? [t] : [];
+    });
+    const stops = [0, ...cuts.sort((x, y) => x - y), 1];
+    for (let k = 1; k < stops.length; k++) {
+      if (!insideRing(at((stops[k - 1] + stops[k]) / 2), ring)) {
+        open = null;
+        continue;
+      }
+      if (!open) out.push((open = [at(stops[k - 1])]));
+      open.push(at(stops[k]));
+    }
+  }
+  return out;
+}
+
+/**
+ * Draws buildings from above at a fixed angle, in metres, y down. `frontDeg` is the way the street front faces, from north.
+ * On shaped ground heights count from its datum, and whatever is under the ground is left out.
+ */
+export function axoOf(buildings: Standing[], lot: PolygonGeometry, frontDeg: number | null, ground: Ground | null = null): Axo {
   const outers = (lot.type === 'Polygon' ? [lot.coordinates[0]] : (lot.coordinates as number[][][][]).map((p) => p[0])) as Position[][];
-  const { project } = localProjector(outers[0][0]);
+  const { project, unproject } = localProjector(outers[0][0]);
   const look = (((frontDeg ?? 180) + 180 + ASIDE_DEG) * Math.PI) / 180;
   const ahead: Metres = [Math.sin(look), Math.cos(look)];
   const turn = ([x, y]: Metres): Metres => [x * ahead[1] - y * ahead[0], x * ahead[0] + y * ahead[1]];
+  /** The ground at a turned point, on the same scale as the buildings. */
+  const groundAt = ([across, away]: Metres) => (ground ? ground.at(unproject([across * ahead[1] + away * ahead[0], away * ahead[1] - across * ahead[0]])) - ground.datumM : 0);
   const onPage = ([across, away]: Metres, z: number): [number, number] => [across, -away * Math.sin(TILT) - z * Math.cos(TILT)];
 
   const roofOf = ({ slopes, through }: NonNullable<Standing['roof']>): Face[] => {
@@ -111,16 +159,25 @@ export function axoOf(buildings: Standing[], lot: PolygonGeometry, frontDeg: num
       wallsIn(ring).forEach(([a, b]) => {
         // Counter-clockwise, so a wall that runs to the right faces the viewer.
         if (b[0] - a[0] <= 1e-6) return;
-        floor.walls.push({ points: [onPage(a, s.base), onPage(b, s.base), onPage(b, s.height), onPage(a, s.height)], colour: s.colour, light: b[1] > a[1] ? LIGHT.right : LIGHT.left, away: (a[1] + b[1]) / 2 });
+        const foot = ground ? [...along(a, b), b].map((m) => ({ m, z: Math.max(s.base, groundAt(m)) })) : [];
+        if (foot.length && foot.every(({ z }) => z >= s.height)) return;
+        // Where the ground is higher than the wall, the wall closes up along the ground.
+        const seen = foot.some(({ z }) => z > s.base) ? foot : [a, b].map((m) => ({ m, z: s.base }));
+        const points = [...seen.map(({ m, z }) => onPage(m, z)), ...[...seen].reverse().map(({ m, z }) => onPage(m, Math.max(z, s.height)))];
+        floor.walls.push({ points, colour: s.colour, light: b[1] > a[1] ? LIGHT.right : LIGHT.left, away: (a[1] + b[1]) / 2 });
       });
-      floor.tops.push({ points: ring.map((p) => onPage(p, s.height)), colour: s.colour, light: LIGHT.top });
+      // Where the ground is higher than the top of a floor, the ground is what shows.
+      const rim = ground ? allAlong(ring).map((m) => ({ m, z: Math.max(s.height, groundAt(m)) })) : [];
+      floor.tops.push({ points: rim.some(({ z }) => z > s.height) ? rim.map(({ m, z }) => onPage(m, z)) : ring.map((p) => onPage(p, s.height)), colour: s.colour, light: LIGHT.top });
     }
     // Within a building, nothing lower hides anything higher, and nothing on a floor hides that floor's roofs.
     return [...floors].sort(([a], [b]) => a - b).flatMap(([, f]) => [...f.walls.sort((a, b) => b.away - a.away).map(({ away: _away, ...face }) => face), ...f.tops]);
   };
   const placed = buildings.map((b) => ({ ...b, ring: b.ring.map((p) => turn(project(p))) }));
   const faces = backToFront(placed).flatMap((b) => [...facesOf(b.solids), ...(b.roof ? roofOf(b.roof) : [])]);
-  return { lot: outers.map((ring) => ring.map((p) => onPage(turn(project(p)), 0))), faces };
+  const bounds = outers.map((ring) => ring.map((p) => turn(project(p))));
+  const contours = (ground?.contours ?? []).flatMap((c) => bounds.flatMap((ring) => stretchesIn(c.line.map((p) => turn(project([p[0], p[1]]))), ring).map((line) => line.map((m) => onPage(m, c.altitudeM - ground!.datumM)))));
+  return { lot: bounds.map((ring) => (ground ? allAlong(ring) : ring).map((m) => onPage(m, groundAt(m)))), contours, faces };
 }
 
 /** The box around several drawings, so they can share one scale. */

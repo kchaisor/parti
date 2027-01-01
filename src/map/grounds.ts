@@ -6,6 +6,7 @@ import { footprintOf } from '../lib/sketch/clip';
 import { TREE_SIZES, type GroundArea, type Grounds, type Picked } from '../lib/sketch/grounds';
 import { localProjector } from '../lib/sketch/projection';
 import { GROUNDS_STYLE, GROUND_COLOURS, TREE_COLOURS } from '../theme';
+import { DRAPED } from './draped';
 import { isPlanPitch } from './mass';
 import { addRoofLayer, setRoofs, type Point3, type RoofFace } from './roofLayer';
 import { FILL_LAYER } from './sketch';
@@ -107,7 +108,7 @@ export function treesStanding({ grounds, picked, parcel, existing, ground, burie
 export function addGroundsLayers(map: MapLibreMap): void {
   if (map.getSource(SOURCE)) return;
   // Without simplification the pieces an area is cut into keep meeting exactly.
-  map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
+  map.addSource(SOURCE, { ...DRAPED, data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
   const only = (...roles: Role[]): ExpressionSpecification => ['in', ['get', 'role'], ['literal', roles]];
   const before = UNDER.find((id) => map.getLayer(id));
   const { lawn, planting, paving, picked } = GROUND_COLOURS;

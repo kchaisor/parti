@@ -1,6 +1,9 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PARCEL_COLOURS, PARCEL_LINE_COLOURS, PARCEL_STYLE } from '../theme';
 import { addParcelLayers, PARCEL_FILL } from './layers';
+import { DRAPED } from './draped';
 
 describe('addParcelLayers', () => {
   const added: { id: string; paint: Record<string, unknown> }[] = [];
@@ -31,5 +34,15 @@ describe('addParcelLayers', () => {
 
   it('keeps every other outline one plain colour, so it can fade with the map', () => {
     expect(paint('parcels-line')).toEqual({ 'line-color': PARCEL_LINE_COLOURS.dark, 'line-width': 1 });
+  });
+});
+
+describe('sources drawn flat on the ground', () => {
+  it('are all cut deeper than the map zooms, or changes to them do not show on shaped ground', () => {
+    const files = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    const plain = files.flatMap((f) => [...readFileSync(join(import.meta.dirname, f), 'utf8').matchAll(/addSource\((\w+), \{ type: 'geojson'/g)].map((m) => `${f} ${m[1]}`));
+    // Only these two stand up from the ground.
+    expect(plain.sort()).toEqual(['mass.ts MASS_SOURCE', 'surroundings.ts SOURCE']);
+    expect(DRAPED.maxzoom).toBeGreaterThan(20);
   });
 });

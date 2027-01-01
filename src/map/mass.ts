@@ -10,6 +10,7 @@ import { signedAreaM, triangulate } from '../lib/sketch/clip';
 import { localProjector } from '../lib/sketch/projection';
 import type { Tier } from '../lib/sketch/stepBacks';
 import { BASE_COLOUR, HOME_COLOURS, MASS_COLOURS, MASS_SELECTED_COLOURS, MASS_STYLE, PLAN_COLOURS, PREMISES_COLOURS, ROOF_COLOUR } from '../theme';
+import { DRAPED } from './draped';
 import { groundOn } from './groundLayer';
 import { addRoofLayer, setRoofs, type Point3, type RoofDrawing, type RoofFace, type RoofLine } from './roofLayer';
 
@@ -97,7 +98,7 @@ const roofsHidden = (map: MapLibreMap) => () => isPlanPitch(map.getPitch());
 
 export function addMassLayers(map: MapLibreMap, planBeforeId?: string): void {
   if (!map.getSource(MASS_SOURCE)) map.addSource(MASS_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  if (!map.getSource(MASS_PLAN_SOURCE)) map.addSource(MASS_PLAN_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  if (!map.getSource(MASS_PLAN_SOURCE)) map.addSource(MASS_PLAN_SOURCE, { ...DRAPED, data: { type: 'FeatureCollection', features: [] } });
   if (!map.getLayer(MASS_PLAN_LAYER)) {
     map.addLayer(
       {
@@ -279,7 +280,7 @@ export function setMassData(map: MapLibreMap, buildings: MassBuilding[], top = I
     ...buildings.filter((b) => (roof || !b.homes) && !b.bare).map((b) => lifted(roofDrawing(b), b.footing?.baseM ?? 0)),
   ];
   syncMassView(map);
-  setRoofs(map, { faces: roofs.flatMap((r) => r.faces), lines: roofs.flatMap((r) => r.lines) });
+  setRoofs(map, { faces: roofs.flatMap((r) => r.faces), lines: roofs.flatMap((r) => r.lines), open: !roof || Number.isFinite(top) || buildings.some((b) => b.bare) });
 }
 
 interface RoomFeature {

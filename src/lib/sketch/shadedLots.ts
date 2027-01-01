@@ -1,6 +1,6 @@
 import { geometryBounds, type Bounds, type ParcelFeature, type PolygonGeometry, type Position } from '../geo';
 import { localProjector } from './projection';
-import { castShadow, lotAreaM2, sharedM2, type Shadow, type ShadowPart } from './shadow';
+import { castShadow, lotAreaM2, sharedM2, type GroundAt, type Shadow, type ShadowPart } from './shadow';
 import { sunDate, sunPosition, type SunDay } from './sun';
 
 export const WINDOW_FROM_MIN = 9 * 60;
@@ -43,11 +43,11 @@ export function separateLots(site: PolygonGeometry, lots: ParcelFeature[]): Parc
 }
 
 /** The building's shadow every quarter hour from 9 am to 3 pm, each taken at the middle of its quarter hour. */
-export function windowShadows(parts: ShadowPart[], day: SunDay): Shadow[] {
+export function windowShadows(parts: ShadowPart[], day: SunDay, groundAt?: GroundAt): Shadow[] {
   const at = parts[0]?.rings[0]?.[0];
   if (!at) return [];
   const count = (WINDOW_TO_MIN - WINDOW_FROM_MIN) / STEP_MIN;
-  return Array.from({ length: count }, (_, i) => castShadow(parts, sunPosition(sunDate(day, WINDOW_FROM_MIN + (i + 0.5) * STEP_MIN), at))).filter((s) => s !== null);
+  return Array.from({ length: count }, (_, i) => castShadow(parts, sunPosition(sunDate(day, WINDOW_FROM_MIN + (i + 0.5) * STEP_MIN), at), groundAt)).filter((s) => s !== null);
 }
 
 const boundsOf = (s: Shadow): Bounds => geometryBounds({ type: 'Polygon', coordinates: s.pieces });

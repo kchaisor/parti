@@ -4,6 +4,7 @@ import { itemsOf, type SiteData } from '../lib/site';
 import { localProjector } from '../lib/sketch/projection';
 import { isCanopyTree } from '../lib/sketch/siteFacts';
 import { SITE_COLOURS, SITE_STYLE } from '../theme';
+import { DRAPED } from './draped';
 import { basemapTextFont } from './sketch';
 
 export const SITE_SOURCE = 'site';
@@ -58,7 +59,7 @@ export function siteCollection(parcel: PolygonGeometry | null, site: SiteData | 
 }
 
 export function addSiteLayers(map: MapLibreMap): void {
-  map.addSource(SITE_SOURCE, { type: 'geojson', data: siteCollection(null, null) });
+  map.addSource(SITE_SOURCE, { ...DRAPED, data: siteCollection(null, null) });
   const only = (role: Role): ['==', ['get', string], string] => ['==', ['get', 'role'], role];
   const { contour, easement, tree } = SITE_COLOURS;
   map.addLayer({ id: 'site-contour', type: 'line', source: SITE_SOURCE, filter: only('contour'), paint: { 'line-color': contour, 'line-width': SITE_STYLE.contourWidth } });
