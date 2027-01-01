@@ -15,7 +15,7 @@ import { isNotch } from './lib/sketch/openings';
 import { buildingName } from './lib/sketch/panelCopy';
 import { comingThrough, partsIn } from './lib/sketch/roofCuts';
 import type { RoofPoint } from './lib/sketch/roofs';
-import { standardsSummary } from './lib/sketch/standardChecks';
+import { parcelAreaM2, standardsSummary } from './lib/sketch/standardChecks';
 import { buildingsOf, type Building, type SavedDesign, type SketchState } from './lib/sketch/state';
 import type { Tier } from './lib/sketch/stepBacks';
 import type { ParcelEdge } from './lib/sketch/streetEdge';
@@ -25,6 +25,9 @@ import type { SavedDesigns } from './useSavedDesigns';
 import { builtBlocks, builtTiers, reachM, useOthers, type BuiltBlock, type BuiltTier, type OtherOnSite } from './useOthers';
 import { openLotOf } from './useGrounds';
 import { checkEach } from './useStandards';
+import { asLotBuilding } from './lotBuildings';
+import { sharedText } from './ParkingSpaceView';
+import { parkingFor, parkingText, sharedSpaceFor, usesOf, type ParkingCategory } from './lib/sketch/parkingSpace';
 
 export interface Site {
   geometry: PolygonGeometry;
@@ -32,6 +35,7 @@ export interface Site {
   zones: string[] | null;
   streetDeg: number | null;
   ground: Ground | null;
+  parkingCategory: ParkingCategory | null;
   /** Mapped trees on the lot. */
   trees: Tree[];
 }
@@ -115,6 +119,8 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
   const mix = stats?.mix.filter((r) => HOME_SIZES.some((h) => h.kind === r.kind)).map((r) => `${r.count} × ${r.label.toLowerCase()}`);
   // Lifts and stairs run down to the ground, so the lowest floor has them all.
   const cores = planned.flatMap((floors) => floors.find((f) => f.from === 1)?.cores ?? []);
+  const lot = all.map(asLotBuilding);
+  const uses = lot.some((b) => b.kind === 'apartments') ? usesOf(lot) : null;
   const rows: [string, string][] = [
     ['Type', `${all.length > 1 ? `${all.length} buildings: ` : ''}${types}`],
     ['Height', `${storeysText(all.flatMap((o) => o.blocks))}, ${tallestM.toFixed(1)} m`],
@@ -128,6 +134,8 @@ function Design({ design, site, box, name }: { design: SavedDesign; site: Site; 
     ['Net area', stats ? `${m2(stats.netM2)}, ${Math.round(stats.efficiency * 100)}% of gross` : NO_NUMBER],
     ['Air from 2 sides', stats?.homes ? `${Math.floor(stats.crossVentilated * 100 + 1e-6)}% of apartments` : NO_NUMBER],
     ['Lifts and stairs', stats ? `${cores.reduce((n, c) => n + c.lifts.length, 0)} and ${cores.length}` : NO_NUMBER],
+    ['Car parking', uses ? (site.parkingCategory ? `${parkingText(parkingFor(uses, site.parkingCategory))} (category ${site.parkingCategory})` : 'Pick the parking category in the side bar') : NO_NUMBER],
+    ['Shared open space', uses ? sharedText(sharedSpaceFor(uses.homes, lot, site.zones, parcelAreaM2(geometry))) : NO_NUMBER],
     ['Housing standards', standards],
   ];
   return (

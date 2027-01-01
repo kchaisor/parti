@@ -37,6 +37,8 @@ interface Props {
   standards: StandardsReport | null;
   /** The list of buildings on the lot. */
   site?: ReactNode;
+  /** Parking and shared space for the whole lot. */
+  needs?: ReactNode;
   frame: StreetEdge | null;
   notesOpen: boolean;
   onToggleNotes: () => void;
@@ -64,7 +66,7 @@ const MODE_HELP: Record<DrawMode, string> = {
   form: 'Draw the building as you would on paper: roof, upright edges, then the walls at the ground. Set the angle first, because the view holds still while you sketch.',
 };
 
-export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, tiers = null, streetDeg = null, apartments = null, standards, site = null, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
+export function SketchPanel({ state, dispatch, measure, footprint, blocks = null, tiers = null, streetDeg = null, apartments = null, standards, site = null, needs = null, frame, notesOpen, onToggleNotes, penOnly = null, onPenOnly }: Props) {
   if (state.kind === 'none') return null;
   const type = state.kind === 'needType' ? undefined : findBuildingType(state.buildingType);
 
@@ -179,6 +181,7 @@ export function SketchPanel({ state, dispatch, measure, footprint, blocks = null
           <OpeningsView key={`openings-${slotOf(state)}`} state={state} streetDeg={streetDeg} canSuggest={type?.kind === 'apartments' && !state.suggestions.trim} dispatch={dispatch} />
           <RoofView state={state} blocks={blocks} tiers={tiers} onChoose={() => apartments?.setFloor(Infinity)} dispatch={dispatch} />
           {apartments && <ApartmentsView {...apartments} dispatch={dispatch} />}
+          {needs}
           <div className="outline-head">
             <h3>Outline ({MODE_LABEL[state.mode]})</h3>
             {state.snap && (
