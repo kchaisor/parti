@@ -418,7 +418,7 @@ Kelvin (26 Dec 2026) picked "Real site conditions" as the next addition: roads, 
 9. Limits. Vicmap has trees and fine contours for metropolitan Melbourne and only some regional towns, so "None mapped" is not proof. The Brunswick trees are from 2019 photos, and tree heights can be wrong. Easements are lines only, with no purpose or width.
 10. Checked on 1,748 lots with addresses in eight areas (units counted separately): the old guess called a lane or other non-road a street on 524 of them.
 
-## Landscaping (draft PR, 1 Jan 2027)
+## Landscaping (draft PR #57, 1 Jan 2027)
 Kelvin (1 Jan 2027): "Let's add landscaping as well". Read as trees, lawn, planting and paving on the open ground around the buildings.
 1. "Suggest landscaping", near the end of the side bar, lays out the open ground in one tap: lawn, planting beds along the side and rear boundaries, a straight path from each apartment entrance to the street, and enough new trees to reach the tree canopy figure, the first in the front garden. Mapped trees that no building stands on are kept and counted first. Nothing is planted until it is tapped, and undo takes it back.
 2. "Draw it" (or Edit) turns on the tools. Tap open ground to plant a small, medium or large tree (4, 8 or 12 m wide and 6, 8 or 12 m high when grown). Draw a loop for lawn, planting or paving; near-square loops are squared. Tap a tree to pick, resize or remove it, or drag it. With a ground tool on, tap a piece to pick it. The tools are in the side bar, so the lot stays in view.
