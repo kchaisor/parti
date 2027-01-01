@@ -420,9 +420,27 @@ body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   .panel { top: auto; bottom: 8px; left: 8px; width: calc(100% - 16px); max-height: 44%; }
   .app[data-theme='light'] :is(.topbar, .status, .credit) { display: none; }
   .app[data-theme='light'] .maplibregl-ctrl-bottom-right { bottom: calc(44% + 8px); }
+  /* Over the map, clear of its credit, not over the buttons in the sheet. */
+  .app[data-theme='light'] .tools.history { left: 8px; bottom: calc(44% + 80px); transform: none; }
+  /* The building's toolbar is taller than the map here and would cover the options. */
+  .app:has(.gardens) .tools.beside { display: none; }
   .cards { top: 8px; right: 8px; left: 8px; }
   .cards .card { width: 100%; }
   .credit { left: 8px; right: 8px; bottom: 8px; max-width: none; }
   .app[data-theme='dark'] .maplibregl-ctrl-bottom-right { bottom: 132px; }
   .app[data-theme='dark'] .panel { bottom: 210px; }
 }
+
+/* Landscaping: a pair of figures that may be left out, and the tools on the map. */
+.pairless { display: contents; }
+.panel section.site .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.panel section.site .row button { flex: 1 1 auto; min-height: 44px; margin: 0; }
+.panel section.site .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0; }
+.panel section.site .choices button, .panel section.site .choices + button { min-height: 44px; margin: 0; padding: 0 4px; }
+.panel section.site .choices button[aria-pressed='true'] { border-color: var(--accent); background: #E8F1FC; }
+.gardens { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.panel .gardens button { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 0; padding: 8px; text-align: left; }
+.panel .gardens button[aria-pressed='true'] { border-color: var(--accent); background: #E8F1FC; }
+.gardens svg { width: 100%; height: 110px; margin-bottom: 4px; }
+.gardens small { color: var(--muted); font-size: 12px; }
+.gardens em { color: var(--error); font-style: normal; }
